@@ -17,6 +17,11 @@ services:
     environment:
       - TZ=Europe/Berlin
       - DATA_DIR=/app/data
+      # „Fehler melden" → Forgejo-Issues (ohne FORGEJO_TOKEN antwortet
+      # /api/feedback mit 503; Wert aus .env oder Shell-Umgebung):
+      - FORGEJO_TOKEN=${FORGEJO_TOKEN:-}
+      - FORGEJO_URL=${FORGEJO_URL:-https://git.home.gho.mom}
+      - FORGEJO_REPO=${FORGEJO_REPO:-Gabriel/horizont}
     volumes:
       - horizont-data:/app/data
     healthcheck:

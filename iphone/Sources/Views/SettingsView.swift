@@ -8,6 +8,9 @@ import SwiftUI
 /// Bestätigungen als `.alert`/`.confirmationDialog`.
 struct SettingsView: View {
 	@Environment(AppStore.self) private var store
+	@State private var showFeedback = false
+	/// Spiegelung des Schwebt-Button-Schalters aus FeedbackFloatingButton.
+	@AppStorage("hz.bugbtn.hidden") private var fabHidden = false
 
 	private var appVersion: String {
 		let info = Bundle.main.infoDictionary
@@ -73,6 +76,18 @@ struct SettingsView: View {
 					SettingsRowIcon(systemImage: "paintbrush", color: .mint)
 					Text("Design")
 				}
+				Button {
+					showFeedback = true
+				} label: {
+					SettingsRowIcon(systemImage: "ladybug.fill", color: .red)
+					Text("Fehler melden")
+				}
+				Toggle(
+					isOn: Binding(get: { !fabHidden }, set: { fabHidden = !$0 })
+				) {
+					SettingsRowIcon(systemImage: "ladybug", color: .red.opacity(0.75))
+					Text("Schwebender Melde-Button")
+				}
 			}
 
 			Section {
@@ -80,6 +95,7 @@ struct SettingsView: View {
 			}
 		}
 		.navigationTitle("Einstellungen")
+		.sheet(isPresented: $showFeedback) { FeedbackView().environment(store) }
 	}
 }
 

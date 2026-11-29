@@ -8,7 +8,8 @@ import CryptoKit
 @MainActor
 @Observable
 final class AppStore {
-	private let client: APIClient
+	/// Für Feedback-Dialog u. Ä. direkt nutzbar (Datenzugriff bleibt gekapselt).
+	let client: APIClient
 
 	// Start
 	var home: MainEventsResponse?

@@ -61,6 +61,7 @@ struct PhoneMainView: View {
 
 	let client: APIClient
 	@State private var store: AppStore
+	@State private var showFeedback = false
 	@AppStorage(sectionKey) private var sectionRaw: String = Section.horizont.rawValue
 
 	init(client: APIClient) {
@@ -101,5 +102,8 @@ struct PhoneMainView: View {
 		// Tab-Bar-Fläche dezent an die Design-System-Kartenfarbe anpassen
 		// (dynamisch für Hell/Dunkel); Icons/Labels bleiben iOS-Standard.
 		.toolbarBackground(DS.card.opacity(0.94), for: .tabBar)
+		// Schwimmender „Fehler melden“-Button (verschieb-/wegwischbar).
+		.overlay { FeedbackFloatingButton(isPresented: $showFeedback) }
+		.sheet(isPresented: $showFeedback) { FeedbackView().environment(store) }
 	}
 }

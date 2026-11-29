@@ -34,12 +34,14 @@
 		98508DDDA7B67CFC92EFDF09 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E98FED9F2A555655F4C88D /* DesignSystem.swift */; };
 		99B595D03893130E77829C3F /* HorizontApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE3BE231906370DD6E345CA /* HorizontApp.swift */; };
 		A0D5460BC5F82B04B8D58ED6 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE9EE4C57BB7E25C709E2E11 /* Theme.swift */; };
+		ABD6BA48E6DD12804123B111 /* FeedbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44E272392834AEF8D66F41B3 /* FeedbackView.swift */; };
 		B6AFFC0FD01953E23EA8A73A /* HorizontKit in Frameworks */ = {isa = PBXBuildFile; productRef = 18A72DD03ECCF557DB802418 /* HorizontKit */; };
 		C1CC7D85660DA73B07E82725 /* WidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94CAD101B1F6B43BAA3B3965 /* WidgetsBundle.swift */; };
 		CBCFA768DA9F2B44BC0D026B /* Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D4B5FF4D296A7362B6B882 /* Chrome.swift */; };
 		D2E5608E0DA5CD362B811CAC /* EventDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C5529ACD849CDD4F983A792 /* EventDetailView.swift */; };
 		D9B875DD9DB43408FB26A2D4 /* HeuteWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 324745784E6ADFFAF252477C /* HeuteWidget.swift */; };
 		EE2898698216CD7A481504C9 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A2E334EF3861CD9FD20B7BB /* HomeView.swift */; };
+		F31538AB7BC09DDEEC90DF41 /* FeedbackFloatingButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F32CAC33FE401759CE8A4A2 /* FeedbackFloatingButton.swift */; };
 		F9B2176E7508BEA422D683A4 /* Gestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 797E285BF566EB10B736FE8B /* Gestures.swift */; };
 /* End PBXBuildFile section */
 
@@ -76,8 +78,10 @@
 		2D4EE570F6D804F17E94D15C /* WorkflowEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowEditorView.swift; sourceTree = "<group>"; };
 		324745784E6ADFFAF252477C /* HeuteWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeuteWidget.swift; sourceTree = "<group>"; };
 		44D4B5FF4D296A7362B6B882 /* Chrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chrome.swift; sourceTree = "<group>"; };
+		44E272392834AEF8D66F41B3 /* FeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackView.swift; sourceTree = "<group>"; };
 		529A15C1756788E208933870 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		5C8C46F802406D114D4AEB61 /* SnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotStore.swift; sourceTree = "<group>"; };
+		5F32CAC33FE401759CE8A4A2 /* FeedbackFloatingButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackFloatingButton.swift; sourceTree = "<group>"; };
 		61F4CFD019890A0FA9F71397 /* WorkflowsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowsView.swift; sourceTree = "<group>"; };
 		795A950E61EA4FBD29CA9A35 /* EventRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventRowView.swift; sourceTree = "<group>"; };
 		797E285BF566EB10B736FE8B /* Gestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gestures.swift; sourceTree = "<group>"; };
@@ -149,6 +153,8 @@
 				FB34C674B032592F5133C417 /* EditItemView.swift */,
 				2C5529ACD849CDD4F983A792 /* EventDetailView.swift */,
 				795A950E61EA4FBD29CA9A35 /* EventRowView.swift */,
+				5F32CAC33FE401759CE8A4A2 /* FeedbackFloatingButton.swift */,
+				44E272392834AEF8D66F41B3 /* FeedbackView.swift */,
 				8A2E334EF3861CD9FD20B7BB /* HomeView.swift */,
 				85F5A5FD8EC4C8E95A17425B /* LoginView.swift */,
 				B0ED1CDE873A0E929EE41862 /* QuickAddTaskView.swift */,
@@ -328,6 +334,8 @@
 				35DABDAB1AA0F6E1D952C656 /* EditItemView.swift in Sources */,
 				D2E5608E0DA5CD362B811CAC /* EventDetailView.swift in Sources */,
 				7EFF25EF40F31EE77B0526DA /* EventRowView.swift in Sources */,
+				F31538AB7BC09DDEEC90DF41 /* FeedbackFloatingButton.swift in Sources */,
+				ABD6BA48E6DD12804123B111 /* FeedbackView.swift in Sources */,
 				F9B2176E7508BEA422D683A4 /* Gestures.swift in Sources */,
 				EE2898698216CD7A481504C9 /* HomeView.swift in Sources */,
 				99B595D03893130E77829C3F /* HorizontApp.swift in Sources */,

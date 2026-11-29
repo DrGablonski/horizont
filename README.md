@@ -326,12 +326,15 @@ bun run build      # produktiver Build nach ./build
 
 ### Umgebungsvariablen
 
-| Variable   | Default        | Bedeutung                          |
-| ---------- | -------------- | ---------------------------------- |
-| `DATA_DIR` | `./data`       | Verzeichnis für persistierte Daten |
-| `PORT`     | `3000`         | Port des produktiven Servers       |
-| `HOST`     | `0.0.0.0`      | Bind-Adresse                       |
-| `TZ`       | (System)       | Timezone (Docker: `Europe/Berlin`) |
+| Variable       | Default                   | Bedeutung                                        |
+| -------------- | ------------------------- | ------------------------------------------------ |
+| `DATA_DIR`     | `./data`                  | Verzeichnis für persistierte Daten               |
+| `PORT`         | `3000`                    | Port des produktiven Servers                      |
+| `HOST`         | `0.0.0.0`                 | Bind-Adresse                                     |
+| `TZ`           | (System)                  | Timezone (Docker: `Europe/Berlin`)               |
+| `FORGEJO_TOKEN`| (leer ⇒ Feedback deakt.)  | Forgejo-Zugriffsschlüssel für „Fehler melden“    |
+| `FORGEJO_URL`  | `https://git.home.gho.mom`| Forgejo-Instanz für Feedback-Issues              |
+| `FORGEJO_REPO` | `Gabriel/horizont`        | Repo, in das Feedback-Issues angelegt werden     |
 
 ---
 
@@ -339,9 +342,9 @@ bun run build      # produktiver Build nach ./build
 
 Alle Endpunkte liegen unter `/api` und sind serverseitig (Node-Adapter).
 Die App ruft sie ausschließlich clientseitig auf. **Alle** Endpunkte
-(außer Login/Setup und den statischen Anbieter-Vorlagen `/api/settings/presets`)
-erfordern eine gültige Session oder einen gültigen
-API-Token (`Authorization: Bearer`).
+(außer Login/Setup, den statischen Anbieter-Vorlagen `/api/settings/presets`,
+dem Healthcheck und `/api/feedback`) erfordern eine gültige Session oder einen
+gültigen API-Token (`Authorization: Bearer`).
 
 | Methode | Pfad                                      | Beschreibung                              |
 | ------- | ----------------------------------------- | ----------------------------------------- |
@@ -378,6 +381,7 @@ API-Token (`Authorization: Bearer`).
 | PATCH   | `/api/workflows/:id/steps/:sid`           | Schritt (done/title) ändern              |
 | DELETE  | `/api/workflows/:id/steps/:sid`           | Schritt löschen                           |
 | POST    | `/api/workflows/:id/reset`                | Workflow zurücksetzen                     |
+| POST    | `/api/feedback`                           | „Fehler melden“ (öffentlich, multipart: `description`, `context`, `screenshot` ⇒ Forgejo-Issue) |
 
 ---
 
@@ -426,6 +430,35 @@ Entwicklungswerkzeuge: `bun run check` (svelte-check, Ziel 0/0), `bun run test`
 
 Die CI läuft auf der eigenen Forgejo-Instanz (Einrichtung des Runners und
 Fehlerhistorie in [`docs/forgejo-runner.md`](docs/forgejo-runner.md)).
+
+---
+
+## Fehler melden aus der App (Feedback → Forgejo)
+
+Die iPhone-App (`iphone/`) hat einen schwebenden „Fehler melden“-Button
+(frei platzierbar, an den Rand wischen = ausblenden; geht auch über
+Einstellungen → App → „Fehler melden“). Beschreibung + optionaler Screenshot
+gehen als `POST /api/feedback` an den Server; der legt daraus ein
+Forgejo-Issue mit Label `bug` an und hängt das Bild als Anhang hoch.
+App-Version, iOS, Geräte-Kennung, Server und Zeit werden automatisch
+angehängt. Antwort der App: Link auf das fertige Issue.
+
+**Einrichtung:** in Forgejo unter *Einstellungen → Anwendungen* einen
+Zugriffsschlüssel mit Repo-Schreibrechten auf das Ziel-Repo erzeugen und
+dem Container mitgeben (`.env` neben der Compose-Datei genügt):
+
+```dotenv
+FORGEJO_TOKEN=…
+# optional abweichend:
+FORGEJO_URL=https://git.home.gho.mom
+FORGEJO_REPO=Gabriel/horizont
+```
+
+Ohne `FORGEJO_TOKEN` antwortet `/api/feedback` mit 503 — die Apps zeigen
+dann „Feedback ist auf dem Server nicht eingerichtet“. Der Endpunkt ist
+bewusst **ohne Login** erreichbar (damit auch ein Login-Bug melbar ist);
+Single-User-Instanz ⇒ bewusst ohne Rate-Limit. Der Label `bug` wird beim
+ersten Meldedurchlauf automatisch angelegt.
 
 ---
 
