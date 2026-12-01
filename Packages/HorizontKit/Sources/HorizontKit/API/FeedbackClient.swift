@@ -37,32 +37,17 @@ public enum FeedbackClient {
 	public static func submit(serverURL: URL, text: String, context: [String: String],
 	                          screenshot: Data?) async throws -> Issue {
 		let url = serverURL.appendingPathComponent("api").appendingPathComponent("feedback")
-		let boundary = "horizont-\(UUID().uuidString)"
-		var body = Data()
-		func field(_ name: String, _ value: String) {
-			body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
-			body.append(Data(value.utf8))
-			body.append(Data("\r\n".utf8))
-		}
-		field("description", text)
-		if let contextJSON = try? JSONSerialization.data(withJSONObject: context),
-		   let contextString = String(data: contextJSON, encoding: .utf8) {
-			field("context", contextString)
-		}
-		if let screenshot {
-			body.append(Data("--\(boundary)\r\n".utf8))
-			body.append(Data("Content-Disposition: form-data; name=\"screenshot\"; filename=\"screenshot.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
-			body.append(screenshot)
-			body.append(Data("\r\n".utf8))
-		}
-		body.append(Data("--\(boundary)--\r\n".utf8))
+		// JSON statt multipart: SvelteKit lehnt Formular-POSTs ohne passenden
+		// Origin-Header als Cross-Site ab, und native Apps senden keinen Origin.
+		var payload: [String: Any] = ["description": text, "context": context]
+		if let screenshot { payload["screenshot"] = screenshot.base64EncodedString() }
 
 		var req = URLRequest(url: url)
 		req.httpMethod = "POST"
 		req.timeoutInterval = 60
 		req.setValue("application/json", forHTTPHeaderField: "Accept")
-		req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-		req.httpBody = body
+		req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
 		let data: Data
 		let response: URLResponse
