@@ -123,12 +123,13 @@ async function davRequest(
 	url: string,
 	method: string,
 	body: string,
-	extraHeaders: Record<string, string> = {}
+	extraHeaders: Record<string, string> = {},
+	timeoutMs: number = DAV_TIMEOUT_MS
 ): Promise<DavResponse> {
 	// Zugangsdaten normalisieren: Leading/Trailing-Whitespace erzeugt sonst 401.
 	const token = Buffer.from(`${settings.username.trim()}:${settings.password.trim()}`).toString('base64');
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), DAV_TIMEOUT_MS);
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
 		// guardedFetch: SSRF-Schutz (nur http(s), keine internen/gesperrten
 		// Ziele, Redirect-Zwischenstufen werden ebenfalls geprüft).
@@ -153,8 +154,30 @@ async function davRequest(
 	}
 }
 
-function authError(): never {
-	throw new Error('CalDAV-Authentifizierung fehlgeschlagen (401/403).');
+/** Zugangsdaten vom CalDAV-Server abgelehnt (Status 401 bzw. 403). */
+export class CalDavAuthError extends CalDavError {
+	constructor(status: number) {
+		super(status, 'CalDAV-Anmeldung fehlgeschlagen. Bitte Benutzername und Passwort der Verbindung prüfen.');
+		this.name = 'CalDavAuthError';
+	}
+}
+
+function authError(status = 401): never {
+	throw new CalDavAuthError(status);
+}
+
+/** Server nicht erreichbar (DNS, Verbindung, Timeout). */
+export class CalDavUnreachableError extends CalDavError {
+	constructor(url: string) {
+		let host = url;
+		try {
+			host = new URL(url).host;
+		} catch {
+			/* Rohwert anzeigen */
+		}
+		super(502, `CalDAV-Server ${host} ist nicht erreichbar.`);
+		this.name = 'CalDavUnreachableError';
+	}
 }
 
 // ── Discovery ─────────────────────────────────────────────────────────────
@@ -197,13 +220,10 @@ async function probeHome(
 	settings: CalDavSettings,
 	url: string
 ): Promise<(HomeInfo & { answered?: undefined }) | { answered: true } | null> {
-	let r: DavResponse;
-	try {
-		r = await davRequest(settings, url, 'PROPFIND', PROPFIND_HOME, { Depth: '0' });
-	} catch {
-		return null; // Netzwerk-/TLS-Fehler → nächster Kandidat
-	}
-	if (r.status === 401 || r.status === 403) authError();
+	// Netzwerkfehler werfen hier durch: resolveHome überspringt dann alle
+	// weiteren Pfade auf demselben Host, statt jeden einzeln auszuwarten.
+	const r = await davRequest(settings, url, 'PROPFIND', PROPFIND_HOME, { Depth: '0' }, DISCOVERY_TIMEOUT_MS);
+	if (r.status === 401 || r.status === 403) authError(r.status);
 	if (r.status >= 400) return null;
 
 	const doc = parseXml(r.text);
@@ -236,7 +256,44 @@ const KNOWN_CALDAV_PATHS = ['/.well-known/caldav', '/remote.php/dav/', '/dav/', 
  * well-known self-hosting paths — so entering just "https://kalender.example.com"
  * is enough for virtually every self-hosted CalDAV server.
  */
+const DISCOVERY_TIMEOUT_MS = 8_000;
+const HOME_CACHE_OK_MS = 10 * 60_000;
+const HOME_CACHE_FAIL_MS = 60_000;
+const homeCache = new Map<string, { until: number; home?: HomeInfo; error?: Error }>();
+
+function homeCacheKey(settings: CalDavSettings): string {
+	return `${settings.url}\n${settings.username}\n${settings.password}`;
+}
+
+/**
+ * Discovery mit Cache: ein gefundenes Home gilt 10 Minuten, ein Fehlschlag
+ * 1 Minute. So blockiert eine kaputte Zusatzverbindung nicht jeden Aufruf
+ * erneut für die gesamte Discovery-Dauer.
+ */
 export async function resolveHome(settings: CalDavSettings): Promise<HomeInfo> {
+	const key = homeCacheKey(settings);
+	const cached = homeCache.get(key);
+	if (cached && cached.until > Date.now()) {
+		if (cached.error) throw cached.error;
+		if (cached.home) return cached.home;
+	}
+	try {
+		const home = await discoverHome(settings);
+		homeCache.set(key, { until: Date.now() + HOME_CACHE_OK_MS, home });
+		return home;
+	} catch (e) {
+		const error = e instanceof Error ? e : new Error(String(e));
+		homeCache.set(key, { until: Date.now() + HOME_CACHE_FAIL_MS, error });
+		throw error;
+	}
+}
+
+/** Nur für Tests und nach dem Ändern einer Verbindung. */
+export function clearHomeCache(): void {
+	homeCache.clear();
+}
+
+async function discoverHome(settings: CalDavSettings): Promise<HomeInfo> {
 	const base = settings.url.replace(/\/?$/, '/');
 
 	// Kandidaten: erst die eingetragene URL, dann (falls sie nur die Server-
@@ -269,11 +326,29 @@ export async function resolveHome(settings: CalDavSettings): Promise<HomeInfo> {
 	}
 
 	let firstAuthError: CalDavError | null = null;
+	const unreachableOrigins = new Set<string>();
+	let anyAnswer = false;
+	const originOf = (u: string) => {
+		try {
+			return new URL(u).origin;
+		} catch {
+			return u;
+		}
+	};
 	for (const cand of candidates) {
+		if (unreachableOrigins.has(originOf(cand))) continue;
 		let info: Awaited<ReturnType<typeof probeHome>>;
 		try {
 			info = await probeHome(settings, cand);
+			anyAnswer = true;
 		} catch (e) {
+			if (!(e instanceof CalDavError)) {
+				// Netzwerk-/TLS-Fehler: dieser Host antwortet nicht, alle
+				// weiteren Pfade dort überspringen.
+				unreachableOrigins.add(originOf(cand));
+				continue;
+			}
+			anyAnswer = true;
 			// Auth-Fehler merken, aber andere Kandidaten weiter probieren —
 			// ein 401 am falschen Pfad heißt nicht, dass die Zugangsdaten falsch sind.
 			if (e instanceof CalDavError && (e.status === 401 || e.status === 403)) {
@@ -292,6 +367,7 @@ export async function resolveHome(settings: CalDavSettings): Promise<HomeInfo> {
 		return info;
 	}
 	if (firstAuthError) throw firstAuthError;
+	if (!anyAnswer) throw new CalDavUnreachableError(base);
 
 	// Kein Discovery-Endpunkt gefunden – die URL selbst als Basis verwenden
 	// (Server, deren URL direkt der Kalender ist, oder ältere Installationen).
@@ -517,6 +593,7 @@ export async function fetchCalendarIcs(
 <C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <D:prop>
     <D:getetag/>
+    <C:calendar-data/>
   </D:prop>
   <C:filter>
     <C:comp-filter name="VCALENDAR">
@@ -533,22 +610,39 @@ export async function fetchCalendarIcs(
 		Accept: 'application/xml, text/calendar, */*'
 	});
 
-	// Fallback: REPORT nicht unterstützt → PROPFIND + GET pro .ics
-	if (r.status === 400 || r.status === 501 || r.status === 500 || extractAllIcs(r.text).length === 0) {
-		const list = await listCalendarsEvents(settings, calendar.url);
-		const icsList: string[] = [];
-		for (const icsUrl of list) {
-			const gr = await davRequest(settings, icsUrl, 'GET', '');
-			if (gr.status === 200 && gr.text.includes('BEGIN:VCALENDAR')) {
-				icsList.push(gr.text);
-			}
-		}
-		return icsList;
-	}
+	// Zugangsfehler zuerst: sonst sähe ein falsches Passwort wie ein leerer
+	// Kalender aus.
+	if (r.status === 401 || r.status === 403) authError(r.status);
 
-	if (r.status === 401 || r.status === 403) authError();
-	if (r.status >= 400) throw new Error(`CalDAV: Event-Abfrage fehlgeschlagen (HTTP ${r.status}).`);
-	return extractAllIcs(r.text);
+	const reportUnsupported = r.status === 400 || r.status === 405 || r.status === 501;
+	if (!reportUnsupported && r.status >= 400) {
+		throw new CalDavError(r.status, `CalDAV: Event-Abfrage fehlgeschlagen (HTTP ${r.status}).`);
+	}
+	const icsList = reportUnsupported ? [] : extractAllIcs(r.text);
+	// Treffer ohne calendar-data (Server ignoriert die Anfrage danach) oder
+	// REPORT gar nicht unterstützt → Objekte einzeln laden. Ein leerer
+	// Zeitraum (keine <response>) braucht keinen Fallback.
+	const hasHits = /<(?:\w+:)?response[\s>]/i.test(r.text);
+	if (reportUnsupported || (hasHits && icsList.length === 0)) {
+		return fetchAllObjects(settings, calendar.url);
+	}
+	return icsList;
+}
+
+/** Fallback: alle Objekte eines Kalenders per PROPFIND + parallelem GET. */
+async function fetchAllObjects(settings: CalDavSettings, calendarUrl: string): Promise<string[]> {
+	const urls = await listCalendarsEvents(settings, calendarUrl);
+	const out: string[] = [];
+	let next = 0;
+	const worker = async () => {
+		while (next < urls.length) {
+			const url = urls[next++];
+			const gr = await davRequest(settings, url, 'GET', '');
+			if (gr.status === 200 && gr.text.includes('BEGIN:VCALENDAR')) out.push(gr.text);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(8, urls.length) }, worker));
+	return out;
 }
 
 async function listCalendarsEvents(settings: CalDavSettings, calendarUrl: string): Promise<string[]> {
@@ -560,7 +654,8 @@ async function listCalendarsEvents(settings: CalDavSettings, calendarUrl: string
   </prop>
 </propfind>`;
 	const r = await davRequest(settings, base, 'PROPFIND', body, { Depth: '1' });
-	if (r.status >= 400) return [];
+	if (r.status === 401 || r.status === 403) authError(r.status);
+	if (r.status >= 400) throw new CalDavError(r.status, `CalDAV: Objekt-Liste nicht abrufbar (HTTP ${r.status}).`);
 	const doc = parseXml(r.text);
 	const responses = collect(doc, 'response');
 	const urls: string[] = [];

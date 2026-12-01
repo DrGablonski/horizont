@@ -376,7 +376,11 @@ export async function removeTask(
  * Kalenderauflösung werden nicht doppelt bezahlt). Objekt-GETs laufen
  * parallellimitiert — die serielle Kette war der Hauptkostentreiber.
  */
-export async function listAllTasksForItems(items: ResolvedCalendar[]): Promise<TaskItem[]> {
+export async function listAllTasksForItems(
+	items: ResolvedCalendar[],
+	/** Sammelt Fehler pro Kalender; der Rest wird trotzdem geladen. */
+	errors?: string[]
+): Promise<TaskItem[]> {
 	const perCalendar = await mapLimit(items, 6, async ({ connection, calendar }) => {
 		const local: TaskItem[] = [];
 		try {
@@ -386,8 +390,8 @@ export async function listAllTasksForItems(items: ResolvedCalendar[]): Promise<T
 				return ics ? icalToTaskItems(ics, calendar) : ([] as TaskItem[]);
 			});
 			for (const chunk of chunks) local.push(...chunk);
-		} catch {
-			// skip failed calendar
+		} catch (e) {
+			errors?.push(`Aufgaben (${calendar.name}): ${e instanceof Error ? e.message : String(e)}`);
 		}
 		return local;
 	});
@@ -403,11 +407,27 @@ export async function listAllTasksForItems(items: ResolvedCalendar[]): Promise<T
 
 /** Tasks aus allen sichtbaren Kalendern des Users (Panel-Sicht). */
 export async function listAllTasks(userId: string, connections: CalDavConnection[]): Promise<TaskItem[]> {
-	const { calendars } = await resolveCalendarViews(userId, connections, { includeHidden: false });
+	return (await listAllTasksWithErrors(userId, connections)).tasks;
+}
+
+/**
+ * Wie listAllTasks, meldet aber Verbindungs- und Kalenderfehler mit. Wer
+ * eine leere Liste bekommt, kann so „keine Aufgaben“ von „Server down“
+ * unterscheiden.
+ */
+export async function listAllTasksWithErrors(
+	userId: string,
+	connections: CalDavConnection[]
+): Promise<{ tasks: TaskItem[]; errors: string[] }> {
+	const { calendars, errors: resolveErrors } = await resolveCalendarViews(userId, connections, {
+		includeHidden: false
+	});
 	const items: ResolvedCalendar[] = [];
 	for (const calendar of calendars) {
 		const connection = connections.find((c) => c.id === calendar.connectionId);
 		if (connection) items.push({ connection, calendar });
 	}
-	return listAllTasksForItems(items);
+	const errors = [...resolveErrors];
+	const tasks = await listAllTasksForItems(items, errors);
+	return { tasks, errors };
 }

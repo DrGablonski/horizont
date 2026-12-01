@@ -236,7 +236,7 @@ async function buildMain(
 	const taskErrors: string[] = [];
 	const [{ events, errors }, rawTasks] = await Promise.all([
 		fetchEventsForItems(items, resolveErrors, startMs, endMs),
-		listAllTasksForItems(items).catch((e) => {
+		listAllTasksForItems(items, taskErrors).catch((e) => {
 			taskErrors.push(`Aufgaben: ${e instanceof Error ? e.message : String(e)}`);
 			return [] as TaskItem[];
 		})
@@ -389,7 +389,7 @@ async function buildArchive(
 		startMs < endMs
 			? fetchEventsForItems(items, resolveErrors, startMs, endMs)
 			: Promise.resolve({ events: [] as EventRecord[], errors: [] as string[] }),
-		listAllTasksForItems(items).catch((e) => {
+		listAllTasksForItems(items, taskErrors).catch((e) => {
 			taskErrors.push(`Aufgaben: ${e instanceof Error ? e.message : String(e)}`);
 			return [] as TaskItem[];
 		})

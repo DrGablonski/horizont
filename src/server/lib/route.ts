@@ -8,7 +8,7 @@
 
 import { json } from '@sveltejs/kit';
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit';
-import { CalDavError } from '$server/caldav/client';
+import { CalDavAuthError, CalDavError } from '$server/caldav/client';
 import { NotFoundError, ReadOnlyError, ValidationError } from '$server/lib/write';
 import { RecurringEventError } from '$server/caldav/icswriter';
 import { NotConfiguredError, mapError as mapStoreError } from '$server/lib/workflowErrors';
@@ -40,6 +40,9 @@ export function mapError(e: unknown): Response {
 	if (e instanceof ReadOnlyError) return json({ error: e.message }, { status: 403 });
 	if (e instanceof RecurringEventError) return json({ error: e.message }, { status: 409 });
 	if (e instanceof NotConfiguredError) return json({ error: e.message }, { status: 503 });
+	// Abgelehnte CalDAV-Zugangsdaten sind kein Horizont-Login-Problem: als
+	// 401 würden die Apps sonst denken, ihre Sitzung sei abgelaufen.
+	if (e instanceof CalDavAuthError) return json({ error: e.message }, { status: 502 });
 	if (e instanceof CalDavError) {
 		const status = e.status >= 400 && e.status < 500 ? e.status : 502;
 		return json({ error: e.message }, { status });

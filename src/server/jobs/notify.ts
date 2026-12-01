@@ -17,7 +17,7 @@
 import { listUsers } from '$server/auth/userStore';
 import { listConnections } from '$server/store/connections';
 import { DEFAULT_NOTIFY_PROMPT, getNotify, getRun, setRun, webhookUrlOf } from '$server/store/notify';
-import { listAllTasks } from '$server/lib/write';
+import { listAllTasksWithErrors } from '$server/lib/write';
 import { guardedFetch } from '$server/lib/urlGuard';
 import { categoryNameOf } from '$lib/categories';
 import type { NotifyConfig, NotifySendResult, TaskItem } from '$lib/types';
@@ -133,13 +133,18 @@ export async function sendMessageForUser(userId: string, cfg: NotifyConfig, now:
 			setRun(userId, { date: today, weekKey: week, status: 'skipped', error: 'Keine CalDAV-Verbindung', at: Date.now() });
 			return { ok: false, skipped: true, error: 'Keine CalDAV-Verbindung' };
 		}
-		const tasks = await listAllTasks(userId, connections);
+		const { tasks, errors } = await listAllTasksWithErrors(userId, connections);
 		const open = tasks.filter(
 			(t) => {
 				const cat = categoryNameOf(t);
 				return !t.completed && cat != null && cfg.categories.includes(cat);
 			}
 		);
+		if (open.length === 0 && errors.length > 0) {
+			// Leer, weil ein Kalender nicht lesbar war: als Fehler werten, damit
+			// der Job es in 10 Minuten erneut versucht, statt still zu schweigen.
+			throw new Error(`Aufgaben nicht vollständig lesbar: ${errors.join(' | ')}`);
+		}
 		if (open.length === 0) {
 			// Keine offenen Tasks mit den gewählten Kategorien → keine Nachricht (keinerlei Spam).
 			setRun(userId, {
