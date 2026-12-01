@@ -1,0 +1,134 @@
+# Baut die nativen Apps auf einem GitHub-macOS-Runner (läuft auf dem
+# GitHub-Spiegel des Forgejo-Repos; Forgejo selbst liest nur .forgejo/workflows).
+#
+# Ergebnis pro Lauf unter „Artifacts“:
+#   HorizontiPhone-<version>-<build>.ipa  unsigniert → in Sideloop hochladen
+#   HorizontiPad-<version>-<build>.ipa    unsigniert → in Sideloop hochladen
+#   Horizont-macOS-<version>-<build>.zip  ad-hoc signiert (Rechtsklick → Öffnen)
+#
+# Die Build-Nummer (CFBundleVersion) ist die Laufnummer, damit Sideloop und
+# iOS jeden Build als neue Version erkennen.
+name: Apple-Builds
+
+on:
+  push:
+    paths:
+      - 'iphone/**'
+      - 'ipad/**'
+      - 'apple/**'
+      - 'Packages/**'
+      - '.github/workflows/apple.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iPhone
+            dir: iphone
+            project: HorizontiPhone
+            scheme: HorizontiPhone
+            kind: ios
+          - name: iPad
+            dir: ipad
+            project: HorizontiPad
+            scheme: HorizontiPad
+            kind: ios
+          - name: macOS
+            dir: apple
+            project: Horizont
+            scheme: Horizont
+            kind: macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: XcodeGen installieren
+        run: brew install xcodegen
+
+      - name: Xcode-Projekt erzeugen
+        working-directory: ${{ matrix.dir }}
+        run: xcodegen generate
+
+      - name: Version bestimmen
+        id: version
+        working-directory: ${{ matrix.dir }}
+        run: |
+          version=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' project.yml | head -1)
+          echo "marketing=${version:-0.0.0}" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: iOS bauen (unsigniert)
+        if: matrix.kind == 'ios'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          xcodebuild \
+            -project "${{ matrix.project }}.xcodeproj" \
+            -scheme "${{ matrix.scheme }}" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build > xcodebuild.log 2>&1
+          grep -E '^\*\*' xcodebuild.log || true
+
+      - name: IPA packen
+        if: matrix.kind == 'ios'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          app="build/Build/Products/Release-iphoneos/${{ matrix.scheme }}.app"
+          test -d "$app"
+          rm -rf Payload && mkdir Payload
+          cp -R "$app" Payload/
+          name="${{ matrix.project }}-${{ steps.version.outputs.marketing }}-${{ steps.version.outputs.build }}.ipa"
+          zip -qry "$name" Payload
+          echo "ARTIFACT=${{ matrix.dir }}/$name" >> "$GITHUB_ENV"
+
+      - name: macOS bauen (ad-hoc signiert)
+        if: matrix.kind == 'macos'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          xcodebuild \
+            -project "${{ matrix.project }}.xcodeproj" \
+            -scheme "${{ matrix.scheme }}" \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            build > xcodebuild.log 2>&1
+          grep -E '^\*\*' xcodebuild.log || true
+          app="build/Build/Products/Release/${{ matrix.scheme }}.app"
+          name="Horizont-macOS-${{ steps.version.outputs.marketing }}-${{ steps.version.outputs.build }}.zip"
+          ditto -c -k --keepParent "$app" "$name"
+          echo "ARTIFACT=${{ matrix.dir }}/$name" >> "$GITHUB_ENV"
+
+      - name: Build-Log bei Fehler
+        if: failure()
+        working-directory: ${{ matrix.dir }}
+        run: |
+          test -f xcodebuild.log || exit 0
+          grep -E 'error:' xcodebuild.log | sort -u | head -60
+          echo '--- Ende des Logs ---'
+          tail -40 xcodebuild.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.ARTIFACT }}
+          if-no-files-found: error
+          retention-days: 30
