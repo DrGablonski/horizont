@@ -27,6 +27,7 @@ import {
 	collectionExists,
 	deleteIcs,
 	getObjectIcs,
+	getObjectWithEtag,
 	listCalendarObjects,
 	mkCalendar,
 	putIcs,
@@ -113,32 +114,67 @@ async function currentEtag(
 }
 
 /**
- * Schreibt einen Workflow zurück nach CalDAV. Stempelt updatedAt (die
- * einzige Stelle, wo der Zeitstempel gesetzt wird) und leitet ab.
- *
- * Bestandsobjekte werden mit If-Match (ETag) geschrieben; bei einem Konflikt
- * (409) wird einmal der frische ETag geholt und erneut geschrieben. Ein neues
- * Objekt hat keinen ETag und wird ohne If-Match angelegt.
+ * Schreibt einen Workflow nach CalDAV. Stempelt updatedAt (die einzige
+ * Stelle, wo der Zeitstempel gesetzt wird) und leitet ab. Mit `etag` wird per
+ * If-Match geschrieben: hat sich das Objekt seit dem Lesen geändert, wirft
+ * putIcs einen CalDavError 409 statt die fremde Änderung zu überschreiben.
  */
-async function persist(settings: CalDavSettings, wf: Workflow): Promise<void> {
+async function persist(settings: CalDavSettings, wf: Workflow, etag?: string): Promise<void> {
 	wf.updatedAt = Date.now();
 	derive(wf);
 	const base = await ensureWorkflowsCalendar(settings);
-	const url = `${base}${wf.id}.ics`;
-	const ics = buildWorkflowIcs(wf);
+	await putIcs(settings, `${base}${wf.id}.ics`, buildWorkflowIcs(wf), etag);
+}
 
-	const etag = await currentEtag(settings, base, url);
+// Pro Workflow läuft immer nur eine Änderung dieses Prozesses gleichzeitig.
+// Zwei schnelle Haken hintereinander lesen so nicht denselben alten Stand.
+const locks = new Map<string, Promise<unknown>>();
+
+async function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+	const previous = locks.get(id) ?? Promise.resolve();
+	const run = previous.catch(() => undefined).then(fn);
+	const tail = run.catch(() => undefined);
+	locks.set(id, tail);
 	try {
-		await putIcs(settings, url, ics, etag);
-	} catch (e) {
-		// ETag-Mismatch: einmal auffrischen und erneut versuchen. Bei erneutem
-		// Konflikt wirft putIcs den deutschen CalDavError (409) durch.
-		if (e instanceof CalDavError && e.status === 409) {
-			await putIcs(settings, url, ics, await currentEtag(settings, base, url));
-			return;
-		}
-		throw e;
+		return await run;
+	} finally {
+		if (locks.get(id) === tail) locks.delete(id);
 	}
+}
+
+const MAX_ATTEMPTS = 3;
+
+/**
+ * Liest einen Workflow samt ETag, wendet `change` an und schreibt ihn mit
+ * If-Match zurück. Hat ein anderer Client (z. B. eine zweite Server-Instanz
+ * oder ein CalDAV-Programm) das Objekt dazwischen geändert, wird neu gelesen
+ * und die Änderung erneut angewendet, statt die fremde zu überschreiben.
+ */
+async function mutateWorkflow(
+	settings: CalDavSettings,
+	id: string,
+	change: (wf: Workflow) => void
+): Promise<Workflow | null> {
+	return withLock(id, async () => {
+		for (let attempt = 1; ; attempt++) {
+			const base = await workflowsBase(settings);
+			const url = `${base}${id}.ics`;
+			const loaded = await getObjectWithEtag(settings, url);
+			if (loaded == null) return null;
+			const parsed = parseWorkflowIcs(loaded.ics);
+			if (parsed == null) return null;
+			const wf = derive(parsed);
+			const etag = loaded.etag ?? (await currentEtag(settings, base, url));
+			change(wf);
+			try {
+				await persist(settings, wf, etag);
+				return wf;
+			} catch (e) {
+				if (e instanceof CalDavError && e.status === 409 && attempt < MAX_ATTEMPTS) continue;
+				throw e;
+			}
+		}
+	});
 }
 
 // ── Öffentliche API (signiert wie der frühere Datei-Store, nun async) ─────
@@ -197,12 +233,10 @@ export async function updateWorkflow(
 	id: string,
 	patch: UpdateWorkflowInput
 ): Promise<Workflow | null> {
-	const wf = await readWorkflow(settings, id);
-	if (wf == null) return null;
-	if (typeof patch.title === 'string' && patch.title.trim()) wf.title = patch.title.trim();
-	if (typeof patch.notes === 'string') wf.notes = patch.notes;
-	await persist(settings, wf);
-	return wf;
+	return mutateWorkflow(settings, id, (wf) => {
+		if (typeof patch.title === 'string' && patch.title.trim()) wf.title = patch.title.trim();
+		if (typeof patch.notes === 'string') wf.notes = patch.notes;
+	});
 }
 
 export async function deleteWorkflow(settings: CalDavSettings, id: string): Promise<boolean> {
@@ -214,12 +248,10 @@ export async function deleteWorkflow(settings: CalDavSettings, id: string): Prom
 }
 
 export async function addStep(settings: CalDavSettings, id: string, title: string): Promise<Workflow | null> {
-	const wf = await readWorkflow(settings, id);
-	if (wf == null) return null;
 	const t = (title ?? '').trim();
-	if (t) wf.steps.push({ id: randomUUID(), title: t, done: false, completedAt: null });
-	await persist(settings, wf);
-	return wf;
+	return mutateWorkflow(settings, id, (wf) => {
+		if (t) wf.steps.push({ id: randomUUID(), title: t, done: false, completedAt: null });
+	});
 }
 
 export async function updateStep(
@@ -228,18 +260,15 @@ export async function updateStep(
 	stepId: string,
 	patch: UpdateStepInput
 ): Promise<Workflow | null> {
-	const wf = await readWorkflow(settings, id);
-	if (wf == null) return null;
-	const step = wf.steps.find((s) => s.id === stepId);
-	if (step) {
+	return mutateWorkflow(settings, id, (wf) => {
+		const step = wf.steps.find((s) => s.id === stepId);
+		if (!step) return;
 		if (typeof patch.title === 'string' && patch.title.trim()) step.title = patch.title.trim();
-		if (typeof patch.done === 'boolean') {
+		if (typeof patch.done === 'boolean' && patch.done !== step.done) {
 			step.done = patch.done;
 			step.completedAt = patch.done ? Date.now() : null;
 		}
-	}
-	await persist(settings, wf);
-	return wf;
+	});
 }
 
 export async function deleteStep(
@@ -247,21 +276,17 @@ export async function deleteStep(
 	id: string,
 	stepId: string
 ): Promise<Workflow | null> {
-	const wf = await readWorkflow(settings, id);
-	if (wf == null) return null;
-	wf.steps = wf.steps.filter((s) => s.id !== stepId);
-	await persist(settings, wf);
-	return wf;
+	return mutateWorkflow(settings, id, (wf) => {
+		wf.steps = wf.steps.filter((s) => s.id !== stepId);
+	});
 }
 
 export async function resetWorkflow(settings: CalDavSettings, id: string): Promise<Workflow | null> {
-	const wf = await readWorkflow(settings, id);
-	if (wf == null) return null;
-	for (const s of wf.steps) {
-		s.done = false;
-		s.completedAt = null;
-	}
-	wf.completedAt = null;
-	await persist(settings, wf);
-	return wf;
+	return mutateWorkflow(settings, id, (wf) => {
+		for (const s of wf.steps) {
+			s.done = false;
+			s.completedAt = null;
+		}
+		wf.completedAt = null;
+	});
 }

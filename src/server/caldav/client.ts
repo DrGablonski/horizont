@@ -615,6 +615,18 @@ export async function listCalendarObjects(
 
 // ── GET einzelnes Objekt ──────────────────────────────────────────────────
 
+/** Wie getObjectIcs, liefert zusätzlich den ETag aus der GET-Antwort (falls vorhanden). */
+export async function getObjectWithEtag(
+	settings: CalDavSettings,
+	url: string
+): Promise<{ ics: string; etag?: string } | null> {
+	const r = await davRequest(settings, url, 'GET', '');
+	if (r.status === 200 && r.text.includes('BEGIN:VCALENDAR')) {
+		return { ics: r.text, etag: r.headers['etag'] || undefined };
+	}
+	return null;
+}
+
 export async function getObjectIcs(settings: CalDavSettings, url: string): Promise<string | null> {
 	const r = await davRequest(settings, url, 'GET', '');
 	if (r.status === 200 && r.text.includes('BEGIN:VCALENDAR')) return r.text;
