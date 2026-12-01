@@ -34,8 +34,11 @@ struct HorizontApp: App {
 				.environment(theme)
 				.frame(minWidth: 860, minHeight: 560)
 				.task { theme.apply() }
+				// QA-Hilfen existieren nur in Debug-Builds (siehe unten).
+				#if DEBUG
 				.task(id: auth.status) { await runShotsIfNeeded() }
 				.task(id: auth.status) { await runNotifySelfTestIfNeeded() }
+				#endif
 		}
 		.defaultSize(width: 1100, height: 720)
 		.commands {
