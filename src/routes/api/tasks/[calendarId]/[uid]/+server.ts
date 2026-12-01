@@ -16,7 +16,9 @@ export const PATCH = withUser<RequestEvent>(async ({ params, request, locals }) 
 	if (!body) return json({ error: 'Ungültiger JSON-Body.' }, { status: 400 });
 
 	const item = await mutateTask(locals.user.id, connections, params.calendarId, params.uid, body);
-	return json(item);
+	// `ok` für die nativen Apps: deren APIClient (bis 0.1.2) erwartet beim
+	// Task-PATCH ein { ok } und meldete sonst trotz Erfolg einen Fehler.
+	return json({ ...item, ok: true });
 });
 
 export const DELETE = withUser<RequestEvent>(async ({ params, locals }) => {

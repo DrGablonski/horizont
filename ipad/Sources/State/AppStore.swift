@@ -153,7 +153,8 @@ final class AppStore {
 				calendarId: event.calendarId, uid: event.uid, summary: summary,
 				allDay: allDay, dayKey: dayKey,
 				startMs: allDay ? nil : startMs, endMs: nil,
-				location: location)
+				// Leerer String löscht den Ort; nil würde ihn auf dem Server behalten.
+				location: location ?? "")
 			await loadHome()
 			return nil
 		} catch {
