@@ -164,13 +164,14 @@ struct FeedbackView: View {
 		guard canSend else { return }
 		sending = true
 		error = nil
-		let context = Self.reportContext(server: store.client.baseURL.absoluteString)
+		let serverURL = store.client.baseURL
+		let context = Self.reportContext(server: serverURL.absoluteString)
 		let screenshot = imageData
 		Task {
 			do {
-				// Direkt an Forgejo (Token einkompiliert), unabhängig vom
-				// Horizont-Server – meldet auch, wenn der selbst buggy ist.
-				result = try await FeedbackClient.submit(text: trimmed, context: context, screenshot: screenshot)
+				// Über den Horizont-Server: nur er kennt den Forgejo-Schlüssel.
+				result = try await FeedbackClient.submit(serverURL: serverURL, text: trimmed,
+				                                         context: context, screenshot: screenshot)
 			} catch {
 				self.error = error.localizedDescription
 			}

@@ -20,6 +20,71 @@ export function rateLimited(ip: string): boolean {
 	return rec.count > RATE_MAX;
 }
 
+/**
+ * Festes Zeitfenster-Limit pro Schlüssel (IP, User-Id, …). Abgelaufene
+ * Einträge werden beim Zugriff aufgeräumt, damit die Map nicht wächst.
+ */
+export function createRateLimiter(windowMs: number, max: number) {
+	const hits = new Map<string, { count: number; resetAt: number }>();
+	let lastSweep = 0;
+	return (key: string): boolean => {
+		const now = Date.now();
+		if (now - lastSweep > windowMs) {
+			for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+			lastSweep = now;
+		}
+		const rec = hits.get(key);
+		if (!rec || rec.resetAt <= now) {
+			hits.set(key, { count: 1, resetAt: now + windowMs });
+			return false;
+		}
+		rec.count += 1;
+		return rec.count > max;
+	};
+}
+
+/**
+ * Liest den Body streamend bis höchstens `limit` Bytes und bricht darüber ab.
+ * Greift auch bei chunked Requests ohne Content-Length.
+ */
+export async function readBodyBytes(
+	request: Request,
+	limit: number
+): Promise<Uint8Array<ArrayBuffer>> {
+	if (!request.body) return new Uint8Array();
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			size += value.byteLength;
+			if (size > limit) {
+				await reader.cancel();
+				throw new BodyTooLargeError();
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	const out = new Uint8Array(size);
+	let off = 0;
+	for (const c of chunks) {
+		out.set(c, off);
+		off += c.byteLength;
+	}
+	return out;
+}
+
+export class BodyTooLargeError extends Error {
+	constructor() {
+		super('Anfrage zu groß.');
+	}
+}
+
 export function clientIp(request: Request): string {
 	const fwd = request.headers.get('x-forwarded-for');
 	if (fwd) {

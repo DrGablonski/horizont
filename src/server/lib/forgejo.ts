@@ -30,6 +30,7 @@ async function forgejoFetch(path: string, init?: RequestInit): Promise<Response>
 	let res: Response;
 	try {
 		res = await fetch(`${cfg.base}/api/v1${path}`, {
+			signal: AbortSignal.timeout(30_000),
 			...init,
 			headers: {
 				Authorization: `token ${cfg.token}`,
