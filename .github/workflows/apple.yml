@@ -6,7 +6,7 @@
 #   HorizontiPad-<version>-<build>.ipa    unsigniert → in Sideloop hochladen
 #   Horizont-macOS-<version>-<build>.zip  ad-hoc signiert (Rechtsklick → Öffnen)
 #
-# Die Build-Nummer (CFBundleVersion) ist die Laufnummer, damit Sideloop und
+# Die Build-Nummer (CFBundleVersion) ist Laufnummer + 100, damit Sideloop und
 # iOS jeden Build als neue Version erkennen.
 name: Apple-Builds
 
@@ -64,7 +64,9 @@ jobs:
         run: |
           version=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' project.yml | head -1)
           echo "marketing=${version:-0.0.0}" >> "$GITHUB_OUTPUT"
-          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          # +100: liegt sicher über den bisher von Hand vergebenen Nummern (≤ 3),
+          # iOS soll keine „ältere“ Version über eine neuere installieren.
+          echo "build=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_OUTPUT"
 
       - name: iOS bauen (unsigniert)
         if: matrix.kind == 'ios'
