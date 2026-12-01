@@ -107,8 +107,9 @@
 		try {
 			const input: EventUpdateInput & { calendarId?: string } = {
 				summary: summary.trim(),
-				location: location.trim() || undefined,
-				description: description.trim() || undefined,
+				// Leerer String = Feld löschen; weglassen würde den alten Wert behalten.
+				location: location.trim(),
+				description: description.trim(),
 				allDay,
 				dayKey: allDay ? dayKey : undefined,
 				startMs: allDay ? undefined : startMs,

@@ -1,5 +1,5 @@
 // Tests für die ICS-Erzeugung/-Aktualisierung (icswriter.ts). Alle Assertions
-// orientieren sich am realen Verhalten (floating local ohne Z, kein SEQUENCE-
+// orientieren sich am realen Verhalten (Zeitpunkte in UTC mit Z, kein SEQUENCE-
 // Bump, PRIORITY nur als Lösch-Fallback bei Kategorie-Änderung).
 import { describe, expect, it } from 'bun:test';
 import {
@@ -7,15 +7,16 @@ import {
 	buildEventIcs,
 	buildTaskIcs,
 	foldIcs,
+	RecurringEventError,
 	timeFromMs,
 	unfold,
 	updateEventIcs,
 	updateTaskIcs
 } from '$server/caldav/icswriter';
 
-/** Zeitzone-unabhängige floating-Lokal-Komponenten aus lokaler Zeitangabe. */
-function localMs(y: number, mo: number, d: number, h: number, mi: number): number {
-	return new Date(y, mo - 1, d, h, mi, 0).getTime();
+/** Epoch ms aus einer UTC-Zeitangabe (unabhängig von der Zeitzone des Testlaufs). */
+function utcMs(y: number, mo: number, d: number, h: number, mi: number): number {
+	return Date.UTC(y, mo - 1, d, h, mi, 0);
 }
 
 /** Aufspalten in Zeilen (nach Unfold), damit Assertions gegen Einzelzeilen laufen. */
@@ -23,8 +24,8 @@ function lines(ics: string): string[] {
 	return unfold(ics).split('\r\n');
 }
 
-describe('buildEventIcs – mit Zeiten (floating local)', () => {
-	const ms = localMs(2025, 3, 1, 10, 0);
+describe('buildEventIcs – mit Zeiten (UTC)', () => {
+	const ms = utcMs(2025, 3, 1, 10, 0);
 	const built = buildEventIcs('uid-1@test', {
 		summary: 'Test & Termin',
 		description: 'Ein Text',
@@ -38,16 +39,16 @@ describe('buildEventIcs – mit Zeiten (floating local)', () => {
 		expect(built.uid).toBe('uid-1@test');
 		expect(l).toContain('UID:uid-1@test');
 		expect(l).toContain('SUMMARY:Test & Termin');
-		expect(l).toContain('DTSTART:20250301T100000');
-		expect(l).toContain('DTEND:20250301T110000');
+		expect(l).toContain('DTSTART:20250301T100000Z');
+		expect(l).toContain('DTEND:20250301T110000Z');
 		expect(l).toContain('DESCRIPTION:Ein Text');
 		expect(l[0]).toBe('BEGIN:VCALENDAR');
 		expect(l[l.length - 1]).toBe('END:VCALENDAR');
 		expect(l).toContain('VERSION:2.0');
 	});
 
-	it('schreibt Zeiten ohne Z und ohne TZID (floating)', () => {
-		expect(built.ics).not.toMatch(/DT(START|END)[^;]*Z/);
+	it('schreibt Zeiten in UTC und ohne TZID', () => {
+		expect(built.ics).toMatch(/DTSTART:\d{8}T\d{6}Z/);
 		expect(built.ics).not.toContain('TZID');
 	});
 
@@ -86,7 +87,7 @@ describe('buildEventIcs – ganztägig', () => {
 });
 
 describe('updateEventIcs', () => {
-	const ms = localMs(2025, 3, 1, 10, 0);
+	const ms = utcMs(2025, 3, 1, 10, 0);
 	const base = buildEventIcs('uid-1@test', {
 		summary: 'Alt',
 		description: 'Text',
@@ -107,7 +108,7 @@ describe('updateEventIcs', () => {
 		expect(up.uid).toBe('uid-1@test');
 		expect(l).toContain('UID:uid-1@test');
 		expect(l).toContain('SUMMARY:Neu');
-		expect(l).toContain('DTEND:20250301T120000');
+		expect(l).toContain('DTEND:20250301T120000Z');
 	});
 
 	it('setzt KEIN SEQUENCE (Aktualisierungen laufen über If-Match/ETag)', () => {
@@ -120,16 +121,96 @@ describe('updateEventIcs', () => {
 		expect(unfold(up.ics)).not.toContain('SEQUENCE');
 	});
 
-	it('entfernt optionale Felder, die bei Updates nicht mitgegeben werden', () => {
-		// Kurioses, aber bewusstes Verhalten: description fehlt in den Update-Feldern
-		// → setOptionalText entfernt die bestehende DESCRIPTION.
+	it('behält optionale Felder, die bei Updates nicht mitgegeben werden', () => {
+		// Clients, die DESCRIPTION nicht kennen (z. B. die Apps), dürfen Notizen
+		// aus Web oder CalDAV nicht löschen.
 		const up = updateEventIcs(base, 'uid-1@test', {
 			summary: 'Neu',
 			allDay: false,
 			startMs: ms,
 			endMs: ms + 3600_000
 		});
+		expect(lines(up.ics)).toContain('DESCRIPTION:Text');
+	});
+
+	it('entfernt optionale Felder bei leerem String', () => {
+		const up = updateEventIcs(base, 'uid-1@test', {
+			summary: 'Neu',
+			description: '',
+			allDay: false,
+			startMs: ms,
+			endMs: ms + 3600_000
+		});
 		expect(lines(up.ics).some(l => l.startsWith('DESCRIPTION'))).toBe(false);
+	});
+
+	it('behält ohne endMs die bisherige Dauer', () => {
+		const up = updateEventIcs(base, 'uid-1@test', {
+			summary: 'Verschoben',
+			allDay: false,
+			startMs: ms + 2 * 3600_000
+		});
+		const l = lines(up.ics);
+		expect(l).toContain('DTSTART:20250301T120000Z');
+		expect(l).toContain('DTEND:20250301T130000Z');
+	});
+
+	it('behält ohne endDateKey die Länge eines mehrtägigen Ganztagstermins', () => {
+		const urlaub = buildEventIcs('urlaub', {
+			summary: 'Urlaub',
+			allDay: true,
+			dayKey: '2025-03-01',
+			endDateKey: '2025-03-05'
+		}).ics;
+		const up = updateEventIcs(urlaub, 'urlaub', { summary: 'Urlaub!', allDay: true, dayKey: '2025-03-01' });
+		const l = lines(up.ics);
+		expect(l).toContain('DTSTART;VALUE=DATE:20250301');
+		expect(l).toContain('DTEND;VALUE=DATE:20250306');
+	});
+
+	it('entfernt beim Bearbeiten eine alte TZID und DURATION', () => {
+		const fremd = [
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'BEGIN:VEVENT',
+			'UID:ny',
+			'SUMMARY:New York',
+			'DTSTART;TZID=America/New_York:20251202T090000',
+			'DURATION:PT1H',
+			'END:VEVENT',
+			'END:VCALENDAR'
+		].join('\r\n');
+		const start = utcMs(2025, 12, 2, 14, 0);
+		const up = updateEventIcs(fremd, 'ny', { summary: 'NY', allDay: false, startMs: start, endMs: start + 3600_000 });
+		const text = unfold(up.ics);
+		expect(text).not.toContain('TZID');
+		expect(text).not.toContain('DURATION');
+		expect(lines(up.ics)).toContain('DTSTART:20251202T140000Z');
+	});
+
+	it('wechselt sauber zwischen ganztägig und mit Uhrzeit', () => {
+		const up = updateEventIcs(base, 'uid-1@test', { summary: 'Ganztag', allDay: true, dayKey: '2025-03-01' });
+		const l = lines(up.ics);
+		expect(l).toContain('DTSTART;VALUE=DATE:20250301');
+		expect(l).toContain('DTEND;VALUE=DATE:20250302');
+	});
+
+	it('verweigert Änderungen an Wiederholungsterminen', () => {
+		const serie = [
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'BEGIN:VEVENT',
+			'UID:serie',
+			'SUMMARY:Jour fixe',
+			'DTSTART:20250106T090000Z',
+			'DTEND:20250106T100000Z',
+			'RRULE:FREQ=WEEKLY',
+			'END:VEVENT',
+			'END:VCALENDAR'
+		].join('\r\n');
+		expect(() =>
+			updateEventIcs(serie, 'serie', { summary: 'X', allDay: false, startMs: ms, endMs: ms + 3600_000 })
+		).toThrow(RecurringEventError);
 	});
 
 	it('ergänzt ein neues VEVENT, wenn die UID nicht gefunden wird', () => {
@@ -170,9 +251,21 @@ describe('buildTaskIcs', () => {
 		expect(lines(fertig.ics).some(l => l.startsWith('COMPLETED'))).toBe(true);
 	});
 
-	it('setzt DUE als floating-Zeitpunkt bzw. entfernt kind „none" DUE', () => {
-		const zeit = buildTaskIcs('t-4', { summary: 'S', due: { kind: 'time', ms: localMs(2025, 5, 1, 18, 30) } });
-		expect(lines(zeit.ics)).toContain('DUE:20250501T183000');
+	it('setzt STATUS und PERCENT-COMPLETE passend zu COMPLETED', () => {
+		const fertig = lines(buildTaskIcs('t-s1', { summary: 'F', completed: true }).ics);
+		expect(fertig).toContain('STATUS:COMPLETED');
+		expect(fertig).toContain('PERCENT-COMPLETE:100');
+		expect(fertig.some(l => /^COMPLETED:\d{8}T\d{6}Z$/.test(l))).toBe(true);
+		const wieder = lines(
+			updateTaskIcs(buildTaskIcs('t-s2', { summary: 'F', completed: true }).ics, 't-s2', { completed: false }).ics
+		);
+		expect(wieder).toContain('STATUS:NEEDS-ACTION');
+		expect(wieder.some(l => l.startsWith('COMPLETED') || l.startsWith('PERCENT-COMPLETE'))).toBe(false);
+	});
+
+	it('setzt DUE als UTC-Zeitpunkt bzw. entfernt kind „none" DUE', () => {
+		const zeit = buildTaskIcs('t-4', { summary: 'S', due: { kind: 'time', ms: utcMs(2025, 5, 1, 18, 30) } });
+		expect(lines(zeit.ics)).toContain('DUE:20250501T183000Z');
 		const ohne = buildTaskIcs('t-5', { summary: 'S', due: { kind: 'none' } });
 		expect(lines(ohne.ics).some(l => l.startsWith('DUE'))).toBe(false);
 	});
@@ -270,10 +363,9 @@ describe('Zeit-Helfer', () => {
 		expect(addOneDayToKey('2024-02-28')).toBe('2024-02-29');
 	});
 
-	it('timeFromMs liefert floating Lokalzeit ohne UTC-Flag', () => {
-		const t = timeFromMs(localMs(2025, 6, 15, 8, 45));
-		// ical.js markiert floating Zeiten über die Zone „floating".
-		expect(t.zone?.tzid).toBe('floating');
+	it('timeFromMs liefert eine UTC-Zeit', () => {
+		const t = timeFromMs(utcMs(2025, 6, 15, 8, 45));
+		expect(t.zone?.tzid).toBe('UTC');
 		expect(t.year).toBe(2025);
 		expect(t.month).toBe(6);
 		expect(t.day).toBe(15);

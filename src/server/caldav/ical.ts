@@ -57,31 +57,56 @@ export function icalToEventItems(
 
 		const vevents: any[] = comp.getAllSubcomponents('vevent') ?? [];
 
+		// Einzeln geänderte Vorkommen (RECURRENCE-ID) gehören zu ihrer Serie:
+		// sie ersetzen dort das ursprüngliche Vorkommen und werden nicht
+		// zusätzlich ausgegeben. Ohne Serie in derselben Ressource stehen sie
+		// für sich allein.
+		const uidOf = (v: any) => str(v.getFirstPropertyValue?.('uid')) ?? 'n/a';
+		const masterUids = new Set(vevents.filter((v) => !v.hasProperty('recurrence-id')).map(uidOf));
+		const exceptionsByUid = new Map<string, any[]>();
 		for (const v of vevents) {
+			if (!v.hasProperty('recurrence-id') || !masterUids.has(uidOf(v))) continue;
+			const list = exceptionsByUid.get(uidOf(v)) ?? [];
+			list.push(v);
+			exceptionsByUid.set(uidOf(v), list);
+		}
+
+		for (const v of vevents) {
+			if (v.hasProperty('recurrence-id') && masterUids.has(uidOf(v))) continue;
 			let ev: any;
 			try {
 				ev = new Ical.Event(v);
+				for (const ex of exceptionsByUid.get(uidOf(v)) ?? []) {
+					try {
+						ev.relateException(new Ical.Event(ex));
+					} catch {
+						/* kaputte Ausnahme ignorieren, Serie bleibt sichtbar */
+					}
+				}
 			} catch {
 				continue;
 			}
 
-			const summary = str(ev.component?.getFirstPropertyValue?.('summary')) ?? '(Kein Titel)';
-			const location = str(ev.component?.getFirstPropertyValue?.('location'));
-			const description = str(ev.component?.getFirstPropertyValue?.('description'));
 			const uid = str(ev.component?.getFirstPropertyValue?.('uid')) ?? 'n/a';
 			const allDay = Boolean(ev.startDate?.isDate);
 
 			const pushOccurrence = (start: IcalTimeLike) => {
 				let startMs: number;
 				let endMs: number;
+				// Bei einer Ausnahme kommen Titel, Ort usw. aus der Ausnahme.
+				let source: any = ev.component;
 				try {
 					const d: any = ev.getOccurrenceDetails(start);
 					startMs = toMs(d.startDate as IcalTimeLike);
 					endMs = toMs(d.endDate as IcalTimeLike);
+					if (d.item?.component) source = d.item.component;
 				} catch {
 					startMs = toMs(start);
 					endMs = startMs + (allDay ? DAY_MS : 3_600_000);
 				}
+				const summary = str(source?.getFirstPropertyValue?.('summary')) ?? '(Kein Titel)';
+				const location = str(source?.getFirstPropertyValue?.('location'));
+				const description = str(source?.getFirstPropertyValue?.('description'));
 				// Keine Überschneidung mit dem Zielzeitraum → verwerfen.
 				if (endMs <= rangeStart || startMs >= rangeEnd) return;
 
@@ -145,7 +170,10 @@ export function icalToTaskItems(ics: string, calendar: CalDavCalendar): TaskItem
 		const summary = str(v.getFirstPropertyValue?.('summary')) ?? '(Kein Titel)';
 		const description = str(v.getFirstPropertyValue?.('description'));
 
-		const completed = v.hasProperty?.('completed') ?? false;
+		// Erledigt ist eine Aufgabe mit COMPLETED-Zeitpunkt oder STATUS:COMPLETED
+		// (manche Clients setzen nur eines von beiden).
+		const status = str(v.getFirstPropertyValue?.('status'))?.toUpperCase();
+		const completed = (v.hasProperty?.('completed') ?? false) || status === 'COMPLETED';
 
 		// COMPLETED-Datum (Tag des Abhakens) lesen – erledigte Tasks landen
 		// im Archiv an diesem Tag. ical.js v2 hat kein Component.getProperty;

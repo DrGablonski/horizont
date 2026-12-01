@@ -28,7 +28,9 @@ import {
 	resolveWriteTarget
 } from '$server/caldav/multi';
 import {
+	RecurringEventError,
 	buildEventIcs,
+	isRecurringIcs,
 	updateEventIcs,
 	buildTaskIcs,
 	updateTaskIcs
@@ -114,7 +116,11 @@ async function requireWritableCalendar(
 
 // ── Validation: Event-Input ───────────────────────────────────────────────
 
-function validateEventInput(input: EventUpdateInput): void {
+/**
+ * Prüft Termin-Eingaben. Beim Bearbeiten (`requireEnd: false`) darf das Ende
+ * fehlen: dann behält der Termin seine bisherige Dauer (siehe icswriter).
+ */
+function validateEventInput(input: EventUpdateInput, { requireEnd = true } = {}): void {
 	if (!input.summary || input.summary.trim().length === 0) {
 		throw new ValidationError('Titel darf nicht leer sein.');
 	}
@@ -129,7 +135,9 @@ function validateEventInput(input: EventUpdateInput): void {
 		if (input.startMs == null || !Number.isFinite(input.startMs)) {
 			throw new ValidationError('Gültige Startzeit erforderlich.');
 		}
-		if (input.endMs == null || !Number.isFinite(input.endMs) || input.endMs <= input.startMs) {
+		const endMissing = input.endMs == null;
+		if (endMissing && !requireEnd) return;
+		if (endMissing || !Number.isFinite(input.endMs) || (input.endMs as number) <= input.startMs) {
 			throw new ValidationError('Gültige Endzeit erforderlich (muss nach der Startzeit liegen).');
 		}
 	}
@@ -224,17 +232,17 @@ export async function mutateEvent(
 	uid: string,
 	input: EventUpdateInput
 ): Promise<EventRecord> {
-	validateEventInput(input);
+	validateEventInput(input, { requireEnd: false });
 	const { connection, calendar } = await requireWritableCalendar(userId, connections, calendarId);
 
 	const found = await findObjectByUid(connection, calendar, uid);
 	if (!found) throw new NotFoundError('Kalendereintrag nicht gefunden.');
 
-	const { ics } = updateEventIcs(found.ics, uid, input);
+	const { ics, fields } = updateEventIcs(found.ics, uid, input);
 	await putIcs(connection, found.url, ics, found.etag);
 	invalidatePanelCache();
 
-	return buildEventItemFromInput(calendar, uid, input);
+	return buildEventItemFromInput(calendar, uid, { ...input, ...fields });
 }
 
 // ── Event: Delete ─────────────────────────────────────────────────────────
@@ -249,6 +257,8 @@ export async function removeEvent(
 
 	const found = await findObjectByUid(connection, calendar, uid);
 	if (!found) throw new NotFoundError('Kalendereintrag nicht gefunden.');
+	// Löschen träfe die komplette Serie, nicht nur das angetippte Vorkommen.
+	if (isRecurringIcs(found.ics, uid)) throw new RecurringEventError();
 
 	await deleteIcs(connection, found.url, found.etag);
 	invalidatePanelCache();

@@ -10,6 +10,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit';
 import { CalDavError } from '$server/caldav/client';
 import { NotFoundError, ReadOnlyError, ValidationError } from '$server/lib/write';
+import { RecurringEventError } from '$server/caldav/icswriter';
 import { NotConfiguredError, mapError as mapStoreError } from '$server/lib/workflowErrors';
 
 /** RequestEvent mit garantiert gesetztem `locals.user` (vom Wrapper sichergestellt). */
@@ -25,7 +26,8 @@ export type ErrorHandler = (e: unknown) => Response;
 /**
  * Zentrale Fehlerabbildung aller API-Routen (einheitliche Status-Semantik):
  *
- *   - ValidationError → 400, NotFoundError → 404, ReadOnlyError → 403
+ *   - ValidationError → 400, NotFoundError → 404, ReadOnlyError → 403,
+ *     RecurringEventError → 409
  *   - NotConfiguredError (keine primäre CalDAV-Verbindung) → 503
  *   - CalDavError → 4xx-Antworten des Servers unverändert durchreichen
  *     (z. B. 409 bei ETag-Konflikt), alles andere → 502
@@ -36,6 +38,7 @@ export function mapError(e: unknown): Response {
 	if (e instanceof ValidationError) return json({ error: e.message }, { status: 400 });
 	if (e instanceof NotFoundError) return json({ error: e.message }, { status: 404 });
 	if (e instanceof ReadOnlyError) return json({ error: e.message }, { status: 403 });
+	if (e instanceof RecurringEventError) return json({ error: e.message }, { status: 409 });
 	if (e instanceof NotConfiguredError) return json({ error: e.message }, { status: 503 });
 	if (e instanceof CalDavError) {
 		const status = e.status >= 400 && e.status < 500 ? e.status : 502;

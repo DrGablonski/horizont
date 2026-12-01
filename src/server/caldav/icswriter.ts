@@ -1,6 +1,7 @@
 // Baut und aktualisiert ICS-Blöcke (VEVENT / VTODO) über ical.js.
-// Alle Zeiten werden als floating local (ohne Z / TZID) geschrieben, da der
-// Server dieselbe Zeitzone wie der Benutzer nutzt (Europe/Berlin im Container).
+// Zeitpunkte werden in UTC (mit Z) geschrieben: das ist eindeutig, braucht
+// keine VTIMEZONE und wird von jedem CalDAV-Client richtig angezeigt, egal in
+// welcher Zeitzone das Gerät gerade ist. Ganztägige Werte bleiben VALUE=DATE.
 
 import Ical from 'ical.js';
 
@@ -55,9 +56,14 @@ export function serialize(comp: any): string {
 
 // ── Zeit-Helfer ───────────────────────────────────────────────────────────
 
-/** Epoch ms → ical.js floating local Time (keine Z, kein TZID). */
+/** Epoch ms → ical.js UTC-Time (wird mit Z serialisiert). */
 export function timeFromMs(ms: number): any {
-	return Ical.Time.fromJSDate(new Date(ms));
+	return Ical.Time.fromJSDate(new Date(ms), true);
+}
+
+/** Aktueller Zeitpunkt in UTC (für COMPLETED, das laut RFC UTC sein muss). */
+function nowUtc(): any {
+	return Ical.Time.fromJSDate(new Date(), true);
 }
 
 /** YYYY-MM-DD → ical.js all-day Date (isDate=true, VALUE=DATE). */
@@ -95,6 +101,29 @@ function makeVTODO(): any {
 
 // ── Property-Helfer ───────────────────────────────────────────────────────
 
+/**
+ * Setzt eine Datums-Property neu. Die alte Property wird komplett ersetzt,
+ * damit keine Parameter wie TZID oder VALUE=DATE vom alten Wert übrig
+ * bleiben (sonst würde z. B. eine UTC-Zeit als New-York-Zeit gelesen).
+ */
+function setDateProperty(comp: any, name: string, value: any): void {
+	comp.removeAllProperties(name);
+	comp.addPropertyWithValue(name, value);
+}
+
+/** Markiert eine Aufgabe RFC-konform als erledigt bzw. offen. */
+function setTaskCompleted(comp: any, completed: boolean): void {
+	if (completed) {
+		setDateProperty(comp, 'completed', nowUtc());
+		comp.updatePropertyWithValue('status', 'COMPLETED');
+		comp.updatePropertyWithValue('percent-complete', 100);
+	} else {
+		comp.removeAllProperties('completed');
+		comp.removeAllProperties('percent-complete');
+		comp.updatePropertyWithValue('status', 'NEEDS-ACTION');
+	}
+}
+
 function setOptionalText(comp: any, name: string, value: string | undefined): void {
 	if (value != null && value.trim().length > 0) {
 		comp.updatePropertyWithValue(name, value);
@@ -116,27 +145,112 @@ interface EventFields {
 	endMs?: number;
 }
 
+/**
+ * Schreibt die Felder in ein VEVENT. `location` und `description` werden nur
+ * angefasst, wenn sie im Input vorkommen: `undefined` lässt den alten Wert
+ * stehen, ein leerer String entfernt ihn. Clients, die das Feld gar nicht
+ * kennen, löschen so keine Notizen mehr.
+ */
 function applyEventFields(comp: any, input: EventFields): void {
 	comp.updatePropertyWithValue('summary', input.summary);
-	setOptionalText(comp, 'location', input.location);
-	setOptionalText(comp, 'description', input.description);
+	if (input.location !== undefined) setOptionalText(comp, 'location', input.location);
+	if (input.description !== undefined) setOptionalText(comp, 'description', input.description);
+
+	// DTEND wird immer explizit geschrieben; DURATION daneben wäre RFC-widrig.
+	comp.removeAllProperties('duration');
 
 	if (input.allDay) {
 		if (input.dayKey) {
-			comp.updatePropertyWithValue('dtstart', dateFromKey(input.dayKey));
+			setDateProperty(comp, 'dtstart', dateFromKey(input.dayKey));
 		}
 		const endKey = input.endDateKey || input.dayKey;
 		if (endKey) {
-			comp.updatePropertyWithValue('dtend', dateFromKey(addOneDayToKey(endKey)));
+			setDateProperty(comp, 'dtend', dateFromKey(addOneDayToKey(endKey)));
 		}
 	} else {
 		if (input.startMs != null) {
-			comp.updatePropertyWithValue('dtstart', timeFromMs(input.startMs));
+			setDateProperty(comp, 'dtstart', timeFromMs(input.startMs));
 		}
 		if (input.endMs != null) {
-			comp.updatePropertyWithValue('dtend', timeFromMs(input.endMs));
+			setDateProperty(comp, 'dtend', timeFromMs(input.endMs));
 		}
 	}
+}
+
+/** Tage zwischen zwei YYYY-MM-DD-Werten (b - a). */
+function daysBetween(a: { year: number; month: number; day: number }, b: { year: number; month: number; day: number }): number {
+	const ua = Date.UTC(a.year, a.month - 1, a.day);
+	const ub = Date.UTC(b.year, b.month - 1, b.day);
+	return Math.round((ub - ua) / 86_400_000);
+}
+
+function keyPlusDays(key: string, days: number): string {
+	const [y, m, d] = key.split('-').map(Number);
+	const dt = new Date(Date.UTC(y, m - 1, d + days));
+	return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Ergänzt fehlende Endwerte aus dem bestehenden Termin, damit ein Update die
+ * Dauer behält: ein mehrtägiger Ganztagstermin bleibt mehrtägig, ein Termin
+ * mit Uhrzeit behält seine Länge (Standard 1 h, wenn nichts bekannt ist).
+ */
+function withPreservedEnd(vevent: any, input: EventFields): EventFields {
+	let start: any = null;
+	let end: any = null;
+	try {
+		const ev = new Ical.Event(vevent);
+		start = ev.startDate;
+		end = ev.endDate;
+	} catch {
+		/* kaputter Altbestand: dann gelten die Standardwerte */
+	}
+
+	if (input.allDay) {
+		if (input.endDateKey || !input.dayKey) return input;
+		if (start?.isDate && end?.isDate) {
+			const span = daysBetween(start, end); // DTEND ist exklusiv
+			if (span > 1) return { ...input, endDateKey: keyPlusDays(input.dayKey, span - 1) };
+		}
+		return input;
+	}
+
+	if (input.endMs != null || input.startMs == null) return input;
+	let durationMs = 3_600_000;
+	if (start && end && !start.isDate && !end.isDate) {
+		const d = end.toJSDate().getTime() - start.toJSDate().getTime();
+		if (d > 0) durationMs = d;
+	}
+	return { ...input, endMs: input.startMs + durationMs };
+}
+
+/** Fehler: der Termin gehört zu einer Serie, die Horizont nicht sicher ändern kann. */
+export class RecurringEventError extends Error {
+	constructor() {
+		super(
+			'Wiederholungstermine lassen sich in Horizont noch nicht einzeln ändern. Bitte im Kalender-Programm bearbeiten.'
+		);
+	}
+}
+
+/**
+ * True, wenn die Ressource eine Serie enthält (RRULE/RDATE oder einzeln
+ * verschobene Vorkommen per RECURRENCE-ID). Solche Termine würde ein
+ * einfaches Update bzw. Löschen als Ganzes treffen.
+ */
+export function isRecurringIcs(ics: string, uid: string): boolean {
+	let vcal: any;
+	try {
+		vcal = new Ical.Component(Ical.parse(unfold(ics)) as any);
+	} catch {
+		return false;
+	}
+	const vevents: any[] = vcal.getAllSubcomponents('vevent') ?? [];
+	return vevents.some(
+		(v) =>
+			v.getFirstPropertyValue?.('uid') === uid &&
+			(v.hasProperty('rrule') || v.hasProperty('rdate') || v.hasProperty('recurrence-id'))
+	);
 }
 
 // ── Event: neu erstellen ──────────────────────────────────────────────────
@@ -152,7 +266,15 @@ export function buildEventIcs(uid: string, input: EventFields): { uid: string; i
 
 // ── Event: bestehendes aktualisieren ──────────────────────────────────────
 
-export function updateEventIcs(existingIcs: string, uid: string, input: EventFields): { uid: string; ics: string } {
+/**
+ * Aktualisiert ein VEVENT. `fields` sind die tatsächlich geschriebenen Werte
+ * (inklusive übernommener Dauer, Ort und Beschreibung) für die API-Antwort.
+ */
+export function updateEventIcs(
+	existingIcs: string,
+	uid: string,
+	input: EventFields
+): { uid: string; ics: string; fields: EventFields } {
 	const j = Ical.parse(unfold(existingIcs)) as any;
 	const vcal = new Ical.Component(j);
 
@@ -169,10 +291,21 @@ export function updateEventIcs(existingIcs: string, uid: string, input: EventFie
 		vevent = makeVEVENT();
 		vevent.updatePropertyWithValue('uid', uid);
 		vcal.addSubcomponent(vevent);
+	} else if (isRecurringIcs(existingIcs, uid)) {
+		throw new RecurringEventError();
 	}
 
-	applyEventFields(vevent, input);
-	return { uid, ics: serialize(vcal) };
+	const fields = withPreservedEnd(vevent, input);
+	applyEventFields(vevent, fields);
+	const text = (name: string): string | undefined => {
+		const v = vevent.getFirstPropertyValue(name);
+		return v == null || String(v).trim() === '' ? undefined : String(v);
+	};
+	return {
+		uid,
+		ics: serialize(vcal),
+		fields: { ...fields, location: text('location'), description: text('description') }
+	};
 }
 
 // ── Task-Felder anwenden (voll, für Create) ──────────────────────────────
@@ -189,19 +322,15 @@ function applyTaskFields(comp: any, input: TaskFields): void {
 	comp.updatePropertyWithValue('summary', input.summary);
 	setOptionalText(comp, 'description', input.description);
 
-	if (input.completed) {
-		comp.updatePropertyWithValue('completed', Ical.Time.now());
-	} else if (comp.hasProperty('completed')) {
-		comp.removeProperty('completed');
-	}
+	setTaskCompleted(comp, Boolean(input.completed));
 
 	if (input.due != null) {
 		if (input.due.kind === 'none') {
 			if (comp.hasProperty('due')) comp.removeProperty('due');
 		} else if (input.due.kind === 'date') {
-			comp.updatePropertyWithValue('due', dateFromKey(input.due.key));
+			setDateProperty(comp, 'due', dateFromKey(input.due.key));
 		} else if (input.due.kind === 'time') {
-			comp.updatePropertyWithValue('due', timeFromMs(input.due.ms));
+			setDateProperty(comp, 'due', timeFromMs(input.due.ms));
 		}
 	}
 
@@ -255,21 +384,15 @@ export function updateTaskIcs(existingIcs: string, uid: string, patch: TaskPatch
 	if (patch.summary != null) vtodo.updatePropertyWithValue('summary', patch.summary);
 	if (patch.description !== undefined) setOptionalText(vtodo, 'description', patch.description);
 
-	if (patch.completed != null) {
-		if (patch.completed) {
-			vtodo.updatePropertyWithValue('completed', Ical.Time.now());
-		} else if (vtodo.hasProperty('completed')) {
-			vtodo.removeProperty('completed');
-		}
-	}
+	if (patch.completed != null) setTaskCompleted(vtodo, patch.completed);
 
 	if (patch.due != null) {
 		if (patch.due.kind === 'none') {
 			if (vtodo.hasProperty('due')) vtodo.removeProperty('due');
 		} else if (patch.due.kind === 'date') {
-			vtodo.updatePropertyWithValue('due', dateFromKey(patch.due.key));
+			setDateProperty(vtodo, 'due', dateFromKey(patch.due.key));
 		} else if (patch.due.kind === 'time') {
-			vtodo.updatePropertyWithValue('due', timeFromMs(patch.due.ms));
+			setDateProperty(vtodo, 'due', timeFromMs(patch.due.ms));
 		}
 	}
 
