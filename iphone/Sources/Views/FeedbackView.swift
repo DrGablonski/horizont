@@ -61,7 +61,7 @@ struct FeedbackView: View {
 					}
 				}
 			} footer: {
-				Text("App-Version, Gerät und Zeit werden automatisch mitschicken.")
+				Text("App-Version, Gerät und Zeit werden automatisch mitgeschickt.")
 			}
 
 			Section("Screenshot (optional)") {
@@ -100,7 +100,7 @@ struct FeedbackView: View {
 						ProgressView().tint(.white)
 					}
 					Text(sending ? "Wird gesendet …" : "Senden")
-						fontWeight(.semibold)
+						.fontWeight(.semibold)
 				}
 				.frame(maxWidth: .infinity)
 			}
