@@ -11,3 +11,6 @@ __pycache__/
 apple/.derivedData/
 DerivedData/
 *.xcodeproj/xcuserdata/
+# SwiftPM (HorizontKit-Tests)
+.build/
+.swiftpm/

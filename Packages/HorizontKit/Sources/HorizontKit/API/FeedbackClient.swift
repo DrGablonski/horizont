@@ -1,4 +1,8 @@
 import Foundation
+#if canImport(FoundationNetworking)
+// Linux (swift-corelibs-foundation): URLSession liegt in FoundationNetworking.
+import FoundationNetworking
+#endif
 
 /// „Fehler melden“: schickt die Meldung an `POST /api/feedback` des
 /// Horizont-Servers. Der Server legt daraus ein Forgejo-Issue (Label „bug“)

@@ -14,6 +14,10 @@ let package = Package(
         .library(name: "HorizontKit", targets: ["HorizontKit"])
     ],
     targets: [
-        .target(name: "HorizontKit")
+        .target(name: "HorizontKit"),
+        // Logik- und API-Tests; laufen per `swift test` auch unter Linux.
+        // Die API-Tests sprechen den Mock-Server aus tests/apple/mock_server.py
+        // an (HORIZONT_MOCK_URL) und werden ohne ihn übersprungen.
+        .testTarget(name: "HorizontKitTests", dependencies: ["HorizontKit"])
     ]
 )

@@ -1,3 +1,6 @@
+// Keychain gibt es nur auf Apple-Plattformen; unter Linux (swift test in der
+// CI) wird der Wrapper ausgelassen.
+#if canImport(Security)
 import Foundation
 import Security
 
@@ -46,3 +49,4 @@ public enum Keychain {
 		SecItemDelete(query as CFDictionary)
 	}
 }
+#endif

@@ -1,4 +1,8 @@
 import Foundation
+#if canImport(FoundationNetworking)
+// Linux (swift-corelibs-foundation): URLSession liegt in FoundationNetworking.
+import FoundationNetworking
+#endif
 
 /// HTTP-Client für die Horizont-API.
 /// Auth: Session-Cookie (vom Login) im gemeinsamen Cookie-Storage.
