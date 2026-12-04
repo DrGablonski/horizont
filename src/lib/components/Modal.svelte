@@ -1,12 +1,15 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade, fly, type TransitionConfig } from 'svelte/transition';
 
-	export let title = '';
-	export let open = true;
-	export let onClose = () => {};
+	let {
+		title = '',
+		open = true,
+		onClose = () => {},
+		children
+	}: { title?: string; open?: boolean; onClose?: () => void; children?: Snippet } = $props();
 
 	// Übergänge kurz halten und ausbremsen (Ease-out); beim Schließen etwas
 	// schneller. Bei aktivierter Reduzierung von Bewegung entfallen sie ganz.
@@ -59,7 +62,7 @@
 			out:panelOut
 		>
 			<h2 class="mb-4 text-lg font-semibold text-foreground">{title}</h2>
-			<slot />
+			{@render children?.()}
 		</div>
 	</div>
 {/if}

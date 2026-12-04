@@ -8,31 +8,45 @@
 	import { localInputToMs, msToTimeInput, dayKey as dayKeyOf } from '$lib/dates';
 	import type { EventCreateInput, EventUpdateInput, CalDavCalendar } from '$lib/types';
 	import { toast } from 'svelte-sonner';
+	import { untrack } from 'svelte';
 
-	export let mode: 'create' | 'edit' = 'create';
-	export let open = false;
-	export let onClose = () => {};
-	export let calendars: CalDavCalendar[] = [];
-	export let initial: Partial<EventUpdateInput> & { calendarId?: string; uid?: string } = {};
-	export let onSubmit: (input: EventCreateInput) => Promise<void> = async () => {};
+	interface Props {
+		mode?: 'create' | 'edit';
+		open?: boolean;
+		onClose?: () => void;
+		calendars?: CalDavCalendar[];
+		initial?: Partial<EventUpdateInput> & { calendarId?: string; uid?: string };
+		onSubmit?: (input: EventCreateInput) => Promise<void>;
+	}
+	let {
+		mode = 'create',
+		open = false,
+		onClose = () => {},
+		calendars = [],
+		initial: initialProp = {},
+		onSubmit = async () => {}
+	}: Props = $props();
+	// Der Editor wird pro Öffnen neu gemountet: Startwerte nur einmal übernehmen.
+	const initial = untrack(() => initialProp);
+	const firstCalendarId = untrack(() => calendars[0]?.id ?? '');
 
 	const p2 = (n: number) => String(n).padStart(2, '0');
 	const now = new Date();
 	const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
 	const DEFAULT_DURATION_MS = 30 * 60 * 1000;
 
-	let summary = initial.summary ?? '';
-	let location = initial.location ?? '';
-	let description = initial.description ?? '';
-	let allDay = initial.allDay ?? false;
-	let dayKey = initial.dayKey ?? today; // Ganztägig: das Datum
-	let startDay = initial.dayKey ?? today; // Uhrzeit-Termin: Start
-	let startTime = '09:00';
-	let endDay = initial.dayKey ?? today; // Uhrzeit-Termin: Ende
-	let endTime = '09:30';
-	let endTouched = false;
-	let calendarId = initial.calendarId ?? (calendars[0]?.id ?? '');
-	let saving = false;
+	let summary = $state(initial.summary ?? '');
+	let location = $state(initial.location ?? '');
+	let description = $state(initial.description ?? '');
+	let allDay = $state(initial.allDay ?? false);
+	let dayKey = $state(initial.dayKey ?? today); // Ganztägig: das Datum
+	let startDay = $state(initial.dayKey ?? today); // Uhrzeit-Termin: Start
+	let startTime = $state('09:00');
+	let endDay = $state(initial.dayKey ?? today); // Uhrzeit-Termin: Ende
+	let endTime = $state('09:30');
+	let endTouched = $state(false);
+	let calendarId = $state(initial.calendarId ?? firstCalendarId);
+	let saving = $state(false);
 
 	if (initial.startMs != null) {
 		startDay = dayKeyOf(initial.startMs);

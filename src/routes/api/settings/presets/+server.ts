@@ -1,10 +1,8 @@
 // Anbieter-Vorlagen für das Verbindungsformular (statisch, ohne Secrets).
-// Liegt hinter der allgemeinen /api/-Auth der Hooks — das Formular lebt in den
-// angemeldeten Einstellungen, eine öffentliche Ausnahme braucht es nicht.
-// Inhalte laut Design-Kontrakt „Mehrkalender & fremde CalDAV-Server“, Abschnitt 4.
+// Nicht öffentlich: das Formular lebt in den angemeldeten Einstellungen.
 
 import { json } from '@sveltejs/kit';
-import type { RequestHandler } from '@sveltejs/kit';
+import { withUser } from '$server/lib/route';
 import type { ProviderPreset } from '$lib/types';
 
 // Google unterstützt kein CalDAV mit Passwort (nur OAuth2) → leere URL + Hinweis.
@@ -68,6 +66,4 @@ const PRESETS: ProviderPreset[] = [
 ];
 
 // Reine Lesehilfe fürs Formular — keine Session erforderlich, keine Secrets enthalten.
-export const GET: RequestHandler = () => {
-	return json({ presets: PRESETS });
-};
+export const GET = withUser(() => json({ presets: PRESETS }));

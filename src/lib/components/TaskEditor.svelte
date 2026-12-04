@@ -8,24 +8,39 @@
 	import { localInputToMs, msToDateInput, msToTimeInput } from '$lib/dates';
 	import type { TaskCategory, TaskCreateInput, TaskUpdateInput, TaskItem, CalDavCalendar, TaskDueInput } from '$lib/types';
 	import { toast } from 'svelte-sonner';
+	import { untrack } from 'svelte';
 
-	export let mode: 'create' | 'edit' = 'create';
-	export let open = false;
-	export let onClose = () => {};
-	export let calendars: CalDavCalendar[] = [];
-	export let categories: TaskCategory[] = [];
-	export let initial: Partial<TaskUpdateInput> & { calendarId?: string; uid?: string } = {};
-	export let onSubmit: (input: TaskCreateInput) => Promise<void> = async () => {};
+	interface Props {
+		mode?: 'create' | 'edit';
+		open?: boolean;
+		onClose?: () => void;
+		calendars?: CalDavCalendar[];
+		categories?: TaskCategory[];
+		initial?: Partial<TaskUpdateInput> & { calendarId?: string; uid?: string };
+		onSubmit?: (input: TaskCreateInput) => Promise<void>;
+	}
+	let {
+		mode = 'create',
+		open = false,
+		onClose = () => {},
+		calendars = [],
+		categories: categoriesProp = [],
+		initial: initialProp = {},
+		onSubmit = async () => {}
+	}: Props = $props();
+	// Der Editor wird pro Öffnen neu gemountet: Startwerte nur einmal übernehmen.
+	const initial = untrack(() => initialProp);
+	const firstCalendarId = untrack(() => calendars[0]?.id ?? '');
 
-	let summary = initial.summary ?? '';
-	let description = initial.description ?? '';
-	let completed = initial.completed ?? false;
-	let calendarId = initial.calendarId ?? (calendars[0]?.id ?? '');
-	let saving = false;
+	let summary = $state(initial.summary ?? '');
+	let description = $state(initial.description ?? '');
+	let completed = $state(initial.completed ?? false);
+	let calendarId = $state(initial.calendarId ?? firstCalendarId);
+	let saving = $state(false);
 
-	let dueKind: 'none' | 'date' | 'time' = 'none';
-	let dueDate = '';
-	let dueTime = '09:00';
+	let dueKind = $state<'none' | 'date' | 'time'>('none');
+	let dueDate = $state('');
+	let dueTime = $state('09:00');
 
 	// Initial state für Edit
 	if (initial.due != null) {
@@ -41,11 +56,13 @@
 
 	// Kategorien: '' = keine; unbekannte Kategorie des Tasks wird erhalten,
 	// außer sie wird explizit geändert (dann in die Liste einfügen).
-	let category: string = initial.category ?? '';
+	let category = $state(initial.category ?? '');
 	const initialCategory = initial.category ?? '';
-	if (initialCategory && !categories.some((c) => c.name === initialCategory)) {
-		categories = [...categories, { name: initialCategory, color: '#64748b' }];
-	}
+	const categories = $derived(
+		initialCategory && !categoriesProp.some((c) => c.name === initialCategory)
+			? [...categoriesProp, { name: initialCategory, color: '#64748b' }]
+			: categoriesProp
+	);
 
 	async function handleSubmit() {
 		if (!summary.trim()) {

@@ -1,0 +1,141 @@
+// Statische Projektregeln, die früher nur als Prosa in README/Design-Docs
+// standen. Schlägt ein Check fehl, nennt die Meldung Datei und Zeile.
+import { describe, expect, it } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { grep, ROOT, read, walk } from './files';
+
+const src = walk('src', f => /\.(ts|svelte|js)$/.test(f));
+const svelteAndCss = walk('src', f => /\.(svelte|css|html)$/.test(f));
+const pkg = JSON.parse(read('package.json')) as {
+	dependencies?: Record<string, string>;
+	devDependencies?: Record<string, string>;
+};
+const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+
+describe('Web-Architektur', () => {
+	it('SPA: keine serverseitigen Load-Funktionen, ssr aus', () => {
+		const serverLoads = walk('src/routes', f => /\+(page|layout)\.server\.ts$/.test(f));
+		expect(serverLoads).toEqual([]);
+		expect(read('src/routes/+layout.ts')).toMatch(/export const ssr = false/);
+	});
+
+	it('Svelte 5 Runes sind per Compiler erzwungen', () => {
+		expect(read('svelte.config.js')).toMatch(/runes:\s*true/);
+	});
+});
+
+describe('UI-Regeln', () => {
+	it('keine Browser-Dialoge (ConfirmDialog bzw. Undo-Toast nutzen)', () => {
+		const code = grep(src, /(^|[^\w.])(window\.)?(confirm|alert|prompt)\(/).filter(
+			hit => !/:\d+: (\/\/|\*|\/\*)/.test(hit)
+		);
+		expect(code).toEqual([]);
+	});
+
+	it('kein kursiver Text', () => {
+		expect(grep(svelteAndCss, /\bitalic\b|font-style:\s*italic|<em[\s>]/)).toEqual([]);
+	});
+
+	it('Icons nur aus @lucide/svelte', () => {
+		const iconPkgs = deps.filter(d => /icon|fortawesome|heroicons|phosphor|tabler/i.test(d));
+		expect(iconPkgs).toEqual([]);
+		expect(deps).toContain('@lucide/svelte');
+	});
+
+	it('nur eine Schrift (Inter, lokal gebündelt), keine Fonts aus dem Netz', () => {
+		expect(deps.filter(d => d.startsWith('@fontsource'))).toEqual(['@fontsource-variable/inter']);
+		expect(grep(svelteAndCss, /fonts\.(googleapis|gstatic)\.com|use\.typekit|fonts\.bunny/)).toEqual([]);
+		expect(read('src/app.css')).toMatch(/--font-sans:\s*'Inter Variable'/);
+	});
+});
+
+// ── Farbpalette (src/app.css) ─────────────────────────────────────────────
+
+/** Relative Luminanz (WCAG) einer oklch()-Farbe. */
+function luminance(oklch: string): number {
+	const m = oklch.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+	if (!m) throw new Error(`keine oklch-Farbe: ${oklch}`);
+	const [L, C, h] = [Number(m[1]), Number(m[2]), (Number(m[3]) * Math.PI) / 180];
+	const a = C * Math.cos(h);
+	const b = C * Math.sin(h);
+	const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+	const mm = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+	const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+	const clamp = (x: number) => Math.min(1, Math.max(0, x));
+	const R = clamp(4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * s);
+	const G = clamp(-1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * s);
+	const B = clamp(-0.0041960863 * l - 0.7034186147 * mm + 1.707614701 * s);
+	return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+}
+
+function contrast(x: string, y: string): number {
+	const [a, b] = [luminance(x), luminance(y)].sort((p, q) => q - p);
+	return (a + 0.05) / (b + 0.05);
+}
+
+/** Token-Werte eines CSS-Blocks (`:root {` bzw. `.dark {`). */
+function tokens(block: string): Record<string, string> {
+	const css = read('src/app.css');
+	const start = css.indexOf(`${block} {`);
+	if (start < 0) throw new Error(`Block ${block} fehlt in app.css`);
+	const body = css.slice(start, css.indexOf('}', start));
+	return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]));
+}
+
+describe.each([':root', '.dark'])('Palette %s', block => {
+	const t = tokens(block);
+	const colors = Object.entries(t).filter(([, v]) => v.startsWith('oklch('));
+
+	// Halbtransparente Overlays (oklch(1 0 0 / 10%) für Ränder) sind erlaubt — verboten sind
+	// deckende Flächen- und Textfarben.
+	it('keine reinen Schwarz-/Weißwerte', () => {
+		const pure = colors
+			.filter(([, v]) => !v.includes('/'))
+			.filter(([, v]) => /#fff\b|#000\b|\bwhite\b|\bblack\b/i.test(v) || /oklch\(\s*(1|0)(\.0+)?\s+0(\.0+)?\s/.test(v));
+		expect(pure).toEqual([]);
+		expect(Object.values(t).filter(v => /^(#fff(fff)?|#000(000)?|white|black)$/i.test(v))).toEqual([]);
+	});
+
+	it.each([
+		['foreground', 'background'],
+		['card-foreground', 'card'],
+		['muted-foreground', 'card'],
+		['primary-foreground', 'primary']
+	])('Kontrast %s auf %s ≥ 4.5:1', (fg, bg) => {
+		expect(contrast(t[fg], t[bg])).toBeGreaterThanOrEqual(4.5);
+	});
+});
+
+describe('Code-Hygiene', () => {
+	it('keine TODO/FIXME-Kommentare im Produktcode', () => {
+		const files = [...src, 'mcp-server/index.mjs'];
+		expect(grep(files, /\b(TODO|FIXME|HACK)\b/)).toEqual([]);
+	});
+
+	it('Tests laufen mit bun test, nicht Vitest (Vitest stirbt im oven/bun-CI-Image)', () => {
+		expect(deps.filter(d => d.includes('vitest'))).toEqual([]);
+		const tests = walk('tests', f => f.endsWith('.test.ts'));
+		expect(grep(tests, /from ['"]vitest['"]/)).toEqual([]);
+		for (const f of tests) expect(`${f}: ${read(f).includes("from 'bun:test'")}`).toBe(`${f}: true`);
+	});
+});
+
+describe('CI', () => {
+	it('Workflows liegen in .forgejo/workflows (Forgejo ignoriert .gitea/ teilweise)', () => {
+		expect(existsSync(join(ROOT, '.gitea'))).toBe(false);
+		const ci = read('.forgejo/workflows/ci.yml');
+		for (const step of ['bun install --frozen-lockfile', 'bun run check', 'bun run test', 'bun run lint']) {
+			expect(ci).toContain(step);
+		}
+	});
+});
+
+describe('Apple-Apps', () => {
+	it('API-Modelle/-Client gibt es genau einmal (Packages/HorizontKit), keine Kopien je App', () => {
+		const swift = ['apple', 'ipad', 'iphone', 'Packages'].flatMap(d => walk(d, f => f.endsWith('.swift')));
+		const copies = swift.filter(f => /\/(APIModels|APIClient)\.swift$/.test(f));
+		expect(copies.every(f => f.startsWith('Packages/HorizontKit/'))).toBe(true);
+		expect(copies.length).toBeGreaterThan(0);
+	});
+});
