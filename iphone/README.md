@@ -27,8 +27,7 @@ Entwicklungsteam vertrauen.
 - **Bundle-ID:** `de.hott.horizont.iphone`, App Group `group.de.hott.horizont.iphone`
   (bewusst getrennt von `ipad/` – beide Apps können parallel installiert sein).
 - **Code-Sync:** `iphone/Sources` ist eine iPhone-optimierte Kopie von
-  `ipad/Sources`. API-Modelle/Client (`Models/APIModels.swift`, `API/APIClient.swift`)
-  stammen aus `apple/` und müssen bei Server-API-Änderungen in alle drei Zweige.
+  `ipad/Sources`. API-Modelle/Client liegen gemeinsam in `Packages/HorizontKit`.
 - Server erreichbar? App braucht LAN oder NetBird-Tunnel zur Server-URL.
 
 ## Tests

@@ -34,8 +34,7 @@ curl -X POST http://localhost:8917/api/auth/setup \
   -d '{"username":"ich", "password":"…"}'
 ```
 
-CalDAV-Verbindungen danach über `POST /api/settings` (siehe API-Endpunkte unten)
-anlegen.
+CalDAV-Verbindungen danach in einer der Apps (Einstellungen → CalDAV) anlegen.
 
 ## Native macOS-App (`apple/`)
 
@@ -119,35 +118,15 @@ vorausgefüllt):
 
 ## Tech-Stack
 
-- [SvelteKit](https://kit.svelte.dev/) + [Svelte 5](https://svelte.dev/) (Runes)
-- [shadcn-svelte](https://shadcn-svelte.com/) + [Tailwind CSS v4](https://tailwindcss.com/)
-- [Bun](https://bun.sh) für Build & Dev
-- [ical.js](https://github.com/nextcloud-libs/ical.js) für iCalendar-Parsing,
-  [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) für CalDAV-XML
-- [adapter-node](https://kit.svelte.dev/adapter-node) für den produktiven Build
-- [Docker](https://www.docker.com/) für den Betrieb (Proxmox / beliebiger Host)
-
-> **Architektur-Entscheidung Web-Front:** bewusst eine **client-gerenderte SPA**
-> (`ssr = false`, keine `+page.server.ts`-Load-Funktionen). SvelteKit dient als
-> Router + Server-Glue; alle Daten kommen per `fetch` von `/api/*` (davon profitieren
-> auch die nativen Apps und MCP). Auth-Redirects laufen trotzdem serverseitig im
-> `hooks.server.ts`. Bewusst so dokumentiert — wer Load-Funktionen will, migriert
-> seite für Seite, ohne die API anzufassen.
+SvelteKit (Svelte 5, client-gerenderte SPA) + shadcn-svelte/Tailwind, Bun, ical.js,
+adapter-node, Docker.
 
 ---
 
 ## Zeitfenster (Konfiguration)
 
-Die Zeiträume sind in [`src/server/lib/constants.ts`](src/server/lib/constants.ts)
-zentral konfigurierbar:
-
-| Konstante             | Default | Bedeutung                          |
-| --------------------- | ------- | ---------------------------------- |
-| `PAST_DAYS`           | 14      | Vergangenheit (Tage zurück)         |
-| `NOW_EXTRA_DAYS`      | 2       | Jetzt: heute + N weitere Tage      |
-| `FUTURE_DAYS`         | 30      | Zukunft: Tage ab heute+3           |
-| `ARCHIVE_TOTAL_DAYS`  | 365     | Archiv: max. Tage zurück            |
-| `ARCHIVE_PAGE_DAYS`   | 31      | Archiv: Tage pro Seite             |
+Die Längen von Vergangenheit, Jetzt, Zukunft und Archiv stehen zentral in
+[`src/server/lib/constants.ts`](src/server/lib/constants.ts).
 
 ---
 
@@ -195,22 +174,6 @@ erzeugt den Container mit dem neuen Image neu.
 
 > **Proxmox:** am einfachsten über eine Container-Template-VM mit Docker oder ein
 > LXC-Container mit Docker installiert. Dann exakt die drei Befehle von oben.
-
----
-
-## Auth-Konzept
-
-| Aspect           | Umsetzung                                                        |
-| ---------------- | ---------------------------------------------------------------- |
-| Passwort-Hashing | scrypt (N=16384, r=8, p=1), 16-Byte-Salt, 64-Byte-Key            |
-| Sessions         | in-memory (Prozess), 12 h TTL, httpOnly/sameSite=lax-Cookie      |
-| API-Token        | scrypt-gehasht (`DATA_DIR/users/<id>/api-token.json`), `Authorization: Bearer <token>` auf `/api/*` |
-| Autorisierung    | `src/hooks.server.ts`: `/api/*` → 401, Seiten → Redirect          |
-| User-Store       | `DATA_DIR/users.json` (genau ein Eintrag, kein DB)               |
-| Userdaten        | `DATA_DIR/users/<id>/` (Verbindungen, Workflows, API-Token)      |
-
-Der Login bleibt auch nach dem Setup erhalten (Session-Cookie); `/setup` ist nur
-für die Ersteinrichtung offen.
 
 ---
 
@@ -316,9 +279,16 @@ automatische Job.
 ```bash
 bun install        # dependencies
 bun run dev        # Dev-Server (http://localhost:5173)
-bun run check      # svelte-check (Typen + Lint)
+bun run check      # svelte-check
+bun test           # Tests (inkl. Architektur-Regeln unter tests/arch)
+bun run lint       # Biome
 bun run build      # produktiver Build nach ./build
 ```
+
+Die CI (`.forgejo/workflows/ci.yml`) führt check, test und lint aus; Runner-Setup:
+[`docs/forgejo-runner.md`](docs/forgejo-runner.md). Die REST-Endpunkte unter `/api`
+(`src/routes/api/`) sind internes Interface der Apps und des MCP-Servers; ohne Login
+erreichbar sind nur die in [`src/server/lib/publicApi.ts`](src/server/lib/publicApi.ts).
 
 - Daten werden lokal in `./data` abgelegt (überschreibbar via `DATA_DIR`).
 - Für ein sauberes Testen: `rm -rf data` löscht Account, Workflows + Einstellungen.
@@ -335,101 +305,6 @@ bun run build      # produktiver Build nach ./build
 | `FORGEJO_TOKEN`| (leer ⇒ Feedback deakt.)  | Forgejo-Zugriffsschlüssel für „Fehler melden“    |
 | `FORGEJO_URL`  | `https://git.home.gho.mom`| Forgejo-Instanz für Feedback-Issues              |
 | `FORGEJO_REPO` | `Gabriel/horizont`        | Repo, in das Feedback-Issues angelegt werden     |
-
----
-
-## API (Übersicht)
-
-Alle Endpunkte liegen unter `/api` und sind serverseitig (Node-Adapter).
-Die App ruft sie ausschließlich clientseitig auf. **Alle** Endpunkte
-(außer Login/Setup, den statischen Anbieter-Vorlagen `/api/settings/presets`,
-dem Healthcheck und `/api/feedback`) erfordern eine gültige Session oder einen
-gültigen API-Token (`Authorization: Bearer`).
-
-| Methode | Pfad                                      | Beschreibung                              |
-| ------- | ----------------------------------------- | ----------------------------------------- |
-| POST    | `/api/auth/login`                         | Login (Session-Cookie)                    |
-| POST    | `/api/auth/logout`                        | Logout                                    |
-| GET     | `/api/auth/me`                            | Aktuellen User                            |
-| POST    | `/api/auth/setup`                         | First-Run: Benutzer anlegen (nur ohne User) |
-| GET     | `/api/health`                             | Healthcheck (öffentlich, ohne Auth)       |
-| GET     | `/api/events?scope=main`                  | Panels (past/now/future) + Status        |
-| GET     | `/api/events?scope=archive&page=N`        | Archiv-Seite (31 Tage) + Pagination       |
-| POST    | `/api/events`                             | Termin anlegen (`calendarId` optional ⇒ Standardkalender) |
-| PATCH   | `/api/events/[calendarId]/[uid]`          | Termin ändern                             |
-| DELETE  | `/api/events/[calendarId]/[uid]`          | Termin löschen                            |
-| GET     | `/api/tasks`                              | Aufgaben (VTODO)                          |
-| POST    | `/api/tasks`                              | Aufgabe anlegen (`calendarId` optional ⇒ Standardkalender) |
-| PATCH   | `/api/tasks/[calendarId]/[uid]`           | Aufgabe ändern                            |
-| DELETE  | `/api/tasks/[calendarId]/[uid]`           | Aufgabe löschen                           |
-| GET     | `/api/calendars`                          | Kalenderübersicht aller Verbindungen (`?sichtbar=1` nur sichtbare) |
-| POST    | `/api/calendars`                          | Kalender anlegen (`MKCALENDAR`; Body: `connectionId`, `name`, `color`) |
-| PATCH   | `/api/calendars/[id]`                     | Kalender: Name/Farbe/Sichtbarkeit/Schreibschutz/Standard |
-| DELETE  | `/api/calendars/[id]`                     | Kalender löschen (Body `{name}` muss exakt passen; sonst 403) |
-| GET     | `/api/settings`                           | Verbindungen (ohne PW) + `primaryId` + Anbieter-Vorlagen |
-| GET     | `/api/settings/presets`                   | Anbieter-Vorlagen (ohne Session)          |
-| POST    | `/api/settings`                           | Verbindung anlegen/ändern (`provider`, `role`; `role:'primary'` = Hauptverbindung setzen) |
-| PATCH   | `/api/settings`                           | Verbindung ändern (gleiche Felder wie POST) |
-| DELETE  | `/api/settings`                           | Verbindung löschen (Body `{id}`)          |
-| POST    | `/api/settings/test`                      | Verbindung testen                         |
-| GET     | `/api/workflows`                          | alle Workflows                            |
-| POST    | `/api/workflows`                          | Workflow anlegen                          |
-| GET     | `/api/workflows/:id`                      | Workflow laden                            |
-| PATCH   | `/api/workflows/:id`                      | Titel/Notizen ändern                      |
-| DELETE  | `/api/workflows/:id`                      | Workflow löschen                          |
-| POST    | `/api/workflows/:id/steps`                | Schritt anfügen                           |
-| PATCH   | `/api/workflows/:id/steps/:sid`           | Schritt (done/title) ändern              |
-| DELETE  | `/api/workflows/:id/steps/:sid`           | Schritt löschen                           |
-| POST    | `/api/workflows/:id/reset`                | Workflow zurücksetzen                     |
-| POST    | `/api/feedback`                           | „Fehler melden“ (öffentlich, multipart: `description`, `context`, `screenshot` ⇒ Forgejo-Issue) |
-
----
-
-## Projektstruktur (Auszug)
-
-```
-src/
-  lib/
-    api.ts                 # clientseitiger API-Wrapper (ApiError mit HTTP-Status)
-    errors.ts              # errMsg() – zentrale Fehler-Textextraktion
-    types.ts               # geteilte Typen (Verträge Client + Server + Swift)
-    dates.ts, theme.ts     # isomorphe Helfer
-    components/            # App-Komponenten (TimePanel, DayBlock, WorkflowCard, …)
-      settings/            # Einstellungen-Sektionen (Connections, Categories,
-                           #   Notify, ApiToken) – je eigene Daten + Formulare
-  server/
-    startup.ts             # Idempotenter Start (Legacy-Cleanup, Notify-Job)
-    auth/                  # userStore (scrypt), sessionStore (in-memory), apiHelpers,
-                           # apiToken (async scrypt, Digest-Prefilter)
-    caldav/                # CalDAV-Client (multi-Connection) + iCal-Parsing
-    store/
-      connections.ts       # CalDAV-Verbindungen + Legacy-Migration
-      store.ts, workflowStore.ts   # Workflows als VTODO (ETag/If-Match, mapLimit)
-    lib/
-      route.ts             # withUser()-Wrapper + zentrale mapError() für /api/*
-      constants.ts, panels.ts, write.ts, urlGuard.ts (SSRF)
-  hooks.server.ts          # zentrales Auth-Gate (ruft initStartup())
-  routes/
-    +layout.svelte         # Layout, Navigation (auth-aware), Theme
-    +page.svelte           # Hauptansicht
-    archiv/+page.svelte    # Archiv (paginiert)
-    einstellungen/+page.svelte   # Seite (komponiert nur die settings/-Sektionen)
-    fokus/[id]/+page.svelte
-    login/+page.svelte
-    setup/+page.svelte     # First-Run
-    api/                   # alle Endpunkte (health/ öffentlich, Rest via withUser)
-tests/                     # bun test: CalDAV-Parsing/Schreiblayer + urlGuard (Fixtures/)
-Packages/HorizontKit/      # gemeinsames SPM-Paket der drei Apple-Apps
-                           #   (APIModels, APIClient, Keychain)
-.forgejo/workflows/ci.yml  # CI: bun check + test + lint
-```
-
-Entwicklungswerkzeuge: `bun run check` (svelte-check, Ziel 0/0), `bun run test`
-(bun-test-eigener Runner, 115 Tests), `bun run lint` / `bun run format`
-(Biome: Tabs, einfache Anführungszeichen).
-
-Die CI läuft auf der eigenen Forgejo-Instanz (Einrichtung des Runners und
-Fehlerhistorie in [`docs/forgejo-runner.md`](docs/forgejo-runner.md)).
 
 ---
 
@@ -456,8 +331,8 @@ FORGEJO_REPO=Gabriel/horizont
 
 Ohne `FORGEJO_TOKEN` antwortet `/api/feedback` mit 503 — die Apps zeigen
 dann „Feedback ist auf dem Server nicht eingerichtet“. Der Endpunkt ist
-bewusst **ohne Login** erreichbar (damit auch ein Login-Bug melbar ist);
-Single-User-Instanz ⇒ bewusst ohne Rate-Limit. Der Label `bug` wird beim
+bewusst **ohne Login** erreichbar (damit auch ein Login-Bug meldbar ist) und
+deshalb pro IP bzw. Benutzer zeitlich begrenzt. Der Label `bug` wird beim
 ersten Meldedurchlauf automatisch angelegt.
 
 ---

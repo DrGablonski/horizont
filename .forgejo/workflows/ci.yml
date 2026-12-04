@@ -5,15 +5,7 @@ on:
     branches: [main]
   pull_request:
 
-# Hinweis: Diese Instanz ist Forgejo 15 (Gitea-Fork). Forgejo erwartet Workflows
-# in `.forgejo/workflows/` – in `.gitea/workflows/` bleiben Läufe dort wegen
-# eines bekannten Bugs dauerhaft in "waiting" hängen (Jobs werden aus dem
-# falschen Verzeichnis gelesen). Bei einem gitea/forgea-runner-docker ist das
-# Label je nach Registrierung "ubuntu-latest" oder "docker" – falls der Lauf
-# endlos auf "waiting" steht, obwohl Jobs angelegt wurden, passt kein Runner
-# zum runs-on-Wert unten. Ebenso kann der Zugriff des Job-Containers auf
-# git.home.gho.mom (Checkout + Bun-Registry) eine Runner-Netzwerk-Konfiguration
-# (host-Netzwerk/DNS) erfordern.
+# Runner-Setup und Fehlerbilder: docs/forgejo-runner.md
 jobs:
   quality:
     runs-on: docker

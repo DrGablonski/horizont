@@ -4,25 +4,14 @@ SwiftUI-Client für den selbst gehosteten [Horizont](../README.md)-Kalender.
 Er nutzt ausschließlich die REST-API (`/api/*`) des Horizont-Servers — CalDAV
 bleibt komplett serverseitig.
 
-**Phase 1:** natives **macOS**-Ziel (Sonoma, Apple Silicon). iPhone/iPad
-kommen als nächste Phase (Ziele dann in `project.yml` erweitern).
+Natives **macOS**-Ziel (Sonoma, Apple Silicon); iPad und iPhone haben eigene
+Projekte (`ipad/`, `iphone/`). API-Modelle und -Client teilen sich alle drei Apps
+über das SPM-Paket `Packages/HorizontKit`.
 
 ## Aufbau
 
-```
-apple/
-├── project.yml          ← XcodeGen-Definition (einzige Projektquelle)
-├── Support/Info.plist
-└── Sources/
-    ├── HorizontApp.swift
-    ├── API/APIClient.swift      ← URLSession + Session-Cookie-Auth
-    ├── Models/APIModels.swift   ← spiegelt src/lib/types.ts
-    ├── State/                   ← AuthStore (Login/Keychain), AppStore (Daten)
-    ├── Support/                 ← Keychain, Theme/Helfer
-    └── Views/                   ← Login, Horizonte, Archiv, Workflows, Einstellungen
-```
-
-Die `.xcodeproj` ist **nicht** eingecheckt — sie wird lokal generiert.
+`project.yml` (XcodeGen) ist die einzige Projektquelle; die `.xcodeproj` ist
+**nicht** eingecheckt — sie wird lokal generiert.
 
 ## Auf dem Mac bauen
 
@@ -57,8 +46,7 @@ Ausnahme wieder raus. Unterwegs: NetBird-Tunnel zum Hausnetz nutzen.
 
 ## Mehrere Kalender & Zusatz-Server
 
-Die App bildet die Mehrkalender-Funktionen des Servers ab (Kontrakt:
-[`design/mehrkalender-und-fremde-caldav.md`](../design/mehrkalender-und-fremde-caldav.md)):
+Die App bildet die Mehrkalender-Funktionen des Servers ab:
 
 - **Einstellungen → CalDAV**: Anbieter-Vorlagen als Chips (iCloud, Google,
   Fastmail, Nextcloud, Radicale, Baïkal) füllen URL und Benutzerfeld

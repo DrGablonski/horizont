@@ -54,10 +54,8 @@ sonst hängt er in einem Prompt (fatal EOF).
 ## Hinweise
 
 * `ci.yml` nutzt `runs-on: docker`; `ubuntu-latest` funktioniert ebenfalls.
-* **Tests laufen mit `bun test`, nicht Vitest:** Vitest erwischt im CI der
-  Bun-Runtime (oven/bun-Image) und stirbt an `child.channel?.unref`
-  (Bun fehlen die Node-Child-Process-Kanäle). `bun test` deckt die gleiche
-  API ab (describe/it/expect + `bun:test`-Import, Typen über `@types/bun`).
+* Tests laufen mit `bun test` (Vitest stirbt im oven/bun-Image; erzwungen in
+  `tests/arch/conventions.test.ts`).
 * Job-Container (`oven/bun:1`) ziehen beim ersten Lauf ~100 MB; danach cached.
 * Mit dem globalen Runner haben **alle** Repos der Instanz CI – sie brauchen
   nur je eine Datei unter `.forgejo/workflows/`.

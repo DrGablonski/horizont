@@ -10,7 +10,7 @@ ipad/
 ├── Support/             ← Info.plist/Entitlements (werden von XcodeGen geschrieben)
 ├── Resources/           ← Assets (AppIcon iOS, BrandIcon)
 └── Sources/
-    ├── API/ Models/ State/ Views/ Support/   ← kompletter App-Code (iPadOS)
+    ├── State/ Views/ Support/   ← App-Code (API/Modelle: Packages/HorizontKit)
     ├── HorizontApp.swift    ← iPad-Scene (ohne MenuBarExtra)
     ├── RootView.swift       ← Auth-Gate + PadMainView (NavigationSplitView-Shell)
     └── Widgets/             ← WidgetKit: „Heute“ (mittel/groß) + Sperrbildschirm
@@ -46,8 +46,7 @@ Ohne Developer-Account läuft alles auf dem Simulator; auf echtem iPad gilt das
 
 ## Mehrere Kalender & Zusatz-Server
 
-Wie die Mac-App (→ [`apple/README.md`](../apple/README.md), Kontrakt:
-[`design/mehrkalender-und-fremde-caldav.md`](../design/mehrkalender-und-fremde-caldav.md)):
+Wie die Mac-App (→ [`apple/README.md`](../apple/README.md)):
 
 - **Einstellungen → CalDAV**: Anbieter-Vorlagen (iCloud, Google, Fastmail,
   Nextcloud, Radicale, Baïkal) als Vorausfüllung, Rolle wählbar
