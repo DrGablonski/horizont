@@ -1,0 +1,8 @@
+# xtool-Konfiguration (https://xtool.sh) – siehe Package.swift.
+version: 1
+bundleID: de.hott.horizont.iphone
+product: HorizontiPhone
+infoPath: xtool-Info.plist
+iconPath: Resources/Assets.xcassets/AppIcon.appiconset/icon_1024.png
+# Keine .bsp/-Datei für IDEs anlegen (CI-Build).
+skipLSP: true

@@ -35,3 +35,6 @@ Entwicklungsteam vertrauen.
 
 E2E-UI-Tests (XCUITest, Ziel `*UITests`, Ordner `UITests/`) laufen gegen den
 Mock-Server aus `tests/apple/` – Details und Befehle in `tests/apple/README.md`.
+
+Zusätzlich lässt sich die App mit [xtool](https://xtool.sh) per SwiftPM bauen
+(`Package.swift`, `xtool.yml`), auch unter Linux: `xtool dev build --ipa`.
