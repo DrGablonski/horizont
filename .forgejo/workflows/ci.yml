@@ -26,3 +26,6 @@ jobs:
 
       - name: Lint (Biome)
         run: bun run lint
+
+      - name: MCP-Server Smoke-Test
+        run: cd mcp-server && bun install --frozen-lockfile && bun test/smoke.mjs

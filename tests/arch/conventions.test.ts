@@ -139,3 +139,15 @@ describe('Apple-Apps', () => {
 		expect(copies.length).toBeGreaterThan(0);
 	});
 });
+
+describe('Komponenten', () => {
+	it('jede App-Komponente wird irgendwo eingebunden (keine verwaisten Sektionen)', () => {
+		const components = walk('src/lib/components', f => f.endsWith('.svelte') && !f.includes('/ui/'));
+		const all = walk('src', f => /\.(svelte|ts)$/.test(f));
+		const orphans = components.filter(c => {
+			const name = c.split('/').pop() as string;
+			return !all.some(f => f !== c && read(f).includes(`/${name}'`));
+		});
+		expect(orphans).toEqual([]);
+	});
+});

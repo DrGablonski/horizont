@@ -197,9 +197,11 @@ function toolText(result) {
   return JSON.parse(result.content[0].text);
 }
 
-await new Promise((r) => mock.listen(18917, "127.0.0.1", r));
+// Freier Port vom Betriebssystem: parallele Läufe kollidieren sonst auf einem festen Port.
+await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+const MOCK_URL = `http://127.0.0.1:${mock.address().port}`;
 
-const env = { HORIZONT_URL: "http://127.0.0.1:18917", HORIZONT_TOKEN: "hz_test" };
+const env = { HORIZONT_URL: MOCK_URL, HORIZONT_TOKEN: "hz_test" };
 const mcp = startMcpServer(env);
 
 try {
@@ -268,7 +270,7 @@ try {
   check("add_workflow_step", step?.steps?.some((s) => s.title === "Abendessen"));
 
   // Fehlerfall: falscher Token → isError mit Nachricht, kein Crash
-  const bad = startMcpServer({ HORIZONT_URL: "http://127.0.0.1:18917", HORIZONT_TOKEN: "hz_falsch" });
+  const bad = startMcpServer({ HORIZONT_URL: MOCK_URL, HORIZONT_TOKEN: "hz_falsch" });
   await bad.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke2", version: "0" } });
   bad.notify("notifications/initialized");
   const err = await bad.request("tools/call", { name: "tasks", arguments: {} });
@@ -276,7 +278,7 @@ try {
   bad.child.kill();
 
   // Fehlerfall: Token-Datei-Reader
-  const noTok = startMcpServer({ HORIZONT_URL: "http://127.0.0.1:18917", HORIZONT_TOKEN_FILE: "/tmp/opencode/horizont-test-token" });
+  const noTok = startMcpServer({ HORIZONT_URL: MOCK_URL, HORIZONT_TOKEN_FILE: "/tmp/opencode/horizont-test-token" });
   await noTok.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke3", version: "0" } });
   noTok.notify("notifications/initialized");
   const err2 = await noTok.request("tools/call", { name: "tasks", arguments: {} });
