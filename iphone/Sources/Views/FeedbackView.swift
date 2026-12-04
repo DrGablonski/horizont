@@ -52,6 +52,7 @@ struct FeedbackView: View {
 				ZStack(alignment: .topLeading) {
 					TextEditor(text: $text)
 						.frame(minHeight: 120)
+						.accessibilityIdentifier("feedback.text")
 					if text.isEmpty {
 						Text("Was ist passiert? Die erste Zeile wird der Issue-Titel …")
 							.foregroundStyle(DS.textTertiary)
@@ -107,6 +108,7 @@ struct FeedbackView: View {
 			.buttonStyle(.borderedProminent)
 			.controlSize(.large)
 			.disabled(!canSend)
+			.accessibilityIdentifier("feedback.send")
 			.padding([.horizontal, .bottom], DS.Space.lg)
 			.background(DS.card.ignoresSafeArea(edges: .bottom))
 		}

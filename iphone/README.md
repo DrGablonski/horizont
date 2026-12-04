@@ -30,3 +30,8 @@ Entwicklungsteam vertrauen.
   `ipad/Sources`. API-Modelle/Client (`Models/APIModels.swift`, `API/APIClient.swift`)
   stammen aus `apple/` und müssen bei Server-API-Änderungen in alle drei Zweige.
 - Server erreichbar? App braucht LAN oder NetBird-Tunnel zur Server-URL.
+
+## Tests
+
+E2E-UI-Tests (XCUITest, Ziel `*UITests`, Ordner `UITests/`) laufen gegen den
+Mock-Server aus `tests/apple/` – Details und Befehle in `tests/apple/README.md`.

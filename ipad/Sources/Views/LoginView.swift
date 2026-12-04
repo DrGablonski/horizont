@@ -40,6 +40,7 @@ struct LoginView: View {
 									.textInputAutocapitalization(.never)
 									#endif
 									.focused($focusedField, equals: .server)
+									.accessibilityIdentifier("login.server")
 									.onSubmit { focusedField = .user }
 							}
 							FieldRow(title: "Benutzername", systemImage: "person",
@@ -51,6 +52,7 @@ struct LoginView: View {
 									.textInputAutocapitalization(.never)
 									#endif
 									.focused($focusedField, equals: .user)
+									.accessibilityIdentifier("login.username")
 									.onSubmit { focusedField = .password }
 							}
 							FieldRow(title: "Passwort", systemImage: "lock",
@@ -58,6 +60,7 @@ struct LoginView: View {
 								SecureField("Passwort", text: $password,
 								           prompt: dsPrompt("Passwort"))
 									.focused($focusedField, equals: .password)
+									.accessibilityIdentifier("login.password")
 									.onSubmit { submit() }
 							}
 						}
@@ -79,6 +82,7 @@ struct LoginView: View {
 							}
 						}
 						.primaryButton()
+						.accessibilityIdentifier("login.submit")
 						.opacity(canSubmit ? 1 : 0.55)
 					}
 					.padding(DS.Space.xxl)

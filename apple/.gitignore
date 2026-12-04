@@ -4,3 +4,5 @@ build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+# Von XcodeGen erzeugt (UI-Test-Target)
+Support/UITests-Info.plist

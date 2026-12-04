@@ -57,6 +57,7 @@ struct EditItemView: View {
 				Section {
 					TextField("Titel", text: $summary)
 						.focused($summaryFocused)
+						.accessibilityIdentifier("edit.summary")
 					// Kalender (nur Info, ohne Auswahl): Einträge bleiben in ihrem Kalender.
 					LabeledContent("Kalender") {
 						HStack(spacing: DS.Space.xs) {
@@ -137,6 +138,7 @@ struct EditItemView: View {
 						Button(action: save) { Text("Speichern") }
 							.keyboardShortcut(.defaultAction)
 							.disabled(!canSave)
+							.accessibilityIdentifier("edit.save")
 					}
 				}
 			}

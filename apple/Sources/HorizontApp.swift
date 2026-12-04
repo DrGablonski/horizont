@@ -14,6 +14,8 @@ struct HorizontApp: App {
 	#endif
 
 	init() {
+		// UI-Tests: frischer Zustand vor dem ersten Login-Versuch (nur Debug).
+		UITestSupport.prepareLaunch()
 		// Systemmeldungen: Delegate + Kategorie vor dem ersten Fenster.
 		Notifier.shared.install()
 		#if DEBUG

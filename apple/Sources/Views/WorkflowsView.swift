@@ -59,6 +59,9 @@ struct WorkflowsView: View {
 											}
 									}
 									.buttonStyle(.plain)
+									// macOS fasst die Karte zu einem Element zusammen
+									// („Titel, x/y Schritte, z %“); stabile ID für UI-Tests.
+									.accessibilityIdentifier("workflow.\(wf.id)")
 								}
 							}
 							.padding(DS.Space.xl)

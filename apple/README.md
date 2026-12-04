@@ -80,3 +80,8 @@ Die App bildet die Mehrkalender-Funktionen des Servers ab (Kontrakt:
 
 Termine/Aufgaben aller sichtbaren Kalender erscheinen in Timeline und Archiv;
 Workflows nutzen ausschließlich Kalender der Hauptverbindung.
+
+## Tests
+
+E2E-UI-Tests (XCUITest, Ziel `*UITests`, Ordner `UITests/`) laufen gegen den
+Mock-Server aus `tests/apple/` – Details und Befehle in `tests/apple/README.md`.

@@ -56,6 +56,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.hott.horizont.ipad
         TARGETED_DEVICE_FAMILY: "1,2"   # iPhone + iPad
         CODE_SIGN_STYLE: Automatic
+    # Geteiltes Schema: Build wie bisher, „Test“ startet die E2E-UI-Tests.
+    scheme:
+      testTargets:
+        - HorizontiPadUITests
 
   HorizontWidgets:
     type: app-extension
@@ -91,3 +95,25 @@ targets:
         # ThemeStore (geteilter Support-Code) nutzlich UIApplication.shared –
         # in Extensions verboten; wird darüber im Code ausgeblendet.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
+
+  # E2E-UI-Tests (XCUITest) gegen den Mock-Server tests/apple/mock_server.py.
+  # Laufen in CI über .github/workflows/apple-e2e.yml; Details in tests/apple/README.md.
+  HorizontiPadUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+      - path: ../tests/apple/UITestsShared
+    dependencies:
+      - target: HorizontiPad
+    info:
+      path: Support/UITests-Info.plist
+      properties:
+        # Der Test-Runner setzt den Mock per HTTP (127.0.0.1) zurück.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.hott.horizont.ipad.uitests
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic

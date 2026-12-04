@@ -365,6 +365,7 @@ struct HomeView: View {
 				.foregroundStyle(DS.accent)
 			TextField("Aufgabe oder Termin …", text: $composerText)
 				.focused($composerFocused)
+				.accessibilityIdentifier("home.composer")
 				.textInputAutocapitalization(.sentences)
 				.onSubmit(openEditor)
 			composerDateControls

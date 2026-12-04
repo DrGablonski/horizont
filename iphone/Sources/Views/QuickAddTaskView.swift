@@ -72,6 +72,7 @@ struct QuickAddTaskView: View {
 				Section {
 					TextField("Was ist zu tun?", text: $summary)
 						.focused($summaryFocused)
+						.accessibilityIdentifier("quickadd.summary")
 						.textInputAutocapitalization(.sentences)
 						.onSubmit(save)
 				}
@@ -192,6 +193,7 @@ struct QuickAddTaskView: View {
 			}
 			.primaryButton()
 			.disabled(saving || !canSave)
+			.accessibilityIdentifier("quickadd.save")
 			.padding(.horizontal, DS.Space.lg)
 			.padding(.top, DS.Space.sm)
 			.padding(.bottom, DS.Space.xs)

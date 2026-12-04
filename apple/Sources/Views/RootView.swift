@@ -286,6 +286,7 @@ private struct NavPill: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
+		.accessibilityIdentifier("nav.\(section.rawValue)")
 		.help(help)
 		.onHover { hovering = $0 }
 		.animation(.easeOut(duration: 0.12), value: hovering)

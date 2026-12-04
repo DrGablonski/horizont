@@ -29,6 +29,9 @@ struct FeedbackFloatingButton: View {
 					.position(position(in: size))
 					.gesture(drag(in: size))
 					.onTapGesture { isPresented = true }
+					.accessibilityLabel("Fehler melden")
+					.accessibilityAddTraits(.isButton)
+					.accessibilityIdentifier("feedback.open")
 			}
 		}
 		.allowsHitTesting(!hidden)

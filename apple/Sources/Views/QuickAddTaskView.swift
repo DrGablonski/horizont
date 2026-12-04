@@ -60,6 +60,7 @@ struct QuickAddTaskView: View {
 				fieldLabel("Titel")
 				TextField("Was ist zu tun?", text: $summary)
 					.focused($summaryFocused)
+					.accessibilityIdentifier("quickadd.summary")
 			}
 
 			VStack(alignment: .leading, spacing: DS.Space.xs) {
@@ -166,6 +167,7 @@ struct QuickAddTaskView: View {
 				.keyboardShortcut(.defaultAction)
 				.primaryButton()
 				.disabled(saving || !canSave)
+				.accessibilityIdentifier("quickadd.save")
 			}
 			.padding(.top, DS.Space.xxs)
 		}

@@ -83,3 +83,8 @@ Auch Theme (Akzentfarbe/Hell/Dunkel) wird über die App-Group-Defaults geteilt.
 - HTTP-ATS-Ausnahme wie am Mac (LAN/NetBird). Für unterwegs NetBird nicht
   vergessen — iOS kann keinen permanenten Hintergrundtunnel wie macOS.
 - Die App ruft den API-Token (`/api/token`) bewusst nicht auf (MCP-Token bleibt erhalten).
+
+## Tests
+
+E2E-UI-Tests (XCUITest, Ziel `*UITests`, Ordner `UITests/`) laufen gegen den
+Mock-Server aus `tests/apple/` – Details und Befehle in `tests/apple/README.md`.
