@@ -1,0 +1,293 @@
+# End-to-End-Tests der nativen Apps (läuft wie apple.yml auf dem GitHub-Spiegel).
+#
+# Alle Jobs sind hermetisch: statt eines echten Horizont-Servers mit CalDAV
+# läuft der Mock tests/apple/mock_server.py (nur Python-Standardbibliothek,
+# Fixture-Daten, keine Zugangsdaten). Details: tests/apple/README.md.
+#
+#   HorizontKit (Linux)   swift test – Modelle + APIClient gegen den Mock
+#   Xcode-Auszug (macOS)  SDK-Teile aus dem Xcode des Runners für xtool packen
+#   iPhone via xtool      iPhone-App unter Linux mit xtool/SwiftPM bauen (IPA)
+#   E2E iPhone/iPad/macOS XCUITest im Simulator bzw. auf dem Mac
+name: Apple-E2E
+
+on:
+  push:
+    paths:
+      - 'iphone/**'
+      - 'ipad/**'
+      - 'apple/**'
+      - 'Packages/**'
+      - 'tests/apple/**'
+      - '.github/workflows/apple-e2e.yml'
+  pull_request:
+    paths:
+      - 'iphone/**'
+      - 'ipad/**'
+      - 'apple/**'
+      - 'Packages/**'
+      - 'tests/apple/**'
+      - '.github/workflows/apple-e2e.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: apple-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MOCK_PORT: 8765
+  # xtool-Version fest angeben: der SDK-Builder und die SDK-Version hängen davon ab.
+  # Die beiden Hilfspakete sind die, die xtool 1.24.0 erwartet (SDKBuilder.swift).
+  XTOOL_VERSION: '1.24.0'
+  XTOOL_DARWIN_TOOLS: '1.1.0'
+  XTOOL_OAM: '1.4.1'
+
+jobs:
+  horizontkit-linux:
+    name: HorizontKit (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python für den Mock-Server
+        run: apt-get update -qq && apt-get install -y -qq python3 > /dev/null
+
+      - name: Mock-Server starten
+        run: |
+          python3 tests/apple/mock_server.py --port "$MOCK_PORT" > mock.log 2>&1 &
+          for _ in $(seq 1 30); do
+            python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1])" \
+              "http://127.0.0.1:$MOCK_PORT/api/health" 2> /dev/null && exit 0
+            sleep 1
+          done
+          cat mock.log; exit 1
+
+      - name: swift test
+        working-directory: Packages/HorizontKit
+        env:
+          HORIZONT_MOCK_URL: http://127.0.0.1:${{ env.MOCK_PORT }}
+        run: swift test
+
+      - name: Mock-Log
+        if: always()
+        run: cat mock.log || true
+
+  # xtool braucht unter Linux ein „Darwin-SDK“, das aus Xcode erzeugt wird.
+  # Ohne Apple-ID lässt sich Xcode.xip nicht laden – darum packt der
+  # macOS-Runner die von xtool benötigten Teile seines Xcode.app (SDKs,
+  # Swift-/Clang-Bibliotheken; Auswahl wie SDKEntry.wanted in xtools
+  # SDKBuilder.swift) und der Linux-Job baut daraus mit „xtool sdk install“
+  # das SDK – derselbe Weg, den xtools eigene Linux-Integrationstests nehmen.
+  # So braucht der macOS-Runner xtool gar nicht (dessen xtool.app startet ohne
+  # XTL_CLI=1 die GUI statt der Kommandozeile) und das SDK entsteht auf der
+  # Plattform, für die es gedacht ist.
+  xcode-subset:
+    name: Xcode-Auszug für xtool (macOS)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Cache-Schlüssel (Xcode-Version)
+        id: key
+        run: |
+          xcode=$(xcodebuild -version | tr '\n' ' ' | tr -cs 'A-Za-z0-9.' '-')
+          echo "key=xcode-subset-v1-${xcode}" >> "$GITHUB_OUTPUT"
+          xcodebuild -version
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: subset/xcode-subset.tar.gz
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Xcode-Teile packen
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          xcode_app="$(dirname "$(dirname "$(xcode-select -p)")")"
+          cd "$xcode_app/.."
+          app="$(basename "$xcode_app")"
+          dev="$app/Contents/Developer"
+          paths=("$app/Contents/Info.plist" "$app/Contents/version.plist")
+          for lib in swift swift_static clang; do
+            paths+=("$dev/Toolchains/XcodeDefault.xctoolchain/usr/lib/$lib")
+          done
+          for platform in iPhoneOS MacOSX iPhoneSimulator; do
+            base="$dev/Platforms/$platform.platform"
+            for sub in Info.plist Developer/SDKs Developer/Library/Frameworks \
+                       Developer/Library/PrivateFrameworks Developer/usr/lib; do
+              [ -e "$base/$sub" ] && paths+=("$base/$sub")
+            done
+          done
+          mkdir -p "$GITHUB_WORKSPACE/subset"
+          COPYFILE_DISABLE=1 tar --no-mac-metadata --exclude '*/prebuilt-modules' \
+            -s ",^$app/,Xcode.app/," -cf - "${paths[@]}" \
+            | gzip -1 > "$GITHUB_WORKSPACE/subset/xcode-subset.tar.gz"
+          ls -lh "$GITHUB_WORKSPACE/subset"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcode-subset
+          path: subset/xcode-subset.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  xtool-iphone:
+    name: iPhone via xtool (Linux)
+    needs: xcode-subset
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 45
+    defaults:
+      run:
+        # Container-Standard ist sh (dash), dort fehlt „set -o pipefail“.
+        shell: bash
+    env:
+      # Im Container gibt es kein FUSE: AppImage entpackt sich selbst.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: xcode-subset
+          path: ${{ runner.temp }}/subset
+
+      - name: xtool installieren
+        run: |
+          apt-get update -qq && apt-get install -y -qq curl zip > /dev/null
+          curl -fsSL -o /usr/local/bin/xtool \
+            "https://github.com/xtool-org/xtool/releases/download/${XTOOL_VERSION}/xtool-x86_64.AppImage"
+          chmod +x /usr/local/bin/xtool
+          xtool --version
+
+      - name: Darwin-SDK aus dem Xcode-Auszug bauen
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/subset"
+          tar -xzf xcode-subset.tar.gz && rm xcode-subset.tar.gz
+          # Hilfspakete vorab laden (Versionen passend zu xtool ${XTOOL_VERSION}).
+          curl -fsSL -o toolset.tar.gz \
+            "https://github.com/xtool-org/darwin-tools-linux-llvm/releases/download/v${XTOOL_DARWIN_TOOLS}/toolset-x86_64.tar.gz"
+          curl -fsSL -o oam.tar.gz \
+            "https://github.com/xtool-org/OpenAppleMacros/releases/download/v${XTOOL_OAM}/OpenAppleMacrosServer-x86_64.tar.gz"
+          export XTL_TOOLSET_TARBALL="$PWD/toolset.tar.gz" XTL_OAM_TARBALL="$PWD/oam.tar.gz"
+          xtool sdk install --slim "$PWD/Xcode.app" \
+            | tr '\r' '\n' | { grep -v 'Installed [0-9]* files' || true; }
+          rm -rf Xcode.app
+          xtool sdk status
+          swift sdk list
+
+      - name: iPhone-App bauen (unsigniert)
+        working-directory: iphone
+        run: |
+          xtool dev build --configuration release --ipa
+          ls -lh xtool
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-xtool
+          path: iphone/xtool/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+  e2e:
+    name: E2E ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iPhone
+            dir: iphone
+            project: HorizontiPhone
+            simulator: iPhone
+          - name: iPad
+            dir: ipad
+            project: HorizontiPad
+            simulator: iPad
+          - name: macOS
+            dir: apple
+            project: Horizont
+            simulator: ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: XcodeGen installieren
+        run: brew install xcodegen
+
+      - name: Xcode-Projekt erzeugen
+        working-directory: ${{ matrix.dir }}
+        run: xcodegen generate
+
+      - name: Mock-Server starten
+        run: |
+          python3 tests/apple/mock_server.py --port "$MOCK_PORT" > mock.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -fs "http://127.0.0.1:$MOCK_PORT/api/health" > /dev/null && exit 0
+            sleep 1
+          done
+          cat mock.log; exit 1
+
+      - name: Simulator wählen und starten
+        if: matrix.simulator != ''
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 tests/apple/pick_simulator.py "${{ matrix.simulator }}")
+          echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: macOS für UI-Tests vorbereiten
+        if: matrix.simulator == ''
+        run: |
+          # XCUITest steuert die App über den Automationsmodus – ohne Passwortabfrage.
+          sudo automationmodetool enable-automationmode-without-authentication || true
+          echo "DESTINATION=platform=macOS" >> "$GITHUB_ENV"
+
+      - name: UI-Tests
+        working-directory: ${{ matrix.dir }}
+        env:
+          # Präfix TEST_RUNNER_ reicht xcodebuild an den Test-Runner weiter.
+          TEST_RUNNER_HORIZONT_MOCK_URL: http://127.0.0.1:${{ env.MOCK_PORT }}
+        run: |
+          set -o pipefail
+          # Ad-hoc signiert (kein Team in CI). Nicht parallel: alle Tests teilen
+          # sich einen Mock-Server. Ein zweiter Versuch fängt Simulator-Ruckler ab.
+          xcodebuild test \
+            -project "${{ matrix.project }}.xcodeproj" \
+            -scheme "${{ matrix.project }}" \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -derivedDataPath build \
+            -resultBundlePath "$RUNNER_TEMP/E2E-${{ matrix.name }}.xcresult" \
+            -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            2>&1 | tee xcodebuild.log \
+            | grep -E "^(Test Case|Test Suite|\*\*|.*error:)|Executed" || true
+          grep -q '\*\* TEST SUCCEEDED \*\*' xcodebuild.log
+
+      - name: Build-Log bei Fehler
+        if: failure()
+        working-directory: ${{ matrix.dir }}
+        run: |
+          test -f xcodebuild.log || exit 0
+          grep -E 'error:|failed' xcodebuild.log | sort -u | head -80
+          echo '--- Ende des Logs ---'
+          tail -60 xcodebuild.log
+          echo '--- Mock-Log ---'
+          tail -80 ../mock.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: E2E-${{ matrix.name }}-xcresult
+          path: |
+            ${{ runner.temp }}/E2E-${{ matrix.name }}.xcresult
+            mock.log
+          if-no-files-found: ignore
+          retention-days: 7
