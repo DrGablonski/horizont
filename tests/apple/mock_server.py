@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""Hermetischer Mock des Horizont-Servers für die E2E-Tests der Apple-Apps.
+
+Spricht dieselbe JSON-API wie der echte SvelteKit-Server (`src/routes/api`),
+hält aber alles im Speicher: kein CalDAV, keine echten Zugangsdaten, kein
+Forgejo. Die Fixture-Daten liegen relativ zu „heute“ (lokale Zeit des
+Rechners), damit Vergangenheit/Jetzt/Zukunft immer gefüllt sind — Simulator
+und Mock laufen auf demselben Mac und teilen sich die Zeitzone.
+
+Nur Python-Standardbibliothek. Start:
+
+    python3 tests/apple/mock_server.py --port 8765
+
+Test-Steuerung (nicht Teil der echten API):
+
+    POST /__reset     Fixture-Zustand wiederherstellen
+    GET  /__requests  Protokoll aller schreibenden API-Aufrufe (JSON-Liste)
+
+Anmeldung: Benutzer `demo`, Passwort `demo`. `GET /api/auth/me` antwortet
+immer mit dem Demo-Benutzer (gültige Session), damit die Apps mit
+`-serverURL <url>` direkt in der Hauptansicht starten.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+import threading
+import time
+import uuid
+from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+# Zeitfenster wie src/server/lib/constants.ts
+NOW_EXTRA_DAYS = 2
+FUTURE_DAYS = 30
+PAST_DAYS = 14
+ARCHIVE_GAP_DAYS = 15
+ARCHIVE_TOTAL_DAYS = 365
+
+WEEKDAYS_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]  # date.weekday()
+MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+MONTHS_FULL = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+               "September", "Oktober", "November", "Dezember"]
+
+DEMO_USER = {"id": "user-demo", "username": "demo", "createdAt": 1_700_000_000_000, "lastLoginAt": None}
+DEMO_PASSWORD = "demo"
+SESSION_COOKIE = "horizont_session=e2e-mock; Path=/; HttpOnly; SameSite=Lax"
+
+
+# ── Datum ─────────────────────────────────────────────────────────────────
+
+def today() -> date:
+    return date.today()
+
+
+def day_key(d: date) -> str:
+    return d.isoformat()
+
+
+def key_to_date(key: str) -> date:
+    return date.fromisoformat(key)
+
+
+def ms_of(d: date, hour: int = 0, minute: int = 0) -> int:
+    return int(datetime(d.year, d.month, d.day, hour, minute).timestamp() * 1000)
+
+
+def date_of_ms(ms: int) -> date:
+    return datetime.fromtimestamp(ms / 1000).date()
+
+
+def day_label(d: date) -> str:
+    t = today()
+    if d == t:
+        return "Heute"
+    if d == t - timedelta(days=1):
+        return "Gestern"
+    if d == t + timedelta(days=1):
+        return "Morgen"
+    year = "" if d.year == t.year else f" {d.year}"
+    return f"{WEEKDAYS_SHORT[d.weekday()]}, {d.day}. {MONTHS_SHORT[d.month - 1]}{year}"
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+# ── Fixture-Zustand ───────────────────────────────────────────────────────
+
+def calendar(cid: str, name: str, color: str, default: bool, order: int) -> dict:
+    return {
+        "id": cid, "name": name, "color": color,
+        "url": f"https://caldav.invalid/{cid}/",
+        "connectionName": "Mock-CalDAV", "connectionId": "conn-mock",
+        "role": "primary", "writable": True, "writeDisabled": False,
+        "hidden": False, "isDefault": default, "order": order,
+        "colorOverride": None, "supportedComponents": ["VEVENT", "VTODO"],
+    }
+
+
+def initial_state() -> dict:
+    t = today()
+    cals = [
+        calendar("cal-privat", "Privat", "#2563eb", True, 0),
+        calendar("cal-arbeit", "Arbeit", "#16a34a", False, 1),
+    ]
+
+    def event(uid, cal, summary, d, hour=None, minutes=60, days=1, location=None):
+        if hour is None:
+            start, end, all_day = ms_of(d), ms_of(d + timedelta(days=days)), True
+        else:
+            start = ms_of(d, hour)
+            end, all_day = start + minutes * 60_000, False
+        return {"kind": "event", "uid": uid, "calendarId": cal, "summary": summary,
+                "startMs": start, "endMs": end, "allDay": all_day,
+                "location": location, "description": None}
+
+    def task(uid, cal, summary, due=None, category=None, completed=False):
+        return {"kind": "task", "uid": uid, "calendarId": cal, "summary": summary,
+                "dueKey": day_key(due) if due else None, "category": category,
+                "completed": completed, "completedAt": None, "description": None}
+
+    items = [
+        event("ev-zahnarzt", "cal-privat", "Zahnarzt", t, hour=10, location="Praxis am Markt"),
+        event("ev-meeting", "cal-arbeit", "Team-Meeting", t + timedelta(days=1), hour=9, minutes=30),
+        event("ev-oma", "cal-privat", "Geburtstag Oma", t + timedelta(days=6)),
+        event("ev-kino", "cal-privat", "Kino mit Lea", t - timedelta(days=2), hour=20, minutes=120),
+        # Liegt genau am Archiv-Rand → immer im neuesten Archiv-Monat.
+        event("ev-alt", "cal-arbeit", "Altes Projekttreffen", t - timedelta(days=ARCHIVE_GAP_DAYS), hour=14),
+        task("task-steuer", "cal-privat", "Steuererklärung abgeben", due=t, category="Hoch"),
+        task("task-milch", "cal-privat", "Milch kaufen"),
+    ]
+
+    created = now_ms() - 86_400_000
+    workflows = [{
+        "id": "wf-umzug", "title": "Umzug vorbereiten", "notes": "Fixture-Workflow",
+        "createdAt": created, "updatedAt": created, "completedAt": None,
+        "activeStepId": "step-1",
+        "steps": [
+            {"id": "step-1", "title": "Kartons besorgen", "done": False, "completedAt": None},
+            {"id": "step-2", "title": "Nachsendeauftrag stellen", "done": False, "completedAt": None},
+        ],
+        "progress": 0.0,
+    }]
+
+    return {
+        "calendars": cals,
+        "items": items,
+        "workflows": workflows,
+        "categories": [
+            {"name": "Hoch", "color": "#dc2626"},
+            {"name": "Schule", "color": "#2563eb"},
+            {"name": "Niedrig", "color": "#16a34a"},
+        ],
+        "notify": {
+            "frequency": "manual", "time": "07:00", "weekday": 0, "intervalHours": 24,
+            "url": None, "hasToken": False, "prompt": "", "categories": [], "lastRun": None,
+        },
+        "feedback": [],
+        "requests": [],
+    }
+
+
+STATE_LOCK = threading.Lock()
+STATE: dict = initial_state()
+
+
+def reset_state() -> None:
+    global STATE
+    STATE = initial_state()
+
+
+# ── Ansichten (wie src/server/lib/panels.ts, vereinfacht) ─────────────────
+
+def cal_by_id(cid: str) -> dict | None:
+    return next((c for c in STATE["calendars"] if c["id"] == cid), None)
+
+
+def category_color(name: str | None) -> str | None:
+    if not name:
+        return None
+    for c in STATE["categories"]:
+        if c["name"].lower() == name.lower():
+            return c["color"]
+    return "#64748b"
+
+
+def anchor_date(item: dict) -> date:
+    if item["kind"] == "task":
+        return key_to_date(item["dueKey"]) if item.get("dueKey") else today()
+    return date_of_ms(item["startMs"])
+
+
+def item_view(item: dict) -> dict:
+    cal = cal_by_id(item["calendarId"]) or {"name": "?", "color": "#64748b"}
+    color = cal.get("colorOverride") or cal["color"]
+    base = {
+        "id": f"{item['kind']}:{item['calendarId']}:{item['uid']}",
+        "uid": item["uid"], "calendarId": item["calendarId"],
+        "calendarName": cal["name"], "calendarColor": color,
+        "summary": item["summary"], "description": item.get("description"),
+        "kind": item["kind"],
+    }
+    if item["kind"] == "task":
+        d = anchor_date(item)
+        start = ms_of(d)
+        overdue = bool(item.get("dueKey")) and d < today() and not item["completed"]
+        base.update({
+            "startMs": start, "endMs": start + 1, "allDay": True,
+            "completed": item["completed"], "dueKey": item.get("dueKey"),
+            "category": item.get("category"),
+            "categoryColor": category_color(item.get("category")),
+            "overdue": overdue,
+        })
+    else:
+        base.update({
+            "startMs": item["startMs"], "endMs": item["endMs"], "allDay": item["allDay"],
+            "location": item.get("location"),
+        })
+    return base
+
+
+def visible_items() -> list[dict]:
+    hidden = {c["id"] for c in STATE["calendars"] if c["hidden"]}
+    return [i for i in STATE["items"] if i["calendarId"] not in hidden]
+
+
+def day_groups(first: date, last_excl: date) -> list[dict]:
+    t = today()
+    groups = []
+    d = first
+    while d < last_excl:
+        evs = [i for i in visible_items() if anchor_date(i) == d]
+        if evs:
+            evs.sort(key=lambda i: (i["kind"] == "task", i.get("startMs", 0), i["summary"]))
+            groups.append({"dayKey": day_key(d), "label": day_label(d), "isToday": d == t,
+                           "events": [item_view(i) for i in evs]})
+        d += timedelta(days=1)
+    return groups
+
+
+def main_response() -> dict:
+    t = today()
+    ranges = {
+        "past": (t - timedelta(days=PAST_DAYS), t),
+        "now": (t, t + timedelta(days=NOW_EXTRA_DAYS + 1)),
+        "future": (t + timedelta(days=NOW_EXTRA_DAYS + 1),
+                   t + timedelta(days=NOW_EXTRA_DAYS + 1 + FUTURE_DAYS)),
+    }
+    titles = {
+        "past": ("Vergangenheit", f"Die letzten {PAST_DAYS} Tage"),
+        "now": ("Jetzt", "Heute und die kommenden Tage"),
+        "future": ("Zukunft", f"Die nächsten {FUTURE_DAYS} Tage"),
+    }
+    panels = []
+    for pid in ("past", "now", "future"):
+        days = day_groups(*ranges[pid])
+        if pid == "past":
+            days.reverse()
+        panels.append({
+            "id": pid, "title": titles[pid][0], "subtitle": titles[pid][1],
+            "days": days, "eventCount": sum(len(g["events"]) for g in days),
+            "defaultOpen": pid == "now",
+        })
+    return {"todayKey": day_key(t), "panels": panels, "configured": True, "error": None}
+
+
+def month_key(d: date) -> str:
+    return f"{d.year:04d}-{d.month:02d}"
+
+
+def shift_month(key: str, delta: int) -> str:
+    y, m = map(int, key.split("-"))
+    idx = y * 12 + (m - 1) + delta
+    return f"{idx // 12:04d}-{idx % 12 + 1:02d}"
+
+
+def archive_response(monat: str | None) -> dict:
+    t = today()
+    range_end = t - timedelta(days=ARCHIVE_GAP_DAYS)
+    range_start = t - timedelta(days=ARCHIVE_TOTAL_DAYS)
+    newest, oldest = month_key(range_end), month_key(range_start)
+    key = monat if monat and oldest <= monat <= newest else newest
+    y, m = map(int, key.split("-"))
+    first = date(y, m, 1)
+    nxt = date(y + (m == 12), m % 12 + 1, 1)
+    lo, hi = max(first, range_start), min(nxt, range_end + timedelta(days=1))
+    days = day_groups(lo, hi) if lo < hi else []
+    return {
+        "monthKey": key, "days": days, "eventCount": sum(len(g["events"]) for g in days),
+        "rangeStart": day_key(range_start), "rangeEnd": day_key(range_end),
+        "canPrev": key > oldest, "canNext": key < newest, "configured": True, "error": None,
+    }
+
+
+def calendars_response() -> dict:
+    return {"configured": True, "calendars": STATE["calendars"], "errors": [], "primaryId": "conn-mock"}
+
+
+def connections_response() -> dict:
+    return {
+        "configured": True, "primaryId": "conn-mock",
+        "connections": [{
+            "id": "conn-mock", "name": "Mock-CalDAV", "url": "https://caldav.invalid/",
+            "username": "demo", "hasPassword": True, "role": "primary", "provider": "generic",
+        }],
+    }
+
+
+def recompute_workflow(wf: dict) -> dict:
+    steps = wf["steps"]
+    done = sum(1 for s in steps if s["done"])
+    wf["progress"] = done / len(steps) if steps else 0.0
+    wf["activeStepId"] = next((s["id"] for s in steps if not s["done"]), None)
+    wf["completedAt"] = now_ms() if steps and done == len(steps) else None
+    wf["updatedAt"] = now_ms()
+    return wf
+
+
+def find_item(kind: str, cal: str, uid: str) -> dict | None:
+    return next((i for i in STATE["items"]
+                 if i["kind"] == kind and i["calendarId"] == cal and i["uid"] == uid), None)
+
+
+def write_target(cal_id: str | None) -> str:
+    if cal_id and cal_by_id(cal_id):
+        return cal_id
+    return next((c["id"] for c in STATE["calendars"] if c["isDefault"]), STATE["calendars"][0]["id"])
+
+
+# ── HTTP ──────────────────────────────────────────────────────────────────
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "HorizontMock/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # kompakt nach stderr (CI-Log)
+        sys.stderr.write(f"[mock] {self.command} {self.path} → {args[1] if len(args) > 1 else ''}\n")
+
+    def do_GET(self):
+        self.dispatch("GET")
+
+    def do_POST(self):
+        self.dispatch("POST")
+
+    def do_PATCH(self):
+        self.dispatch("PATCH")
+
+    def do_DELETE(self):
+        self.dispatch("DELETE")
+
+    def read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length == 0:
+            return None
+        raw = self.rfile.read(length)
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise ApiError(400, "Ungültiger JSON-Body.")
+
+    def send_json(self, status: int, payload, headers: dict | None = None):
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def dispatch(self, method: str):
+        parts = urlsplit(self.path)
+        segs = [unquote(s) for s in parts.path.strip("/").split("/") if s]
+        query = {k: v[-1] for k, v in parse_qs(parts.query).items()}
+        try:
+            body = self.read_body()
+            with STATE_LOCK:
+                if method != "GET" and segs[:1] == ["api"]:
+                    STATE["requests"].append({"method": method, "path": parts.path, "body": body})
+                result = route(method, segs, query, body)
+            status, payload, headers = result if len(result) == 3 else (*result, None)
+            self.send_json(status, payload, headers)
+        except ApiError as e:
+            self.send_json(e.status, {"error": e.message})
+        except Exception as e:  # noqa: BLE001 – Mock soll nie hängen bleiben
+            sys.stderr.write(f"[mock] Fehler: {e!r}\n")
+            self.send_json(500, {"error": f"Mock-Fehler: {e}"})
+
+
+def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – flache Routentabelle
+    b = body or {}
+    if segs == ["__reset"] and method == "POST":
+        reset_state()
+        return 200, {"ok": True}
+    if segs == ["__requests"] and method == "GET":
+        return 200, STATE["requests"]
+    if segs[:1] != ["api"]:
+        raise ApiError(404, "Nicht gefunden.")
+    p = segs[1:]
+
+    # Auth
+    if p == ["health"]:
+        return 200, {"ok": True}
+    if p == ["auth", "login"] and method == "POST":
+        if b.get("username") != DEMO_USER["username"] or b.get("password") != DEMO_PASSWORD:
+            raise ApiError(401, "Benutzername oder Passwort falsch.")
+        return 200, {"ok": True, "user": DEMO_USER}, {"Set-Cookie": SESSION_COOKIE}
+    if p == ["auth", "me"]:
+        return 200, {"user": DEMO_USER}
+    if p == ["auth", "logout"]:
+        return 200, {"ok": True}
+
+    # Events
+    if p == ["events"] and method == "GET":
+        if query.get("scope") == "archive":
+            return 200, archive_response(query.get("monat"))
+        return 200, main_response()
+    if p == ["events"] and method == "POST":
+        if not str(b.get("summary", "")).strip():
+            raise ApiError(400, "Titel fehlt.")
+        d = key_to_date(b["dayKey"])
+        all_day = bool(b.get("allDay", True)) or b.get("startMs") is None
+        start = ms_of(d) if all_day else int(b["startMs"])
+        item = {"kind": "event", "uid": f"ev-{uuid.uuid4().hex[:8]}",
+                "calendarId": write_target(b.get("calendarId")), "summary": b["summary"].strip(),
+                "startMs": start, "endMs": start + (86_400_000 if all_day else 3_600_000),
+                "allDay": all_day, "location": b.get("location"), "description": b.get("description")}
+        STATE["items"].append(item)
+        return 201, item_view(item)
+    if len(p) == 3 and p[0] == "events":
+        item = find_item("event", p[1], p[2])
+        if not item:
+            raise ApiError(404, "Termin nicht gefunden.")
+        if method == "DELETE":
+            STATE["items"].remove(item)
+            return 200, {"ok": True}
+        if method == "PATCH":
+            if "summary" in b:
+                item["summary"] = str(b["summary"]).strip()
+            for key in ("location", "description"):
+                if key in b:
+                    item[key] = b[key]
+            if "allDay" in b:
+                item["allDay"] = bool(b["allDay"])
+            if b.get("dayKey") and (item["allDay"] or b.get("startMs") is None):
+                d = key_to_date(b["dayKey"])
+                item["startMs"], item["endMs"] = ms_of(d), ms_of(d + timedelta(days=1))
+            elif b.get("startMs") is not None:
+                duration = max(item["endMs"] - item["startMs"], 60_000)
+                item["startMs"] = int(b["startMs"])
+                item["endMs"] = int(b.get("endMs") or item["startMs"] + duration)
+            return 200, item_view(item)
+
+    # Tasks
+    if p == ["tasks"] and method == "POST":
+        if not str(b.get("summary", "")).strip():
+            raise ApiError(400, "Titel fehlt.")
+        due = b.get("due") or {}
+        item = {"kind": "task", "uid": f"task-{uuid.uuid4().hex[:8]}",
+                "calendarId": write_target(b.get("calendarId")), "summary": b["summary"].strip(),
+                "dueKey": due.get("key") if due.get("kind") == "date" else None,
+                "category": b.get("category"), "completed": False, "completedAt": None,
+                "description": b.get("description")}
+        STATE["items"].append(item)
+        v = item_view(item)
+        cal = cal_by_id(item["calendarId"])
+        return 201, {
+            "id": v["id"], "uid": item["uid"], "calendarId": item["calendarId"],
+            "calendarName": cal["name"], "calendarColor": cal["color"],
+            "summary": item["summary"], "description": item["description"],
+            "completed": False, "completedAt": None, "dueKey": item["dueKey"], "dueMs": None,
+            "category": item["category"], "categoryColor": category_color(item["category"]),
+            "overdue": False, "priority": None,
+        }
+    if len(p) == 3 and p[0] == "tasks":
+        item = find_item("task", p[1], p[2])
+        if not item:
+            raise ApiError(404, "Aufgabe nicht gefunden.")
+        if method == "DELETE":
+            STATE["items"].remove(item)
+            return 200, {"ok": True}
+        if method == "PATCH":
+            if "completed" in b:
+                item["completed"] = bool(b["completed"])
+                item["completedAt"] = now_ms() if item["completed"] else None
+            if "summary" in b:
+                item["summary"] = str(b["summary"]).strip()
+            if "description" in b:
+                item["description"] = b["description"]
+            if "category" in b:
+                item["category"] = b["category"]
+            if "due" in b:
+                due = b["due"] or {}
+                item["dueKey"] = due.get("key") if due.get("kind") == "date" else None
+            return 200, {"ok": True}
+
+    # Workflows
+    if p == ["workflows"] and method == "GET":
+        return 200, STATE["workflows"]
+    if p == ["workflows"] and method == "POST":
+        ts = now_ms()
+        wf = {"id": f"wf-{uuid.uuid4().hex[:8]}", "title": str(b.get("title", "")).strip(),
+              "notes": "", "createdAt": ts, "updatedAt": ts, "completedAt": None,
+              "activeStepId": None, "progress": 0.0,
+              "steps": [{"id": f"step-{uuid.uuid4().hex[:8]}", "title": s, "done": False,
+                         "completedAt": None} for s in b.get("steps", []) if str(s).strip()]}
+        STATE["workflows"].append(recompute_workflow(wf))
+        return 201, wf
+    if len(p) >= 2 and p[0] == "workflows":
+        wf = next((w for w in STATE["workflows"] if w["id"] == p[1]), None)
+        if not wf:
+            raise ApiError(404, "Workflow nicht gefunden.")
+        if len(p) == 2 and method == "DELETE":
+            STATE["workflows"].remove(wf)
+            return 200, {"ok": True}
+        if len(p) == 2 and method == "PATCH":
+            for key in ("title", "notes"):
+                if key in b:
+                    wf[key] = b[key]
+            return 200, recompute_workflow(wf)
+        if p[2:] == ["reset"] and method == "POST":
+            for s in wf["steps"]:
+                s["done"], s["completedAt"] = False, None
+            return 200, recompute_workflow(wf)
+        if p[2:] == ["steps"] and method == "POST":
+            wf["steps"].append({"id": f"step-{uuid.uuid4().hex[:8]}", "title": b.get("title", ""),
+                                "done": False, "completedAt": None})
+            return 200, recompute_workflow(wf)
+        if len(p) == 4 and p[2] == "steps":
+            step = next((s for s in wf["steps"] if s["id"] == p[3]), None)
+            if not step:
+                raise ApiError(404, "Schritt nicht gefunden.")
+            if method == "DELETE":
+                wf["steps"].remove(step)
+            elif method == "PATCH":
+                if "done" in b:
+                    step["done"] = bool(b["done"])
+                    step["completedAt"] = now_ms() if step["done"] else None
+                if "title" in b:
+                    step["title"] = b["title"]
+            return 200, recompute_workflow(wf)
+
+    # Kalender
+    if p == ["calendars"] and method == "GET":
+        return 200, calendars_response()
+    if p == ["calendars"] and method == "POST":
+        cal = calendar(f"cal-{uuid.uuid4().hex[:6]}", b.get("name", "Neu"), b.get("color") or "#7c3aed",
+                       False, len(STATE["calendars"]))
+        STATE["calendars"].append(cal)
+        return 201, cal
+    if len(p) == 2 and p[0] == "calendars":
+        cal = cal_by_id(p[1])
+        if not cal:
+            raise ApiError(404, "Kalender nicht gefunden.")
+        if method == "DELETE":
+            if b.get("name") != cal["name"]:
+                raise ApiError(400, "Name stimmt nicht überein.")
+            STATE["calendars"].remove(cal)
+            STATE["items"] = [i for i in STATE["items"] if i["calendarId"] != cal["id"]]
+            return 200, {"ok": True}
+        if method == "PATCH":
+            if b.get("isDefault"):
+                for c in STATE["calendars"]:
+                    c["isDefault"] = False
+            for key in ("hidden", "isDefault", "order", "colorOverride", "name", "writeDisabled"):
+                if key in b:
+                    cal[key] = b[key]
+            cal["writable"] = not cal["writeDisabled"]
+            return 200, cal
+
+    # Kategorien
+    if p == ["categories"]:
+        if method == "POST":
+            STATE["categories"] = [{"name": c["name"], "color": c["color"]} for c in b.get("categories", [])]
+        return 200, {"categories": STATE["categories"]}
+
+    # Einstellungen (CalDAV-Verbindungen)
+    if p == ["settings"]:
+        return 200, connections_response()
+    if p == ["settings", "presets"]:
+        return 200, {"presets": [{
+            "id": "generic", "label": "CalDAV (allgemein)", "url": "", "usernameLabel": "Benutzername",
+            "hint": "Mock-Vorlage", "supportsCalendarCreation": True,
+        }]}
+    if p == ["settings", "test"] and method == "POST":
+        return 200, {"ok": True, "eventCount": len(STATE["items"]), "calendars": [
+            {k: c[k] for k in ("id", "name", "color", "url", "connectionName")} for c in STATE["calendars"]
+        ]}
+
+    # Benachrichtigungen
+    if p == ["notify"]:
+        if method == "POST":
+            STATE["notify"].update({k: v for k, v in b.items() if k in STATE["notify"]})
+        return 200, STATE["notify"]
+    if p == ["notify", "test"] and method == "POST":
+        return 200, {"ok": True, "status": 200, "outcome": "accepted"}
+    if p == ["notify", "send"] and method == "POST":
+        return 200, {"ok": True, "skipped": False, "status": 200, "outcome": "accepted"}
+
+    # API-Token
+    if p == ["token"]:
+        if method == "POST":
+            return 200, {"token": "hz_mock_token_nur_fuer_tests", "createdAt": now_ms()}
+        if method == "DELETE":
+            return 200, {"ok": True}
+        return 200, {"hasToken": False, "createdAt": None, "lastUsedAt": None}
+
+    # Fehler melden (echter Server legt ein Forgejo-Issue an)
+    if p == ["feedback"] and method == "POST":
+        if not str(b.get("description", "")).strip():
+            raise ApiError(400, "Beschreibung fehlt.")
+        index = 100 + len(STATE["feedback"])
+        STATE["feedback"].append(b)
+        return 201, {"ok": True, "index": index, "url": f"https://forgejo.invalid/horizont/issues/{index}"}
+
+    raise ApiError(404, f"Mock kennt {method} /{'/'.join(segs)} nicht.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    sys.stderr.write(f"[mock] Horizont-Mock läuft auf http://{args.host}:{args.port}\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
