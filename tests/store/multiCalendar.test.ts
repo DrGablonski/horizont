@@ -192,3 +192,15 @@ describe('Schreibpfade', () => {
 		expect(puts).toEqual([]);
 	});
 });
+
+describe('Workflows nur in der Hauptverbindung', () => {
+	it('requirePrimary folgt der Hauptverbindung und scheitert ohne Verbindung', async () => {
+		const { requirePrimary } = await import('$server/store/store');
+		const { NotConfiguredError } = await import('$server/lib/workflowErrors');
+		expect(() => requirePrimary(user)).toThrow(NotConfiguredError);
+		const { main, extra } = setup();
+		expect(requirePrimary(user).url).toBe(main.url);
+		setPrimaryConnection(user, extra.id);
+		expect(requirePrimary(user).url).toBe(extra.url);
+	});
+});

@@ -65,16 +65,11 @@ zweiter Nextcloud-Account oder ein Familienkalender auf einem eigenen Server:
   umbenennen, Farbe setzen, ausblenden,
   Schreibschutz setzen/entfernen, einen Kalender als **Standard** markieren
   und Kalender löschen — der interne Workflow-Kalender und der letzte
-  beschreibbare Kalender der Hauptverbindung sind geschützt (403).
-- **Standard-Ziel**: fehlt bei `POST /api/events` bzw. `/api/tasks` die
-  `calendarId`, wählt der Server den Standardkalender (sonst den ersten
-  beschreibbaren Kalender der Hauptverbindung).
+  beschreibbare Kalender der Hauptverbindung sind geschützt.
 - **Präferenzen** (Farbe, Sichtbarkeit, Schreibschutz, Standard, lokaler Name)
-  liegen serverseitig in `DATA_DIR/users/<id>/calendar-prefs.json` — ein
-  reines Horizont-Feld, kein CalDAV-Feld; andere Kalender-Clients sehen es nicht.
-- **Cache**: Timeline, Archiv und die Mac-/iPad-Snapshots enthalten die
-  Termine aller sichtbaren Kalender; ausgeblendete Kalender tauchen in keiner
-  Ansicht auf. Jede Kalender-Änderung verwirft den Panel-Cache neu.
+  speichert Horizont selbst, nicht auf dem CalDAV-Server — andere
+  Kalender-Clients sehen sie nicht. Ausgeblendete Kalender erscheinen in keiner
+  Ansicht und keinem Client.
 
 **Anbieter-Vorlagen** (`GET /api/settings/presets`, in Mac- und iPad-App
 vorausgefüllt):
