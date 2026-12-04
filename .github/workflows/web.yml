@@ -1,0 +1,46 @@
+# Unit-Tests der Web-App (SvelteKit-Server, CalDAV-Parser, Stores) mit bun.
+name: Web-Tests
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '!tests/apple/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/web.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '!tests/apple/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: bun test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Abhängigkeiten installieren
+        run: bun install --frozen-lockfile
+      - name: Tests
+        # Jede Datei in eigenem Prozess: mock.module() gilt in bun prozessweit,
+        # die Attrappe aus workflowStore.test.ts verfälscht sonst client.test.ts
+        # (je nach Dateireihenfolge des Runners).
+        run: |
+          status=0
+          for f in $(find tests -name '*.test.ts' | sort); do
+            bun test "$f" || status=1
+          done
+          exit $status
