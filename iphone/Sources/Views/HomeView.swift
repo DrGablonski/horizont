@@ -15,6 +15,14 @@ import SwiftUI
 /// (links = Aufgabe, rechts = Termin) oder per Return/Stift-Button im
 /// vollen Editor bearbeiten.
 struct HomeView: View {
+	/// Inhalt, mit dem der volle Editor (Quick-Add-Blatt) geöffnet wird.
+	private struct EditorRequest: Identifiable {
+		let id = UUID()
+		let text: String
+		let asEvent: Bool
+		let date: Date?
+	}
+
 	/// Picker-Blatt-Modus des Schnell-Eingabefelds (nil = zu).
 	private enum ComposerPicker: String, Identifiable {
 		case date, time
@@ -37,10 +45,10 @@ struct HomeView: View {
 	@State private var composerTimePopover = false
 	@State private var creationError: String?
 	// Voller Editor (Quick-Add-Blatt) mit übernommenem Text/Datum.
-	@State private var editorPresented = false
-	@State private var editorText = ""
-	@State private var editorAsEvent = false
-	@State private var editorDate: Date?
+	// Als Item statt isPresented + Einzelwerte: sheet(isPresented:) zeigte
+	// beim ersten Öffnen veraltete Werte (der Text fehlte im Editor), weil
+	// SwiftUI die nur im Sheet gelesenen States nicht als Abhängigkeit kennt.
+	@State private var editorRequest: EditorRequest?
 	@FocusState private var composerFocused: Bool
 
 	var body: some View {
@@ -64,11 +72,11 @@ struct HomeView: View {
 			// Immer die aktuelle Version aus dem Store zeigen (nach Abhaken/Bearbeiten).
 			EventDetailSheet(event: currentEvent(withID: event.id) ?? event)
 		}
-		.sheet(isPresented: $editorPresented) {
+		.sheet(item: $editorRequest) { request in
 			QuickAddTaskView(
-				kind: editorAsEvent ? .event : .task,
-				initialSummary: editorText,
-				initialDate: editorDate)
+				kind: request.asEvent ? .event : .task,
+				initialSummary: request.text,
+				initialDate: request.date)
 		}
 		.alert(
 			"Fehler beim Anlegen",
@@ -551,10 +559,10 @@ struct HomeView: View {
 				await store.loadCategories()
 			}
 		}
-		editorText = composerText
-		editorDate = composerHasDate ? composerDate : nil
-		editorAsEvent = false
-		editorPresented = true
+		editorRequest = EditorRequest(
+			text: composerText,
+			asEvent: false,
+			date: composerHasDate ? composerDate : nil)
 	}
 
 	/// Bittet um Löschbestätigung (Dialog hängt an der Root-View der Startseite).
