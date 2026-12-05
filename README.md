@@ -14,19 +14,26 @@ Code-Ordner). Beim **Docker-Build** entscheidest du, welche Variante du hostest:
 | Variante | Start | Was läuft |
 | -------- | ----- | --------- |
 | **Web-App + API** (Standard) | `docker compose up -d --build` | komplette Web-UI + API |
-| **Headless (nur API)** | `docker compose -f docker-compose.headless.yml up -d --build` | nur `/api/*` — für Mac-/iOS-Apps und MCP |
+| **Headless (API + Admin-Seite)** | `docker compose -f docker-compose.headless.yml up -d --build` | `/api/*` + kleine Admin-Oberfläche (Konto, CalDAV, API-Token) — für Mac-/iOS-Apps und MCP |
 
-Der Headless-Build entfernt die UI-Dateien *vor* dem Build — das fertige Image
-enthält schlicht keine Weboberfläche. Die API (Login, Workflows, CalDAV-
-Verwaltung, Token) ist in beiden Varianten identisch; deshalb kann die Mac-App
-oder MCP auch mit einer normalen Web-Instanz verbunden werden.
+Der Headless-Build ersetzt die Kalender-UI *vor* dem Build durch die
+Admin-Seite (Logik in [`scripts/headless.sh`](scripts/headless.sh)) — das
+fertige Image enthält keine Timeline/Archiv/Fokus-Oberfläche, wohl aber
+Konto-Setup, Login, CalDAV-Verwaltung und API-Token im Browser. Die API
+(Login, Workflows, CalDAV-Verwaltung, Token) ist in beiden Varianten
+identisch; deshalb kann die Mac-App oder MCP auch mit einer normalen
+Web-Instanz verbunden werden.
 
 ---
 
 ## Headless: ersten Benutzer anlegen
 
-Ohne UI legst du den Benutzer per API an (nur möglich, solange noch keiner
-existiert), danach Mac-App oder MCP verbinden:
+Öffne im Browser <http://localhost:8917> — die Ersteinrichtung (`/setup`)
+legt den Benutzer an. Danach verbindest du auf der Startseite direkt deine
+CalDAV-Verbindung und erzeugst bei Bedarf ein API-Token für die Apps/MCP.
+
+Alternative per curl (nur möglich, solange noch kein Benutzer existiert),
+danach Mac-App oder MCP verbinden:
 
 ```bash
 curl -X POST http://localhost:8917/api/auth/setup \
@@ -34,7 +41,8 @@ curl -X POST http://localhost:8917/api/auth/setup \
   -d '{"username":"ich", "password":"…"}'
 ```
 
-CalDAV-Verbindungen danach in einer der Apps (Einstellungen → CalDAV) anlegen.
+CalDAV-Verbindungen lassen sich danach auf der Admin-Seite oder in einer
+der Apps (Einstellungen → CalDAV) anlegen.
 
 ## Native macOS-App (`apple/`)
 
@@ -89,8 +97,8 @@ vorausgefüllt):
   - Login/Logout mit Session-Cookie (in-memory — bei Neustart alle Sessions
     beendet), scrypt-gehashte Passwörter.
   - **Erstes-Setup**: solange kein Benutzer existiert, legt `POST /api/auth/setup`
-    den Benutzer an (headless; in der Web-App zusätzlich die Seite `/setup`).
-    Danach ist der Endpunkt geschlossen.
+    den Benutzer an (die Seite `/setup` gibt es in beiden Varianten — Web-App
+    und Headless-Server). Danach ist der Endpunkt geschlossen.
 - **Arbeits-Modell: drei Zeiträume** *(Darstellung in Web-UI/Mac-App)*
   - *Vergangenheit*: die letzten 14 Tage
   - *Jetzt*: heute + 2 Tage (Heute, Morgen, Übermorgen)

@@ -29,3 +29,6 @@ jobs:
 
       - name: MCP-Server Smoke-Test
         run: cd mcp-server && bun install --frozen-lockfile && bun test/smoke.mjs
+
+      - name: Headless-Build
+        run: sh scripts/headless.sh && bun run build

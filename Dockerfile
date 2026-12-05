@@ -1,7 +1,8 @@
 # Horizont – zwei Build-Ziele aus einem Branch:
 #
 #   docker build --target web      →  Web-App + API   (Standard)
-#   docker build --target headless →  nur API (ohne Web-UI)
+#   docker build --target headless →  API + kleine Admin-Oberfläche
+#                                     (Setup, Login, CalDAV, API-Token)
 #
 # In docker-compose: docker-compose.yml (web) bzw. docker-compose.headless.yml.
 
@@ -20,14 +21,12 @@ FROM build AS build-web
 RUN bun run build
 RUN bun install --production --frozen-lockfile
 
-# ── Stage 2b: Headless-Build (Seiten/Components/Assets vor dem Build raus) ─
-# behält: src/server/**, src/routes/api/**, hooks, lib/{types,categories,dates}
+# ── Stage 2b: Headless-Build (API + kleine Admin-Oberfläche) ───────────────
+# scripts/headless.sh ersetzt die Kalender-Webseiten durch die schlanke
+# Admin-Seite (Konto anlegen, Anmelden, CalDAV-Verbindungen, API-Token).
+# behält u. a.: src/server/**, src/routes/api/**, hooks, src/lib/**
 FROM build AS build-headless
-RUN rm -rf src/app.css src/lib/components src/lib/api.ts src/lib/theme.ts \
-        src/lib/utils.ts src/routes/+page.svelte src/routes/+layout.svelte \
-        src/routes/+layout.ts src/routes/archiv src/routes/einstellungen \
-        src/routes/fokus src/routes/login src/routes/setup static components.json \
-        apple .claude && \
+RUN sh scripts/headless.sh && \
     bun run build && \
     bun install --production --frozen-lockfile
 
@@ -53,7 +52,7 @@ EXPOSE 3000
 
 CMD ["node", "build/index.js"]
 
-# ── Stage 4: Runtime Headless (nur API, schlankeres Image) ─────────────────
+# ── Stage 4: Runtime Headless (API + Admin-Oberfläche, schlankeres Image) ──
 FROM node:22-alpine AS headless
 WORKDIR /app
 

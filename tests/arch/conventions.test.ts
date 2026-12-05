@@ -129,6 +129,52 @@ describe('CI', () => {
 			expect(ci).toContain(step);
 		}
 	});
+
+	it('CI baut die Headless-Variante (scripts/headless.sh + bun run build)', () => {
+		expect(read('.forgejo/workflows/ci.yml')).toContain('sh scripts/headless.sh && bun run build');
+	});
+});
+
+describe('Headless-Build', () => {
+	it('src/headless enthält Layout und Seite der Admin-Oberfläche', () => {
+		expect(existsSync(join(ROOT, 'src/headless/+layout.svelte'))).toBe(true);
+		expect(existsSync(join(ROOT, 'src/headless/+page.svelte'))).toBe(true);
+	});
+
+	it('alle vom Skript gelöschten und kopierten Pfade existieren', () => {
+		const script = read('scripts/headless.sh');
+		const rmBlock = script.match(/rm -rf \\\n((?:\t[^\n]*\\\n)*\t[^\n]*)/);
+		expect(rmBlock).not.toBeNull();
+		const deleted = (rmBlock as RegExpMatchArray)[1]
+			.split('\n')
+			.map(line => line.trim().replace(/ \\$/, '').trim())
+			.filter(Boolean);
+		const copied = [...script.matchAll(/^cp (\S+) (\S+)$/gm)].map(m => [m[1] as string, m[2] as string]);
+		expect(deleted.length).toBeGreaterThan(0);
+		expect(copied.length).toBe(2);
+		for (const path of [...deleted, ...copied.flat()]) {
+			expect(existsSync(join(ROOT, path))).toBe(true);
+		}
+	});
+
+	it('Headless-Dateien importieren nichts aus gelöschten Routen', () => {
+		for (const file of ['src/headless/+layout.svelte', 'src/headless/+page.svelte']) {
+			const imports = [...read(file).matchAll(/from\s+'([^']+)'/g)].map(m => m[1] as string);
+			// Erlaubt sind nur Aliasse ($lib/$app/$server), npm-Pakete (ohne /
+			// und ohne ./), @lucide/svelte-Icons und ../app.css. Relative Imports
+			// auf Seitengerüst oder /routes/-Pfade wären im headless Baum nicht
+			// mehr vorhanden.
+			const allowed = (spec: string) =>
+				spec.startsWith('$lib') ||
+				spec.startsWith('$app') ||
+				spec.startsWith('$server') ||
+				spec === '../app.css' ||
+				spec.startsWith('@lucide/svelte/') ||
+				(!spec.startsWith('.') && !spec.startsWith('/') && !spec.startsWith('@') && !spec.includes('/'));
+			expect(imports.filter(spec => !allowed(spec))).toEqual([]);
+			expect(imports.filter(spec => spec.includes('/routes/'))).toEqual([]);
+		}
+	});
 });
 
 describe('Apple-Apps', () => {

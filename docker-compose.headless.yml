@@ -1,6 +1,10 @@
-# Horizont – Headless-Variante: nur REST-API (/api/*), keine Web-UI.
+# Horizont – Headless-Variante: REST-API (/api/*) + kleine Admin-Seite
+# (Konto anlegen, Anmelden, CalDAV-Verbindungen, API-Token) — keine
+# Kalender-Oberfläche (Timeline/Archiv/Fokus).
 # Start:  docker compose -f docker-compose.headless.yml up -d --build
-# Ersten Benutzer anlegen (UI gibt es hier nicht):
+# Ersten Benutzer anlegen: http://localhost:8917 im Browser öffnen →
+# Ersteinrichtung → danach CalDAV-Verbindung direkt dort verbinden.
+# Alternative per curl (nur möglich, solange noch kein Benutzer existiert):
 #   curl -X POST http://localhost:8917/api/auth/setup \
 #     -H 'Content-Type: application/json' \
 #     -d '{"username":"ich", "password":"…"}'
@@ -8,7 +12,7 @@ services:
   horizont:
     build:
       context: .
-      target: headless   # Dockerfile-Build-Ziel ohne Web-UI
+      target: headless   # Dockerfile-Build-Ziel: API + Admin-Oberfläche
     image: horizont-headless
     container_name: horizont
     restart: unless-stopped

@@ -129,13 +129,13 @@
 		</div>
 
 		<p class="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-			Verbinde jetzt unter „Einstellungen" deinen Kalender (CalDAV) – oder starte
-			direkt mit lokalen Terminen und Aufgaben.
+			Verbinde als Nächstes deinen Kalender (CalDAV) – in der Web-App unter
+			„Einstellungen", auf einem Server ohne Web-App direkt auf der Startseite.
 		</p>
 
 		<Button class="mt-4 w-full" onclick={enterApp}>
 			<ShieldIcon class="size-4" />
-			<span>Weiter zur App</span>
+			<span>Weiter</span>
 		</Button>
 		{/if}
 	</div>
