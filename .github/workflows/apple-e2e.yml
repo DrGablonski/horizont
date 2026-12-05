@@ -214,6 +214,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # DerivedData aus früheren Läufen wiederverwenden: der Vollbuild von App,
+      # HorizontKit und Test-Runner ist der teuerste Teil der E2E-Jobs. Der
+      # Schlüssel enthält die Xcode-Version (ModuleCache inkompatibel sonst)
+      # und die Quellen; restore-keys fängt Quellenänderungen mit Teilcache ab.
+      - name: Cache-Schlüssel (Xcode-Version)
+        id: key
+        run: |
+          xcode=$(xcodebuild -version | head -1 | tr -cs 'A-Za-z0-9.' '-')
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+
+      # actions/cache expanded kein „~“: auf macos-Runnern ist der Benutzer
+      # „runner“, daher der absolute Pfad zum geteilten ModuleCache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ matrix.dir }}/build
+            /Users/runner/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
+          key: e2e-${{ matrix.name }}-${{ steps.key.outputs.xcode }}-${{ hashFiles(format('{0}/Sources/**', matrix.dir), format('{0}/Support/**', matrix.dir), format('{0}/project.yml', matrix.dir), 'Packages/HorizontKit/**/*.swift', 'Packages/HorizontKit/Package.swift') }}
+          restore-keys: |
+            e2e-${{ matrix.name }}-${{ steps.key.outputs.xcode }}-
+
       - name: XcodeGen installieren
         run: brew install xcodegen
 
@@ -230,13 +251,16 @@ jobs:
           done
           cat mock.log; exit 1
 
-      - name: Simulator wählen und starten
+      - name: Simulator wählen und Boot im Hintergrund starten
         if: matrix.simulator != ''
         run: |
           udid=$(xcrun simctl list devices available -j | python3 tests/apple/pick_simulator.py "${{ matrix.simulator }}")
           echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid" || true
-          xcrun simctl bootstatus "$udid" -b
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          # Der Boot dauert im frischen Runner Minuten. Er läuft jetzt während
+          # des Builds im Hintergrund; auf bootstatus wird direkt vor den Tests
+          # gewartet (Schritt „UI-Tests“).
+          nohup xcrun simctl boot "$udid" > simctl-boot.log 2>&1 &
 
       - name: macOS für UI-Tests vorbereiten
         if: matrix.simulator == ''
@@ -245,6 +269,28 @@ jobs:
           sudo automationmodetool enable-automationmode-without-authentication || true
           echo "DESTINATION=platform=macOS" >> "$GITHUB_ENV"
 
+      # Getrennt von der Testausführung, damit der Build allein über den Cache
+      # beschleunigt wird und überdies mit dem Simulator-Boot überlappt (der
+      # bootet jetzt im Hintergrund, seit „Simulator wählen …“).
+      - name: App und Tests bauen
+        working-directory: ${{ matrix.dir }}
+        run: |
+          set -o pipefail
+          # Ad-hoc signiert (kein Team in CI).
+          xcodebuild build-for-testing \
+            -project "${{ matrix.project }}.xcodeproj" \
+            -scheme "${{ matrix.project }}" \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            2>&1 | tee build.log \
+            | grep -E '^(.*error:|\*\*)' || true
+          grep -q '\*\* BUILD SUCCEEDED \*\*' build.log
+
       - name: UI-Tests
         working-directory: ${{ matrix.dir }}
         env:
@@ -252,21 +298,21 @@ jobs:
           TEST_RUNNER_HORIZONT_MOCK_URL: http://127.0.0.1:${{ env.MOCK_PORT }}
         run: |
           set -o pipefail
-          # Ad-hoc signiert (kein Team in CI). Nicht parallel: alle Tests teilen
-          # sich einen Mock-Server. Ein zweiter Versuch fängt Simulator-Ruckler ab.
-          xcodebuild test \
-            -project "${{ matrix.project }}.xcodeproj" \
-            -scheme "${{ matrix.project }}" \
-            -configuration Debug \
+          # Simulator-Boot abwarten (läuft im Hintergrund seit dem Build).
+          if [ -n "$UDID" ]; then
+            xcrun simctl bootstatus "$UDID" -b
+          fi
+          xctestrun=$(find build -name '*.xctestrun' | head -1)
+          test -n "$xctestrun" || { echo 'Keine .xctestrun gefunden'; exit 1; }
+          # Nicht parallel: alle Tests teilen sich einen Mock-Server.
+          # -retry-tests-on-failure wiederholt nur gescheiterte Tests; ohne
+          # -test-iterations läuft das Bundle nicht noch einmal komplett.
+          xcodebuild test-without-building \
+            -xctestrun "$xctestrun" \
             -destination "$DESTINATION" \
-            -derivedDataPath build \
             -resultBundlePath "$RUNNER_TEMP/E2E-${{ matrix.name }}.xcresult" \
             -parallel-testing-enabled NO \
-            -retry-tests-on-failure -test-iterations 2 \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGN_STYLE=Manual \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
+            -retry-tests-on-failure \
             2>&1 | tee xcodebuild.log \
             | grep -E "^(Test Case|Test Suite|\*\*|.*error:)|Executed" || true
           grep -q '\*\* TEST SUCCEEDED \*\*' xcodebuild.log
@@ -275,10 +321,17 @@ jobs:
         if: failure()
         working-directory: ${{ matrix.dir }}
         run: |
-          test -f xcodebuild.log || exit 0
-          grep -E 'error:|failed' xcodebuild.log | sort -u | head -80
-          echo '--- Ende des Logs ---'
-          tail -60 xcodebuild.log
+          for log in build.log xcodebuild.log; do
+            test -f "$log" || continue
+            echo "=== $log ==="
+            grep -E 'error:|failed' "$log" | sort -u | head -80
+            echo '--- Ende des Logs ---'
+            tail -60 "$log"
+          done
+          if [ -f ../simctl-boot.log ]; then
+            echo '=== simctl-boot.log ==='
+            cat ../simctl-boot.log
+          fi
           echo '--- Mock-Log ---'
           tail -80 ../mock.log
 
