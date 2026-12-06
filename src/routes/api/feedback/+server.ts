@@ -172,7 +172,10 @@ export const POST = async ({ request, locals }) => {
 	}
 
 	try {
-		const issue = await createIssue(deriveTitle(description), description + metaFooter(context));
+		const issue = await createIssue(deriveTitle(description), description + metaFooter(context), {
+			// Nur Meldungen angemeldeter Nutzer dürfen den Bugfix-Agenten auslösen.
+			autofix: user != null
+		});
 		if (image) {
 			// Upload-Fehler sollen die Meldung nicht am Ankommen hindern.
 			await uploadAttachment(issue.index, image).catch(() => null);
