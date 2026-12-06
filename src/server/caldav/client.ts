@@ -581,14 +581,28 @@ export function extractAllIcs(xml: string): string[] {
 	return out;
 }
 
-// ── Event-Abfrage ─────────────────────────────────────────────────────────
+// ── Event-/Aufgaben-Abfrage (calendar-query-REPORT) ───────────────────────
 
-export async function fetchCalendarIcs(
+/**
+ * COMMON: Ein calendar-query-REPORT pro Kalender. `compName` bestimmt die
+ * gefilterte Komponente (VEVENT oder VTODO); `timeRange` ist optional — fehlt
+ * sie, wird ohne Zeitfenster angefragt (Aufgaben ohne DUE/DTSTART müssen
+ * sonst je nach Server ausgefiltert werden).
+ *
+ * Fehlersemantik (für beide Aufrufer gleich): 401/403 → CalDavAuthError;
+ * 400/405/501 → Fallback fetchAllObjects (REPORT nicht unterstützt);
+ * Treffer ohne calendar-data → ebenfalls Fallback; sonstiger Fehlerstatus →
+ * CalDavError.
+ */
+async function reportIcs(
 	settings: CalDavSettings,
-	calendar: CalDavCalendar,
-	startIcs: string,
-	endIcs: string
+	calendarUrl: string,
+	compName: 'VEVENT' | 'VTODO',
+	timeRange?: { start: string; end: string }
 ): Promise<string[]> {
+	const timeRangeXml = timeRange
+		? `\n        <C:time-range start="${timeRange.start}" end="${timeRange.end}"/>\n      `
+		: '';
 	const report = `<?xml version="1.0" encoding="utf-8"?>
 <C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <D:prop>
@@ -597,14 +611,12 @@ export async function fetchCalendarIcs(
   </D:prop>
   <C:filter>
     <C:comp-filter name="VCALENDAR">
-      <C:comp-filter name="VEVENT">
-        <C:time-range start="${startIcs}" end="${endIcs}"/>
-      </C:comp-filter>
+      <C:comp-filter name="${compName}">${timeRangeXml}</C:comp-filter>
     </C:comp-filter>
   </C:filter>
 </C:calendar-query>`;
 
-	const url = calendar.url.replace(/\/?$/, '/');
+	const url = calendarUrl.replace(/\/?$/, '/');
 	const r = await davRequest(settings, url, 'REPORT', report, {
 		Depth: '1',
 		Accept: 'application/xml, text/calendar, */*'
@@ -616,7 +628,8 @@ export async function fetchCalendarIcs(
 
 	const reportUnsupported = r.status === 400 || r.status === 405 || r.status === 501;
 	if (!reportUnsupported && r.status >= 400) {
-		throw new CalDavError(r.status, `CalDAV: Event-Abfrage fehlgeschlagen (HTTP ${r.status}).`);
+		const label = compName === 'VEVENT' ? 'Event-Abfrage' : 'Aufgaben-Abfrage';
+		throw new CalDavError(r.status, `CalDAV: ${label} fehlgeschlagen (HTTP ${r.status}).`);
 	}
 	const icsList = reportUnsupported ? [] : extractAllIcs(r.text);
 	// Treffer ohne calendar-data (Server ignoriert die Anfrage danach) oder
@@ -624,9 +637,27 @@ export async function fetchCalendarIcs(
 	// Zeitraum (keine <response>) braucht keinen Fallback.
 	const hasHits = /<(?:\w+:)?response[\s>]/i.test(r.text);
 	if (reportUnsupported || (hasHits && icsList.length === 0)) {
-		return fetchAllObjects(settings, calendar.url);
+		return fetchAllObjects(settings, url);
 	}
 	return icsList;
+}
+
+export async function fetchCalendarIcs(
+	settings: CalDavSettings,
+	calendar: CalDavCalendar,
+	startIcs: string,
+	endIcs: string
+): Promise<string[]> {
+	return reportIcs(settings, calendar.url, 'VEVENT', { start: startIcs, end: endIcs });
+}
+
+/**
+ * Alle Aufgaben (VTODO) eines Kalenders in EINER Anfrage. Bewusst ohne
+ * Zeitfenster: Aufgaben ohne DUE/DTSTART müssen mitkommen. Der comp-filter
+ * VTODO spart das Laden aller Termin-Objekte, die nie Aufgaben sind.
+ */
+export async function fetchCalendarTodoIcs(settings: CalDavSettings, calendarUrl: string): Promise<string[]> {
+	return reportIcs(settings, calendarUrl, 'VTODO');
 }
 
 /** Fallback: alle Objekte eines Kalenders per PROPFIND + parallelem GET. */
@@ -715,7 +746,9 @@ export async function getObjectWithEtag(
 	settings: CalDavSettings,
 	url: string
 ): Promise<{ ics: string; etag?: string } | null> {
-	const r = await davRequest(settings, url, 'GET', '');
+	// Ohne Kompression anfragen: Apache-mod_deflate hängt sonst "-gzip" an den
+	// ETag, der dann bei If-Match (PUT/DELETE) nie mehr passt (412).
+	const r = await davRequest(settings, url, 'GET', '', { 'Accept-Encoding': 'identity' });
 	if (r.status === 200 && r.text.includes('BEGIN:VCALENDAR')) {
 		return { ics: r.text, etag: r.headers['etag'] || undefined };
 	}
@@ -752,6 +785,23 @@ export async function findObjectByUid(
 	calendar: CalDavCalendar,
 	uid: string
 ): Promise<{ url: string; etag: string; ics: string } | null> {
+	// Direkter Treffer: Von Horizont angelegte Objekte heißen <uid>.ics (siehe
+	// createEvent/createTask). Bei URL-sicheren Zeichen (kein Pfad-Traversal,
+	// '?', '#') zuerst per GET auf <uid>.ics prüfen — das spart PROPFIND +
+	// bis zu N GETs. Ein fremd angelegtes Objekt (Dateiname != UID) liefert
+	// 404 → der Scan unten findet es trotzdem.
+	if (/^[A-Za-z0-9._@-]{1,200}$/.test(uid)) {
+		const url = `${calendar.url.replace(/\/?$/, '/')}${encodeURIComponent(uid)}.ics`;
+		const direct = await getObjectWithEtag(settings, url);
+		// Nur akzeptieren, wenn die UID im Objekt wirklich passt UND ein starker
+		// ETag vorliegt (ohne ETag wäre putIcs ohne If-Match ungeschützt; ein
+		// schwacher W/-ETag passt bei If-Match nie → 412). Sonst lieber der
+		// Scan, der den ETag per PROPFIND holt.
+		if (direct != null && direct.etag && !direct.etag.startsWith('W/') && uidMatchesIcs(direct.ics, uid)) {
+			return { url, etag: direct.etag, ics: direct.ics };
+		}
+	}
+
 	const objects = await listCalendarObjects(settings, calendar.url);
 	if (objects.length === 0) return null;
 

@@ -72,6 +72,21 @@
 		}
 	}
 
+	/**
+	 * Lädt nur die Hauptansicht neu — ohne Lade-Skelett. Kalender und
+	 * Kategorien ändern sich durch Speichern von Events/Aufgaben nicht
+	 * (Kategorien werden nur in der eigenen Seite geändert), also sparen
+	 * diese Pfade zwei Requests pro Speichern. refresh() lädt weiterhin alles.
+	 */
+	async function reloadMain(): Promise<void> {
+		try {
+			data = await api.mainEvents();
+			loadError = null;
+		} catch (e) {
+			loadError = errMsg(e);
+		}
+	}
+
 	async function refresh(): Promise<void> {
 		await load();
 		if (!loadError) toast.success('Aktualisiert.');
@@ -167,14 +182,14 @@
 				const input = taskToCreateInput(ev);
 				restore = async () => {
 					await api.createTask(input);
-					await load();
+					await reloadMain();
 				};
 			} else {
 				await api.deleteEvent(ev.calendarId, ev.uid);
 				const input = eventToCreateInput(ev);
 				restore = async () => {
 					await api.createEvent(input);
-					await load();
+					await reloadMain();
 				};
 			}
 		} catch (e) {
@@ -206,7 +221,7 @@
 					toast.success('Event aktualisiert.');
 				}
 			}
-			await load();
+			await reloadMain();
 		} catch (e) {
 			toast.error(errMsg(e));
 			throw e;
@@ -304,7 +319,7 @@
 					toast.success('Aufgabe aktualisiert.');
 				}
 			}
-			await load();
+			await reloadMain();
 		} catch (e) {
 			toast.error(errMsg(e));
 			throw e;

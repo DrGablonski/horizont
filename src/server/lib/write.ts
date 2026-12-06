@@ -15,13 +15,7 @@ import type {
 } from '$lib/types';
 import { msFromKey, todayKey } from '$lib/dates';
 import { normalizeCategoryName } from '$lib/categories';
-import {
-	listCalendarObjects,
-	findObjectByUid,
-	putIcs,
-	deleteIcs,
-	getObjectIcs
-} from '$server/caldav/client';
+import { findObjectByUid, fetchCalendarTodoIcs, putIcs, deleteIcs } from '$server/caldav/client';
 import {
 	findCalendarView,
 	resolveCalendarViews,
@@ -373,8 +367,9 @@ export async function removeTask(
 
 /**
  * Tasks aus bereits aufgelösten Kalendern lesen (Roundtrips der
- * Kalenderauflösung werden nicht doppelt bezahlt). Objekt-GETs laufen
- * parallellimitiert — die serielle Kette war der Hauptkostentreiber.
+ * Kalenderauflösung werden nicht doppelt bezahlt). Pro Kalender genügt ein
+ * einziger VTODO-REPORT — vorher waren es PROPFIND + ein GET je Objekt
+ * (auch für die Termin-Objekte, die nie Aufgaben sind).
  */
 export async function listAllTasksForItems(
 	items: ResolvedCalendar[],
@@ -384,12 +379,17 @@ export async function listAllTasksForItems(
 	const perCalendar = await mapLimit(items, 6, async ({ connection, calendar }) => {
 		const local: TaskItem[] = [];
 		try {
-			const objects = await listCalendarObjects(connection, calendar.url);
-			const chunks = await mapLimit(objects, 8, async (obj) => {
-				const ics = await getObjectIcs(connection, obj.url);
-				return ics ? icalToTaskItems(ics, calendar) : ([] as TaskItem[]);
-			});
-			for (const chunk of chunks) local.push(...chunk);
+			// Kalender ohne VTODO-Unterstützung (reine Termin-Kalender, z. B.
+			// Google CalDAV) überspringen: der REPORT bliebe leer bzw. scheiterte.
+			// Ohne Server-Angabe gilt der Standard VEVENT+VTODO → nicht überspringen.
+			const comps = calendar.supportedComponents ?? [];
+			if (comps.length > 0 && !comps.some((c) => c.toUpperCase() === 'VTODO')) {
+				return local;
+			}
+			// Der Server soll nur VTODOs liefern; ignoriert er den comp-filter,
+			// filtert icalToTaskItems die Termin-Objekte ohnehin heraus.
+			const icsList = await fetchCalendarTodoIcs(connection, calendar.url);
+			for (const ics of icsList) local.push(...icalToTaskItems(ics, calendar));
 		} catch (e) {
 			errors?.push(`Aufgaben (${calendar.name}): ${e instanceof Error ? e.message : String(e)}`);
 		}

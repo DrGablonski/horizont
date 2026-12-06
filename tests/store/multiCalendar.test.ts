@@ -6,6 +6,8 @@ import type { CalDavCalendar, CalDavConnection } from '$lib/types';
 
 const calendarsByServer: Record<string, CalDavCalendar[]> = {};
 const puts: string[] = [];
+/** Zählung für den Kalenderlisten-Cache (N1). */
+const listCalCalls: string[] = [];
 
 const realClient = await import('$server/caldav/client');
 mock.module('$server/caldav/client', () => ({
@@ -14,7 +16,10 @@ mock.module('$server/caldav/client', () => ({
 		if (conn.url.includes('kaputt')) throw new Error('Server nicht erreichbar');
 		return { home: `${conn.url}/` };
 	},
-	listCalendars: async (conn: CalDavConnection) => calendarsByServer[conn.url] ?? [],
+	listCalendars: async (conn: CalDavConnection) => {
+		listCalCalls.push(conn.url);
+		return calendarsByServer[conn.url] ?? [];
+	},
 	putIcs: async (_s: unknown, url: string) => {
 		puts.push(url);
 		return '"1"';
@@ -55,6 +60,7 @@ beforeEach(() => {
 	n += 1;
 	user = `test-user-${n}`;
 	puts.length = 0;
+	listCalCalls.length = 0;
 });
 
 describe('Verbindungen & Rollen', () => {
@@ -137,6 +143,17 @@ describe('Kalenderansicht', () => {
 		updateCalendarPref(user, 'm-privat', { order: 1 });
 		const res = await resolveCalendarViews(user, conns);
 		expect(res.calendars.map(c => c.id)).toEqual(['m-privat', 'a-familie', 'm-arbeit']);
+	});
+
+	it('cacht die Kalenderliste je Verbindung (N1): zweiter Aufruf ohne neuen PROPFIND', async () => {
+		const { conns } = setup();
+		await resolveCalendarViews(user, conns);
+		const before = listCalCalls.length;
+		await resolveCalendarViews(user, conns);
+		// Beide Verbindungen wurden beim ersten Aufruf abgefragt, beim
+		// zweiten nicht noch einmal.
+		expect(before).toBe(2);
+		expect(listCalCalls.length).toBe(2);
 	});
 });
 

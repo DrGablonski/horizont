@@ -144,6 +144,13 @@ async function fetchEventsForItems(
 	const perCalendar = await Promise.all(
 		items.map(async ({ connection, calendar }) => {
 			try {
+				// Kalender ohne VEVENT-Unterstützung (reine Aufgaben-Liste) sparen
+				// den Event-REPORT: der bliebe leer bzw. scheiterte. Ohne
+				// Server-Angabe gilt der Standard VEVENT+VTODO → nicht überspringen.
+				const comps = calendar.supportedComponents ?? [];
+				if (comps.length > 0 && !comps.some((c) => c.toUpperCase() === 'VEVENT')) {
+					return [] as EventRecord[];
+				}
 				const icsList = await fetchCalendarIcs(
 					connection,
 					calendar,
