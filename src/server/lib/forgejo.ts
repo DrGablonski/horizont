@@ -45,52 +45,59 @@ async function forgejoFetch(path: string, init?: RequestInit): Promise<Response>
 }
 
 // Label-Ids werden pro Prozess gepuffert (Lookup spart Request je Feedback).
-let bugLabelId: number | null = null;
+const labelIds = new Map<string, number>();
+const LABEL_COLORS: Record<string, string> = { bug: '#d73a4a', autofix: '#0e8a16' };
 
-/** Id des Labels „bug“, bei Bedarf neu angelegt. */
-async function bugLabel(): Promise<number | null> {
-	if (bugLabelId != null) return bugLabelId;
+/** Id eines Labels, bei Bedarf neu angelegt; null, wenn es sich nicht beschaffen lässt. */
+async function labelId(name: string): Promise<number | null> {
+	const cached = labelIds.get(name);
+	if (cached != null) return cached;
 	const cfg = config();
 	if (!cfg) return null;
 	try {
 		const list = await forgejoFetch(`/repos/${cfg.repo}/labels?limit=50`);
 		if (list.ok) {
 			const labels = (await list.json()) as Array<{ id: number; name: string }>;
-			const found = labels.find((l) => l.name.toLowerCase() === 'bug');
+			const found = labels.find((l) => l.name.toLowerCase() === name);
 			if (found) {
-				bugLabelId = found.id;
-				return bugLabelId;
+				labelIds.set(name, found.id);
+				return found.id;
 			}
 		}
 		// Forgejo erwartet das Label-Feld als „name“ (nicht „title“ wie bei Gitea).
 		const created = await forgejoFetch(`/repos/${cfg.repo}/labels`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name: 'bug', color: '#d73a4a' })
+			body: JSON.stringify({ name, color: LABEL_COLORS[name] ?? '#ededed' })
 		});
 		if (created.ok) {
 			const label = (await created.json()) as { id: number };
-			bugLabelId = label.id;
-			return bugLabelId;
+			labelIds.set(name, label.id);
+			return label.id;
 		}
 	} catch {
-		/* Label ist verzichtbar: Issue entsteht notfalls ohne. */
+		/* Labels sind verzichtbar: Issue entsteht notfalls ohne. */
 	}
 	return null;
 }
 
 /**
- * Legt ein Issue an (Titel + Markdown-Body, Label „bug“ wenn verfügbar)
- * und liefert Index + Web-URL des Issues zurück.
+ * Legt ein Issue an (Titel + Markdown-Body, Label „bug“ und ggf. „autofix“,
+ * wenn verfügbar) und liefert Index + Web-URL des Issues zurück.
  */
-export async function createIssue(title: string, body: string): Promise<ForgejoIssue> {
+export async function createIssue(
+	title: string,
+	body: string,
+	options: { autofix?: boolean } = {}
+): Promise<ForgejoIssue> {
 	const cfg = config();
 	if (!cfg) throw new Error('Feedback ist auf dem Server nicht eingerichtet.');
-	const label = await bugLabel();
+	const names = options.autofix ? ['bug', 'autofix'] : ['bug'];
+	const ids = (await Promise.all(names.map(labelId))).filter((id): id is number => id != null);
 	const res = await forgejoFetch(`/repos/${cfg.repo}/issues`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ title, body, labels: label != null ? [label] : [] })
+		body: JSON.stringify({ title, body, labels: ids })
 	});
 	if (!res.ok) {
 		const detail = await res.text().catch(() => '');

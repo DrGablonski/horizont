@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, unlinkS
 import { rename as renameAsync, writeFile as writeFileAsync } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DATA_DIR } from '$server/lib/constants';
-import { listUsers, publicUser } from '$server/auth/userStore';
+import { getUserById, listUsers, publicUser } from '$server/auth/userStore';
 import type { ApiTokenView, AppUser } from '$lib/types';
 
 const SALT_BYTES = 16;
@@ -132,24 +132,59 @@ export function getApiTokenView(userId: string): ApiTokenView {
 }
 
 /**
+ * Cache bereits verifizierter Tokens: sha256-Digest → { userId, hash }.
+ * Gespeichert wird nie der Klartext-Token. Der Eintrag wird beim nächsten
+ * Aufruf gegen die Token-Datei geprüft (readToken + User-Existenz), damit
+ * Revoke/Regenerate/User-Löschung sofort wirken — auch wenn eine andere
+ * Instanz die Datei ändert. Ungültige Tokens werden nie gecacht.
+ */
+const verifiedCache = new Map<string, { userId: string; hash: string }>();
+/** Obergrenze: bei Überlauf alles verwerfen (Einträge sind billig). */
+const VERIFIED_CACHE_MAX = 50;
+
+/**
  * Löst einen Bearer-Token in einen User auf.
  *
  * Ablauf: SHA-256-Digest (billig) über alle User-Dateien vergleichen,
  * scrypt-Verifikation (async — blockiert den Event-Loop nicht) nur beim
  * Digest-Treffer; die letzten-Nutzung wird gedrosselt und nicht-blockierend
- * nachgetragen.
+ * nachgetragen. Bereits verifizierte Tokens überspringen scrypt (der
+ * ~38-ms-Posten pro Request) und werden trotzdem gegen die Datei geprüft.
  */
 export async function resolveApiTokenUser(token: string): Promise<AppUser | null> {
 	if (typeof token !== 'string' || token.length < MIN_TOKEN_LEN || !token.startsWith(TOKEN_PREFIX)) {
 		return null;
 	}
 	const digest = createHash('sha256').update(token).digest('hex');
+
+	// Schneller Pfad: bekannter, einmal verifizierter Token. Die Token-Datei
+	// wird trotzdem gelesen (11-us-Klasse), damit Widerruf sofort wirkt.
+	const hit = verifiedCache.get(digest);
+	if (hit) {
+		const t = readToken(hit.userId);
+		const u = t && t.digest === digest && t.hash === hit.hash ? getUserById(hit.userId) : null;
+		if (t && u) {
+			const now = Date.now();
+			if (t.lastUsedAt == null || now - t.lastUsedAt >= LAST_USED_MIN_INTERVAL_MS) {
+				t.lastUsedAt = now;
+				// Nicht blockierend: die Antwort soll nicht auf die Festplatte warten.
+				writeTokenAtomicAsync(u.id, t);
+			}
+			return publicUser(u);
+		}
+		// Datei weg/anders (Revoke, Regenerate, User-Löschung) → Eintrag verwerfen.
+		verifiedCache.delete(digest);
+	}
+
 	for (const u of listUsers()) {
 		const t = readToken(u.id);
 		if (!t || t.digest !== digest) continue;
 		const a = Buffer.from(await scryptOfAsync(token, t.salt), 'hex');
 		const b = Buffer.from(t.hash, 'hex');
 		if (a.length !== b.length || !timingSafeEqual(a, b)) continue;
+		// Erfolg cachen (nie ungültige Tokens).
+		if (verifiedCache.size >= VERIFIED_CACHE_MAX) verifiedCache.clear();
+		verifiedCache.set(digest, { userId: u.id, hash: t.hash });
 		const now = Date.now();
 		if (t.lastUsedAt == null || now - t.lastUsedAt >= LAST_USED_MIN_INTERVAL_MS) {
 			t.lastUsedAt = now;

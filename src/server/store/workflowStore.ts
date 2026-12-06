@@ -26,6 +26,7 @@ import {
 	CalDavError,
 	collectionExists,
 	deleteIcs,
+	fetchCalendarTodoIcs,
 	getObjectIcs,
 	getObjectWithEtag,
 	listCalendarObjects,
@@ -34,7 +35,6 @@ import {
 	resolveHome
 } from '$server/caldav/client';
 import { buildWorkflowIcs, parseWorkflowIcs } from '$server/caldav/workflowIcs';
-import { mapLimit } from '$server/lib/write';
 
 // ── Ableitung der Kalender-URL ────────────────────────────────────────────
 
@@ -118,12 +118,21 @@ async function currentEtag(
  * Stelle, wo der Zeitstempel gesetzt wird) und leitet ab. Mit `etag` wird per
  * If-Match geschrieben: hat sich das Objekt seit dem Lesen geändert, wirft
  * putIcs einen CalDavError 409 statt die fremde Änderung zu überschreiben.
+ *
+ * `base`: Bekannte Basis-URL des Workflow-Kalenders. Wenn der Aufrufer das
+ * Objekt gerade erst gelesen hat (mutateWorkflow/deleteWorkflow), existiert
+ * der Kalender — die Existenzprüfung (PROPFIND) entfällt dann.
  */
-async function persist(settings: CalDavSettings, wf: Workflow, etag?: string): Promise<void> {
+async function persist(
+	settings: CalDavSettings,
+	wf: Workflow,
+	etag?: string,
+	base?: string
+): Promise<void> {
 	wf.updatedAt = Date.now();
 	derive(wf);
-	const base = await ensureWorkflowsCalendar(settings);
-	await putIcs(settings, `${base}${wf.id}.ics`, buildWorkflowIcs(wf), etag);
+	const url = `${base ?? (await ensureWorkflowsCalendar(settings))}${wf.id}.ics`;
+	await putIcs(settings, url, buildWorkflowIcs(wf), etag);
 }
 
 // Pro Workflow läuft immer nur eine Änderung dieses Prozesses gleichzeitig.
@@ -167,7 +176,9 @@ async function mutateWorkflow(
 			const etag = loaded.etag ?? (await currentEtag(settings, base, url));
 			change(wf);
 			try {
-				await persist(settings, wf, etag);
+				// Das Objekt wurde soeben gelesen ⇒ der Kalender existiert;
+				// persist braucht daher keine Existenzprüfung (spart PROPFIND).
+				await persist(settings, wf, etag, base);
 				return wf;
 			} catch (e) {
 				if (e instanceof CalDavError && e.status === 409 && attempt < MAX_ATTEMPTS) continue;
@@ -181,21 +192,23 @@ async function mutateWorkflow(
 
 export async function listWorkflows(settings: CalDavSettings): Promise<Workflow[]> {
 	const base = await workflowsBase(settings);
-	if (!(await collectionExists(settings, base))) return [];
+	let icsList: string[];
+	try {
+		// Ein REPORT für alle Workflows (sie sind VTODOs) statt
+		// collectionExists + PROPFIND + N GETs.
+		icsList = await fetchCalendarTodoIcs(settings, base);
+	} catch (e) {
+		// Kalender existiert (noch) nicht → keine Workflows.
+		if (e instanceof CalDavError && e.status === 404) return [];
+		throw e;
+	}
 
-	const objects = await listCalendarObjects(settings, base);
-	// N+1-GETs parallellimitiert (CalDAV-Server mögen keine hundert offenen Sockets).
-	const results = await mapLimit(objects, 8, async (o) => {
-		const ics = await getObjectIcs(settings, o.url);
-		if (ics == null) return null;
+	const out: Workflow[] = [];
+	for (const ics of icsList) {
 		const wf = parseWorkflowIcs(ics);
-		if (wf == null) return null;
-		return derive(wf);
-	});
-
-	return results
-		.filter((w): w is Workflow => w != null)
-		.sort((a, b) => b.updatedAt - a.updatedAt);
+		if (wf != null) out.push(derive(wf));
+	}
+	return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function getWorkflow(settings: CalDavSettings, id: string): Promise<Workflow | null> {
@@ -242,7 +255,9 @@ export async function updateWorkflow(
 export async function deleteWorkflow(settings: CalDavSettings, id: string): Promise<boolean> {
 	const wf = await readWorkflow(settings, id);
 	if (wf == null) return false;
-	const base = await ensureWorkflowsCalendar(settings);
+	// Das Objekt wurde soeben gelesen ⇒ der Kalender existiert; die
+	// Existenzprüfung (PROPFIND) entfällt.
+	const base = await workflowsBase(settings);
 	await deleteIcs(settings, `${base}${id}.ics`);
 	return true;
 }

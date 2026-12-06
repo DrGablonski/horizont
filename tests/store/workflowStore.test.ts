@@ -18,6 +18,12 @@ const objects = new Map<string, { ics: string; etag: string }>();
 let etagCounter = 0;
 /** Wird vor dem nächsten PUT einmal ausgeführt (simuliert einen fremden Client). */
 let beforeNextPut: (() => void) | null = null;
+/** Zählung für die Request-Einsparungs-Tests (S5'/S7). */
+const listCalls: string[] = [];
+const getObjectCalls: string[] = [];
+const collectionCalls: string[] = [];
+/** Fehler, den der nächste VTODO-REPORT wirft (404 = Kalender fehlt). */
+let todoReportError: Error | null = null;
 
 function store(url: string, ics: string) {
 	etagCounter += 1;
@@ -32,13 +38,27 @@ mock.module('$server/caldav/client', () => ({
 	...realClient,
 	CalDavError: FakeCalDavError,
 	resolveHome: async () => ({ home: 'https://dav.test/home/' }),
-	collectionExists: async () => true,
+	collectionExists: async () => {
+		collectionCalls.push('exists');
+		return true;
+	},
 	mkCalendar: async () => undefined,
 	deleteIcs: async (_s: unknown, url: string) => {
 		objects.delete(url);
 	},
-	listCalendarObjects: async () => [...objects].map(([url, o]) => ({ url, etag: o.etag })),
-	getObjectIcs: async (_s: unknown, url: string) => objects.get(url)?.ics ?? null,
+	// S5': listWorkflows fragt alle Workflows in einem REPORT ab.
+	fetchCalendarTodoIcs: async (_s: unknown, url: string) => {
+		if (todoReportError) throw todoReportError;
+		return [...objects.entries()].filter(([u]) => u.startsWith(url)).map(([, o]) => o.ics);
+	},
+	listCalendarObjects: async () => {
+		listCalls.push('list');
+		return [...objects].map(([url, o]) => ({ url, etag: o.etag }));
+	},
+	getObjectIcs: async (_s: unknown, url: string) => {
+		getObjectCalls.push(url);
+		return objects.get(url)?.ics ?? null;
+	},
 	getObjectWithEtag: async (_s: unknown, url: string) => {
 		await tick();
 		const o = objects.get(url);
@@ -60,7 +80,7 @@ mock.module('$server/caldav/client', () => ({
 	}
 }));
 
-const { updateStep, getWorkflow } = await import('$server/store/workflowStore');
+const { updateStep, getWorkflow, listWorkflows } = await import('$server/store/workflowStore');
 
 const settings = {} as CalDavSettings;
 const URL_WF = 'https://dav.test/home/workflows/wf1.ics';
@@ -84,6 +104,10 @@ function seed(): Workflow {
 beforeEach(() => {
 	objects.clear();
 	beforeNextPut = null;
+	listCalls.length = 0;
+	getObjectCalls.length = 0;
+	collectionCalls.length = 0;
+	todoReportError = null;
 });
 
 describe('workflowStore – keine verlorenen Updates', () => {
@@ -107,5 +131,38 @@ describe('workflowStore – keine verlorenen Updates', () => {
 		await updateStep(settings, 'wf1', 'a', { done: true });
 		const wf = await getWorkflow(settings, 'wf1');
 		expect(wf?.steps.filter(s => s.done).map(s => s.id)).toEqual(['a', 'c']);
+	});
+});
+
+describe("workflowStore – listWorkflows per REPORT (S5')", () => {
+	it('liest alle Workflows in einem REPORT — kein PROPFIND, kein GET je Objekt', async () => {
+		seed();
+		const wfs = await listWorkflows(settings);
+		expect(wfs).toHaveLength(1);
+		expect(wfs[0].id).toBe('wf1');
+		expect(wfs[0].steps).toHaveLength(3);
+		expect(listCalls).toHaveLength(0);
+		expect(getObjectCalls).toHaveLength(0);
+	});
+
+	it('liefert [] wenn der Workflow-Kalender nicht existiert (404)', async () => {
+		todoReportError = new FakeCalDavError(404, 'CalDAV: Aufgaben-Abfrage fehlgeschlagen (HTTP 404).');
+		expect(await listWorkflows(settings)).toEqual([]);
+	});
+
+	it('lässt andere Fehler (z. B. Auth) durch', async () => {
+		todoReportError = new FakeCalDavError(401, 'nein');
+		await expect(listWorkflows(settings)).rejects.toBeInstanceOf(FakeCalDavError);
+	});
+});
+
+describe('workflowStore – mutateWorkflow ohne Existenzprüfung (S7)', () => {
+	it('hakt einen Schritt ab, ohne die Existenz des Kalenders zu prüfen (Objekt wurde gelesen)', async () => {
+		seed();
+		const wf = await updateStep(settings, 'wf1', 'a', { done: true });
+		expect(wf?.steps.filter(s => s.done).map(s => s.id)).toEqual(['a']);
+		// Das Objekt wurde per GET gelesen ⇒ der Kalender existiert;
+		// persist braucht keinen PROPFIND (collectionExists).
+		expect(collectionCalls).toHaveLength(0);
 	});
 });

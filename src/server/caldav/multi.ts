@@ -3,10 +3,12 @@
 // Verbindungen hinweg finden (für Write-Operationen). Die View-Funktionen
 // verschmelzen den CalDAV-Rohzustand mit den lokalen Kalender-Präferenzen.
 
+import { createHash } from 'node:crypto';
 import type { CalendarPref, CalendarView, CalDavCalendar, CalDavConnection } from '$lib/types';
 import { listCalendars, resolveHome } from '$server/caldav/client';
 import { getCalendarPrefs, getDefaultCalendarId } from '$server/store/calendarPrefs';
 import { getPrimaryConnection } from '$server/store/connections';
+import { cached } from '$server/lib/panelCache';
 
 export interface ResolvedCalendar {
 	connection: CalDavConnection;
@@ -18,10 +20,25 @@ export interface ResolvedAll {
 	errors: string[];
 }
 
-/** Löst eine Verbindung ab und liefert ihre Kalender. */
-async function resolveConnectionCalendars(conn: CalDavConnection): Promise<CalDavCalendar[]> {
-	const { home } = await resolveHome(conn);
-	return listCalendars(conn, home);
+/**
+ * Löst eine Verbindung ab und liefert ihre Kalender (PROPFIND Depth 1).
+ *
+ * Kurzzeit-Cache wie die Panel-Caches (TTL 20 s, Single-Flight, Fehler werden
+ * nicht gecacht): jeder Panel-Aufbau und jeder Schreibpfad löst die Kalender
+ * sonst erneut auf. Der Schlüssel enthält URL, Benutzername und Passwort —
+ * ein Passwortwechsel erzeugt einen neuen Eintrag. invalidatePanelCache()
+ * (jede Schreiboperation, Kalender-/Verbindungs-Änderungen) verwirft alles.
+ * Die Ergebnisobjekte werden von den Konsumenten per Spread kopiert, nie
+ * mutiert.
+ */
+function resolveConnectionCalendars(conn: CalDavConnection): Promise<CalDavCalendar[]> {
+	const key = `cals:${createHash('sha256')
+		.update(`${conn.id}|${conn.url}|${conn.username}|${conn.password}`)
+		.digest('hex')}`;
+	return cached(key, async () => {
+		const { home } = await resolveHome(conn);
+		return listCalendars(conn, home);
+	});
 }
 
 /** Rohzustand eines Kalenders als View: connectionId/role gesetzt, Prefs neutral. */
