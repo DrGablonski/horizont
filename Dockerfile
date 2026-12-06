@@ -1,10 +1,10 @@
 # Horizont – zwei Build-Ziele aus einem Branch:
 #
-#   docker build --target web      →  Web-App + API   (Standard)
-#   docker build --target headless →  API + kleine Admin-Oberfläche
+#   docker build --target web      →  Web-App + API   (nicht mehr gepflegt)
+#   docker build --target headless →  API + kleine Admin-Oberfläche (Standard)
 #                                     (Setup, Login, CalDAV, API-Token)
 #
-# In docker-compose: docker-compose.yml (web) bzw. docker-compose.headless.yml.
+# In docker-compose: docker-compose.yml (headless) bzw. docker-compose.web.yml (web).
 
 # ── Stage 1: Build (Abhängigkeiten, gemeinsam gecacht) ─────────────────────
 FROM oven/bun:1 AS build

@@ -13,16 +13,28 @@ Code-Ordner). Beim **Docker-Build** entscheidest du, welche Variante du hostest:
 
 | Variante | Start | Was läuft |
 | -------- | ----- | --------- |
-| **Web-App + API** (Standard) | `docker compose up -d --build` | komplette Web-UI + API |
-| **Headless (API + Admin-Seite)** | `docker compose -f docker-compose.headless.yml up -d --build` | `/api/*` + kleine Admin-Oberfläche (Konto, CalDAV, API-Token) — für Mac-/iOS-Apps und MCP |
+| **Headless (API + Admin-Seite)** (Standard) | `docker compose up -d --build` | `/api/*` + kleine Admin-Oberfläche (Konto, CalDAV, API-Token) — für Mac-/iOS-Apps und MCP |
+| **Web-App + API** (nicht mehr gepflegt) | `docker compose -f docker-compose.web.yml up -d --build` | komplette Web-UI + API |
+
+> ### Status der Web-UI: nicht mehr gepflegt
+>
+> Die Kalender-Oberfläche im Browser (Timeline, Archiv, Fokus, Einstellungen)
+> ist **kein Standard** mehr und wird **nicht weiterentwickelt**: keine neuen
+> Funktionen, keine Bugfixes durch den Maintainer. Der unterstützte Weg sind die
+> nativen Apple-Apps (macOS, iPad, iPhone) und MCP auf Basis der API.
+>
+> Die Web-UI bleibt im Repo und ist weiter nutzbar – z. B. für Android oder
+> Linux. **Pull Requests sind willkommen** und werden angenommen; wer etwas
+> verbessern will, muss es aber selbst umsetzen. Gepflegt werden weiterhin die
+> API (`/api/*`) und die Headless-Admin-Seite.
 
 Der Headless-Build ersetzt die Kalender-UI *vor* dem Build durch die
 Admin-Seite (Logik in [`scripts/headless.sh`](scripts/headless.sh)) — das
 fertige Image enthält keine Timeline/Archiv/Fokus-Oberfläche, wohl aber
 Konto-Setup, Login, CalDAV-Verwaltung und API-Token im Browser. Die API
 (Login, Workflows, CalDAV-Verwaltung, Token) ist in beiden Varianten
-identisch; deshalb kann die Mac-App oder MCP auch mit einer normalen
-Web-Instanz verbunden werden.
+identisch; deshalb kann die Mac-App oder MCP auch mit einer Web-Instanz
+verbunden werden.
 
 ---
 
@@ -46,7 +58,7 @@ der Apps (Einstellungen → CalDAV) anlegen.
 
 ## Native macOS-App (`apple/`)
 
-SwiftUI-Client auf derselben API — egal ob Web- oder Headless-Instanz.
+SwiftUI-Client auf derselben API — egal ob Web- oder Headless-Instanz (Headless ist Standard).
 Bauanleitung im [`apple/README.md`](apple/README.md).
 
 ## Native iPadOS-App + Widgets (`ipad/`)
@@ -140,6 +152,8 @@ Voraussetzungen: Docker + Docker Compose.
 ```bash
 # Im Repo-Verzeichnis:
 docker compose up -d --build
+# Mit Kalender-Web-UI (nicht mehr gepflegt, z. B. für Android):
+# docker compose -f docker-compose.web.yml up -d --build
 ```
 
 Die App läuft danach unter <http://localhost:8917>.
