@@ -256,23 +256,29 @@ private struct ConnectionsSection: View {
 	@ViewBuilder
 	private func connectionBlock(_ conn: ConnectionView) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
-			VStack(alignment: .leading, spacing: DS.Space.sm) {
-				HStack(spacing: DS.Space.sm) {
-					Text(conn.name)
-						.font(DS.Typo.rowTitle)
-						.foregroundStyle(DS.textPrimary)
-						.lineLimit(1)
-					Chip(text: conn.role == "primary" ? "Hauptverbindung" : "Zusatzverbindung",
-					     color: conn.role == "primary" ? DS.accent : DS.textSecondary)
-					Spacer(minLength: DS.Space.sm)
+			VStack(alignment: .leading, spacing: DS.Space.md) {
+				// Kopfzeile: Name darf voll stehen; Badge bleibt einzeilig;
+				// der Test-Button verdrängt den Text nicht.
+				HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
+					VStack(alignment: .leading, spacing: DS.Space.xs) {
+						Text(conn.name)
+							.font(DS.Typo.rowTitle)
+							.foregroundStyle(DS.textPrimary)
+							.fixedSize(horizontal: false, vertical: true)
+						Chip(text: conn.role == "primary" ? "Hauptverbindung" : "Zusatzverbindung",
+						     color: conn.role == "primary" ? DS.accent : DS.textSecondary)
+							.fixedSize()
+					}
+					.frame(maxWidth: .infinity, alignment: .leading)
 					testButton(conn)
+						.fixedSize()
 				}
 				Text(conn.url)
 					.font(DS.Typo.meta)
 					.foregroundStyle(DS.textSecondary)
 					.lineLimit(1)
 					.truncationMode(.middle)
-				HStack(spacing: DS.Space.sm) {
+				FlowLayout(spacing: DS.Space.sm) {
 					Chip(text: conn.username, systemImage: "person.fill")
 					if conn.hasPassword {
 						Chip(text: "Passwort gesetzt", color: DS.success, systemImage: "lock.fill")
@@ -370,7 +376,9 @@ private struct ConnectionsSection: View {
 							.font(.callout.weight(.semibold))
 							.foregroundStyle(DS.textPrimary)
 						if !preset.supportsCalendarCreation {
-							Chip(text: "Kalender-Anlage oft abgelehnt", color: DS.danger)
+							// Neutral statt Fehler-Rot: fehlende Kalender-Anlage ist kein Fehler.
+							Chip(text: "Keine Kalender-Anlage")
+								.fixedSize()
 						}
 						Spacer(minLength: DS.Space.sm)
 					}

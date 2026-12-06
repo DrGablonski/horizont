@@ -346,16 +346,21 @@ private struct ConnectionsPage: View {
 	/// Verbindung anzeigen/testen plus Rollen- und Bearbeitungsmenü; Fehlerbanner darunter.
 	@ViewBuilder
 	private func connectionBlock(_ conn: ConnectionView) -> some View {
-		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			HStack(spacing: DS.Space.sm) {
-				VStack(alignment: .leading, spacing: 2) {
-					HStack(spacing: DS.Space.xs) {
+		VStack(alignment: .leading, spacing: DS.Space.sm) {
+			HStack(spacing: DS.Space.md) {
+				VStack(alignment: .leading, spacing: DS.Space.xs) {
+					HStack(spacing: DS.Space.sm) {
+						// Name vollständig zeigen (Umbruch statt Abschneiden); der
+						// Badge bleibt einzeilig und wird nicht eingequetscht.
 						Text(conn.name)
 							.font(DS.Typo.rowTitle)
 							.foregroundStyle(DS.textPrimary)
-							.lineLimit(1)
+							.fixedSize(horizontal: false, vertical: true)
+							.multilineTextAlignment(.leading)
 						if conn.role == "primary" {
 							Chip(text: "Hauptverbindung", color: DS.accent)
+								.lineLimit(1)
+								.fixedSize()
 						}
 					}
 					Text(conn.url)
@@ -363,7 +368,8 @@ private struct ConnectionsPage: View {
 						.foregroundStyle(DS.textSecondary)
 						.lineLimit(1)
 						.truncationMode(.middle)
-					HStack(spacing: DS.Space.xs) {
+					// Chips umbrechen lassen, statt sie in eine Zeile zu pressen.
+					FlowLayout(horizontalSpacing: DS.Space.sm, verticalSpacing: DS.Space.xs) {
 						Chip(text: conn.provider)
 						Chip(text: conn.username, systemImage: "person.fill")
 						if conn.hasPassword {
@@ -375,7 +381,7 @@ private struct ConnectionsPage: View {
 						     color: DS.success, systemImage: "checkmark.circle.fill")
 					}
 				}
-				Spacer(minLength: DS.Space.xs)
+				.frame(maxWidth: .infinity, alignment: .leading)
 				testButton(conn)
 				overflowMenu(conn)
 			}
@@ -397,6 +403,7 @@ private struct ConnectionsPage: View {
 			}
 		}
 		.buttonStyle(.bordered)
+		.fixedSize()
 		.disabled(testing.contains(conn.id))
 		.help("Verbindung testen")
 		.accessibilityLabel("Verbindung testen")
@@ -412,6 +419,7 @@ private struct ConnectionsPage: View {
 		} label: {
 			Image(systemName: "ellipsis.circle")
 		}
+		.fixedSize()
 	}
 
 	/// Anbieter-Vorlage: antippen → Anlege-Formular mit vorausgefüllter URL.
@@ -427,7 +435,9 @@ private struct ConnectionsPage: View {
 						.font(.callout.weight(.semibold))
 						.foregroundStyle(DS.textPrimary)
 					if !preset.supportsCalendarCreation {
-						Chip(text: "Kalender-Anlage oft abgelehnt", color: DS.danger)
+						// Neutral statt Rot: fehlende Kalender-Anlage ist kein Fehler.
+						Chip(text: "Keine Kalender-Anlage")
+							.fixedSize()
 					}
 					Spacer(minLength: DS.Space.sm)
 					Image(systemName: "plus.circle")
@@ -1804,4 +1814,48 @@ private func hexString(from color: Color) -> String {
 	UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
 	return String(format: "#%02X%02X%02X",
 	              Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
+}
+
+// MARK: – Umbrechendes Layout für Chips
+
+/// Place-Layout, das Subviews zeilenweise anordnet und umbricht, sobald die
+/// Breite erschöpft ist (z. B. für Chip-Reihen in Verbindungskarten).
+private struct FlowLayout: Layout {
+	var horizontalSpacing: CGFloat = DS.Space.sm
+	var verticalSpacing: CGFloat = DS.Space.xs
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+		let maxWidth = proposal.width ?? .infinity
+		var x: CGFloat = 0
+		var y: CGFloat = 0
+		var rowHeight: CGFloat = 0
+		for subview in subviews {
+			let size = subview.sizeThatFits(.unspecified)
+			if x > 0 && x + horizontalSpacing + size.width > maxWidth {
+				x = 0
+				y += rowHeight + verticalSpacing
+				rowHeight = 0
+			}
+			x += (x > 0 ? horizontalSpacing : 0) + size.width
+			rowHeight = max(rowHeight, size.height)
+		}
+		return CGSize(width: min(x, maxWidth), height: y + rowHeight)
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+		var x = bounds.minX
+		var y = bounds.minY
+		var rowHeight: CGFloat = 0
+		for subview in subviews {
+			let size = subview.sizeThatFits(.unspecified)
+			if x > bounds.minX && x + horizontalSpacing + size.width > bounds.maxX {
+				x = bounds.minX
+				y += rowHeight + verticalSpacing
+				rowHeight = 0
+			}
+			subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+			x += (x > bounds.minX ? horizontalSpacing : 0) + size.width
+			rowHeight = max(rowHeight, size.height)
+		}
+	}
 }
