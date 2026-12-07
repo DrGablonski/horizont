@@ -12,9 +12,10 @@ ipad/
 └── Sources/
     ├── State/ Views/ Support/   ← App-Code (API/Modelle: Packages/HorizontKit)
     ├── HorizontApp.swift    ← iPad-Scene (ohne MenuBarExtra)
-    ├── RootView.swift       ← Auth-Gate + PadMainView (NavigationSplitView-Shell)
-    └── Widgets/             ← WidgetKit: „Heute“ (mittel/groß) + Sperrbildschirm
+    └── RootView.swift       ← Auth-Gate + PadMainView (NavigationSplitView-Shell)
 ```
+
+Die Widget-Quellen liegen im gemeinsamen Ordner `../widgets`.
 
 Eigenständiger Ordner — `apple/` (macOS) und `ipad/` (iPadOS) sind getrennte
 Projekte mit jeweils vollem Code. Ausgangspunkt war der Mac-Code; Differences
@@ -62,15 +63,14 @@ bleiben auf Kalender der Hauptverbindung beschränkt.
 
 ## Widgets
 
-Zwei Widgets, Look 1:1 aus der App (eigene Palette, Ambient-Hintergrund):
-
-| Widget | Größen | Inhalt |
-| ------ | ------ | ------ |
-| **Heute** | mittel, groß | Heutige Termine/Aufgaben mit Zeit + Kalenderfarbe, „+n weitere“, Zähler offene Aufgaben |
-| **Heute (kompakt)** | Sperrbildschirm (rectangular) | Offene Aufgaben + die ersten zwei Einträge |
+Die Widget-Quellen liegen im gemeinsamen Ordner `../widgets` (geteilt mit
+`iphone/` und `apple/`). Die Extension `HorizontWidgets` bietet die Widgets
+„Heute", „Aufgaben", „Workflow" und „Demnächst"; zusätzlich eine
+Live-Aktivität für Workflows („Fokus starten" auf Sperrbildschirm und
+Dynamic Island).
 
 Technik: Die App schreibt nach jedem Daten-Laden einen JSON-Snapshot in den
-App-Group-Container (`group.de.hott.horizont`) und triggert
+App-Group-Container (`group.de.hott.horizont.ipad`) und triggert
 `WidgetCenter.reloadAllTimelines()`. Widgets brauchen dadurch **kein eigenes
 Login** und funktionieren auch offline (mit letztem Stand + Zeitstempel).
 Nach Server-Neustart einmal die App öffnen, dann sind die Widgets wieder frisch.

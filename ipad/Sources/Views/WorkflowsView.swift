@@ -168,6 +168,11 @@ struct WorkflowDetailView: View {
 	@State private var editing = false
 	@State private var confirmDelete = false
 
+	// Fokus (Live-Aktivität)
+	@State private var runningId: String?   // ID der laufenden Live-Aktivität
+	@State private var focusBusy = false    // Start/Beenden der Live-Aktivität läuft
+	@State private var focusError: String?  // Fehler aus dem Fokus-Schalter
+
 	// Schritt-Bearbeitung (inline umbenennen, löschen mit Rückfrage)
 	@State private var editingStepId: String?
 	@State private var stepDraft = ""
@@ -211,6 +216,23 @@ struct WorkflowDetailView: View {
 						.ghostButton()
 						.help("Workflow löschen")
 						.accessibilityLabel("Löschen")
+						// Live-Aktivität („Fokus“) – nur wo ActivityKit verfügbar ist.
+						if WorkflowActivityController.isSupported {
+							Button {
+								toggleFocus(wf)
+							} label: {
+								Label(runningId == wf.id ? "Fokus beenden" : "Fokus starten",
+								      systemImage: runningId == wf.id
+									      ? "smallcircle.filled.circle" : "target")
+							}
+							.buttonStyle(.bordered)
+							.disabled(focusBusy)
+							.help(runningId == wf.id
+								? "Live-Aktivität beenden" : "Live-Aktivität starten")
+							.accessibilityLabel(runningId == wf.id
+								? "Fokus beenden" : "Fokus starten")
+							.accessibilityIdentifier("workflow.focus")
+						}
 						Button("Zurücksetzen") {
 							Task { await store.resetWorkflow(wf.id) }
 						}
@@ -222,8 +244,9 @@ struct WorkflowDetailView: View {
 
 					ScrollView {
 						VStack(alignment: .leading, spacing: DS.Space.md) {
-							if let err = store.workflowsError {
+							if let err = focusError ?? store.workflowsError {
 								ErrorBanner(message: err, retry: {
+									focusError = nil
 									Task { await store.loadWorkflows() }
 								})
 							}
@@ -296,6 +319,9 @@ struct WorkflowDetailView: View {
 					systemImage: "questionmark.circle",
 					description: "Vielleicht wurde er gelöscht.")
 			}
+		}
+		.task {
+			runningId = WorkflowActivityController.runningWorkflowId()
 		}
 	}
 
@@ -511,6 +537,23 @@ struct WorkflowDetailView: View {
 	}
 
 	// MARK: – Schritt-Aktionen
+
+	/// Live-Aktivität für diesen Workflow starten bzw. beenden; der
+	/// Fehlertext von `start(_:)` erscheint im ErrorBanner oben in der Ansicht.
+	private func toggleFocus(_ wf: Workflow) {
+		guard WorkflowActivityController.isSupported, !focusBusy else { return }
+		focusBusy = true
+		Task {
+			if runningId == wf.id {
+				await WorkflowActivityController.endAll()
+			} else if let err = await WorkflowActivityController.start(
+				wf, accent: ThemeStore.shared.accentPreset.dark) {
+				focusError = err
+			}
+			runningId = WorkflowActivityController.runningWorkflowId()
+			focusBusy = false
+		}
+	}
 
 	private func commitStepRename(_ wf: Workflow) {
 		let trimmed = stepDraft.trimmingCharacters(in: .whitespacesAndNewlines)

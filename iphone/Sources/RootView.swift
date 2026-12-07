@@ -60,6 +60,7 @@ struct PhoneMainView: View {
 	private static let sectionKey = "hz.section.iphone"
 
 	let client: APIClient
+	@Environment(\.scenePhase) private var scenePhase
 	@State private var store: AppStore
 	@State private var showFeedback = false
 	@AppStorage(sectionKey) private var sectionRaw: String = Section.horizont.rawValue
@@ -97,6 +98,18 @@ struct PhoneMainView: View {
 		}
 		.environment(store)
 		.task { await store.prefetchIfNeeded() }
+		// Rückkehr aus dem Hintergrund: Änderungen aus Widgets/Live-Aktivitäten
+		// oder von anderen Geräten übernehmen. Beim ersten Start laden die Views
+		// selbst – solange noch keine Daten da sind, wird hier nicht doppelt
+		// nachgeladen.
+		.onChange(of: scenePhase) { _, phase in
+			guard phase == .active,
+			      store.home != nil || !store.workflows.isEmpty else { return }
+			Task {
+				await store.loadWorkflows()
+				await store.loadHome()
+			}
+		}
 		.tint(DS.accent)
 		.background(AmbientBackground().ignoresSafeArea())
 		// Tab-Bar-Fläche dezent an die Design-System-Kartenfarbe anpassen

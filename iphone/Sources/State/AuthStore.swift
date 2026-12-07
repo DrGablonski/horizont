@@ -41,12 +41,16 @@ final class AuthStore {
 			self.client = api
 			self.user = me
 			self.status = .authenticated
+			shareWidgetCredentials(url)
 			return
 		}
 		// 2.) Still-Login mit gespeicherten Zugangsdaten.
 		guard let username = Keychain.get("username"),
 		      let password = Keychain.get("password") else {
 			status = .guest
+			// Ohne Zugangsdaten kann die Widget-Extension nichts speichern –
+			// alten Snapshot leeren und Widgets auf Leerzustand setzen.
+			WidgetBridge.signOut(groupID: AppGroup.id)
 			return
 		}
 		do {
@@ -54,6 +58,7 @@ final class AuthStore {
 			self.client = api
 			self.user = u
 			self.status = .authenticated
+			shareWidgetCredentials(url)
 		} catch {
 			self.status = .guest
 		}
@@ -71,6 +76,8 @@ final class AuthStore {
 		self.client = api
 		self.user = u
 		self.status = .authenticated
+		WidgetBridge.saveCredentials(groupID: AppGroup.id, serverURL: url,
+		                             username: username, password: password)
 	}
 
 	func logout() async {
@@ -80,6 +87,16 @@ final class AuthStore {
 		client = nil
 		user = nil
 		status = .guest
+		WidgetBridge.signOut(groupID: AppGroup.id)
+	}
+
+	/// Server-URL + Keychain-Zugangsdaten mit der Widget-Extension teilen
+	/// (nur wenn Zugangsdaten vorhanden – z. B. Still-Login- oder Cookie-Pfad).
+	private func shareWidgetCredentials(_ url: URL) {
+		guard let username = Keychain.get("username"),
+		      let password = Keychain.get("password") else { return }
+		WidgetBridge.saveCredentials(groupID: AppGroup.id, serverURL: url,
+		                             username: username, password: password)
 	}
 
 	/// http(s) ergänzen, Slash am Ende ab.

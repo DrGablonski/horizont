@@ -21,6 +21,8 @@ targets:
     sources:
       - Sources
     dependencies:
+      - target: HorizontWidgets
+        embed: true
       - package: HorizontKit
     info:
       path: Support/Info.plist
@@ -34,6 +36,13 @@ targets:
         # Für produktiven Einsatz: Reverse Proxy mit gültigem TLS-Zertifikat.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+    entitlements:
+      path: Support/Horizont.entitlements
+      properties:
+        # Nur die App Group (Team-Präfix) – bewusst ohne Sandbox und ohne
+        # keychain-access-groups.
+        com.apple.security.application-groups:
+          - 2BKRSMQG7C.de.hott.horizont
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.hott.horizont
@@ -46,6 +55,42 @@ targets:
     scheme:
       testTargets:
         - HorizontUITests
+
+  # Widget-Extension (macOS): Heute, Aufgaben, Workflow, Demnächst.
+  # Gemeinsame Widget-Quellen (widgets/) – geteilt mit iPhone- und iPad-Projekt.
+  HorizontWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: ../widgets/Sources
+      - path: ../widgets/Shared
+      - path: Sources/Support/AppGroup.swift
+    dependencies:
+      - package: HorizontKit
+    info:
+      path: Support/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: Horizont Widgets
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "14.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # Selbst gehosteter Server läuft oft über HTTP (LAN/NetBird-IP) –
+        # wie beim App-Target.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    entitlements:
+      path: Support/HorizontWidgets.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.application-groups:
+          - 2BKRSMQG7C.de.hott.horizont
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.hott.horizont.widgets
+        CODE_SIGN_STYLE: Automatic
 
   # E2E-UI-Tests (XCUITest) gegen den Mock-Server tests/apple/mock_server.py.
   # Laufen in CI über .github/workflows/apple-e2e.yml; Details in tests/apple/README.md.

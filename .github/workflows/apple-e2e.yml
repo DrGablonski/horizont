@@ -16,6 +16,7 @@ on:
       - 'iphone/**'
       - 'ipad/**'
       - 'apple/**'
+      - 'widgets/**'
       - 'Packages/**'
       - 'tests/apple/**'
       - '.github/workflows/apple-e2e.yml'
@@ -24,6 +25,7 @@ on:
       - 'iphone/**'
       - 'ipad/**'
       - 'apple/**'
+      - 'widgets/**'
       - 'Packages/**'
       - 'tests/apple/**'
       - '.github/workflows/apple-e2e.yml'
@@ -231,7 +233,7 @@ jobs:
           path: |
             ${{ matrix.dir }}/build
             /Users/runner/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
-          key: e2e-${{ matrix.name }}-${{ steps.key.outputs.xcode }}-${{ hashFiles(format('{0}/Sources/**', matrix.dir), format('{0}/Support/**', matrix.dir), format('{0}/project.yml', matrix.dir), 'Packages/HorizontKit/**/*.swift', 'Packages/HorizontKit/Package.swift') }}
+          key: e2e-${{ matrix.name }}-${{ steps.key.outputs.xcode }}-${{ hashFiles(format('{0}/Sources/**', matrix.dir), format('{0}/Support/**', matrix.dir), format('{0}/project.yml', matrix.dir), 'widgets/**', 'Packages/HorizontKit/**/*.swift', 'Packages/HorizontKit/Package.swift') }}
           restore-keys: |
             e2e-${{ matrix.name }}-${{ steps.key.outputs.xcode }}-
 

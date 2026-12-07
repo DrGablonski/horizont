@@ -22,8 +22,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-        excludes:
-          - "Widgets/**"
+      - path: ../widgets/Shared
       - path: Resources
     dependencies:
       - target: HorizontWidgets
@@ -46,6 +45,8 @@ targets:
         # Für produktiven Einsatz: Reverse Proxy mit gültigem TLS-Zertifikat.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # Live-Aktivitäten für Workflows („Fokus starten").
+        NSSupportsLiveActivities: true
     entitlements:
       path: Support/HorizontiPhone.entitlements
       properties:
@@ -64,14 +65,11 @@ targets:
   HorizontWidgets:
     type: app-extension
     platform: iOS
+    # Gemeinsame Widget-Quellen (widgets/) – geteilt mit iPad- und macOS-Projekt.
     sources:
-      - path: Sources/Widgets
+      - path: ../widgets/Sources
+      - path: ../widgets/Shared
       - path: Sources/Support/AppGroup.swift
-      - path: Sources/Support/Chrome.swift
-      - path: Sources/Support/DesignSystem.swift
-      - path: Sources/Support/Theme.swift
-      - path: Sources/Support/ThemeStore.swift
-      - path: Sources/Support/WidgetSnapshot.swift
     dependencies:
       - package: HorizontKit
     info:
@@ -82,6 +80,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # Selbst gehosteter Server läuft oft über HTTP (LAN/NetBird-IP) –
+        # wie beim App-Target.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     entitlements:
       path: Support/HorizontWidgets.entitlements
       properties:
@@ -92,9 +94,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.hott.horizont.iphone.widgets
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
-        # ThemeStore (geteilter Support-Code) nutzt UIApplication.shared –
-        # in Extensions verboten; wird darüber im Code ausgeblendet.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
 
   # E2E-UI-Tests (XCUITest) gegen den Mock-Server tests/apple/mock_server.py.
   # Laufen in CI über .github/workflows/apple-e2e.yml; Details in tests/apple/README.md.

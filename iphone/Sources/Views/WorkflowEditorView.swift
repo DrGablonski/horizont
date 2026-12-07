@@ -6,7 +6,8 @@ import SwiftUI
 /// • darunter der aktuelle Schritt in großer Typografie
 /// • dann die komplette Schrittliste zum Abhaken (Wischen: Umbenennen/Löschen)
 /// • untere Action-Bar (über der Safe Area) für die Hauptaktion
-/// • oben rechts: Schritt hinzufügen (Sheet) + Menü (Bearbeiten/Zurücksetzen/Löschen)
+/// • oben rechts: Fokus-Schalter für die Live-Aktivität, Schritt hinzufügen
+///   (Sheet) + Menü (Bearbeiten/Zurücksetzen/Löschen)
 struct WorkflowEditorView: View {
 	@Environment(AppStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
@@ -21,6 +22,8 @@ struct WorkflowEditorView: View {
 	@State private var confirmReset = false
 	@State private var confirmDelete = false
 	@State private var stepError: String?       // Fehler aus Schritt-Aktionen
+	@State private var runningId: String?       // ID der laufenden Live-Aktivität (Fokus)
+	@State private var focusBusy = false        // Start/Beenden der Live-Aktivität läuft
 
 	var body: some View {
 		Group {
@@ -35,6 +38,7 @@ struct WorkflowEditorView: View {
 			}
 		}
 		.task {
+			runningId = WorkflowActivityController.runningWorkflowId()
 			// Direkt per Deep-Link geöffnet? Daten nachladen.
 			if store.workflow(workflowId) == nil { await store.loadWorkflows() }
 		}
@@ -45,6 +49,7 @@ struct WorkflowEditorView: View {
 	@ViewBuilder
 	private func editor(_ wf: Workflow) -> some View {
 		let active = activeStep(wf)
+		let focusRunning = runningId == wf.id
 
 		List {
 			if let err = stepError ?? store.workflowsError {
@@ -85,6 +90,19 @@ struct WorkflowEditorView: View {
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {
 			ToolbarItemGroup(placement: .primaryAction) {
+				// Live-Aktivität („Fokus“) – nur wo ActivityKit verfügbar ist.
+				if WorkflowActivityController.isSupported {
+					Button {
+						toggleFocus(wf)
+					} label: {
+						Label(focusRunning ? "Fokus beenden" : "Fokus starten",
+							  systemImage: focusRunning
+								? "smallcircle.filled.circle" : "target")
+					}
+					.disabled(focusBusy)
+					.accessibilityLabel(focusRunning ? "Fokus beenden" : "Fokus starten")
+					.accessibilityIdentifier("workflow.focus")
+				}
 				Button {
 					addingStep = true
 				} label: {
@@ -301,6 +319,23 @@ struct WorkflowEditorView: View {
 	}
 
 	// MARK: – Aktionen
+
+	/// Live-Aktivität für diesen Workflow starten bzw. beenden; der
+	/// Fehlertext von `start(_:)` erscheint im ErrorBanner oben in der Liste.
+	private func toggleFocus(_ wf: Workflow) {
+		guard WorkflowActivityController.isSupported, !focusBusy else { return }
+		focusBusy = true
+		Task {
+			if runningId == wf.id {
+				await WorkflowActivityController.endAll()
+			} else if let err = await WorkflowActivityController.start(
+				wf, accent: ThemeStore.shared.accentPreset.dark) {
+				stepError = err
+			}
+			runningId = WorkflowActivityController.runningWorkflowId()
+			focusBusy = false
+		}
+	}
 
 	private func activeStep(_ wf: Workflow) -> WorkflowStep? {
 		if let id = wf.activeStepId,
