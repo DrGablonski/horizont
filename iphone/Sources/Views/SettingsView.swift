@@ -9,6 +9,8 @@ import SwiftUI
 struct SettingsView: View {
 	@Environment(AppStore.self) private var store
 	@State private var showFeedback = false
+	/// Neuestes GitHub-Release, falls es neuer ist als dieser Build.
+	@State private var update: UpdateRelease?
 
 	private var appVersion: String {
 		let info = Bundle.main.infoDictionary
@@ -87,6 +89,21 @@ struct SettingsView: View {
 
 			Section {
 				LabeledContent("Version", value: appVersion)
+				if let update {
+					Link(destination: update.pageURL) {
+						Label("\(update.title) verfügbar", systemImage: "arrow.down.circle.fill")
+					}
+					Text("Neue Versionen werden per AltStore, SideStore oder Sideloadly installiert.")
+						.font(.footnote)
+						.foregroundStyle(.secondary)
+				}
+			}
+		}
+		// Einmaliger Update-Hinweis; kein Hintergrund-Polling.
+		.task {
+			if let r = await UpdateCheck.fetchNewest(),
+			   UpdateCheck.isNewer(r, than: UpdateCheck.currentBuild()) {
+				update = r
 			}
 		}
 		.navigationTitle("Einstellungen")
