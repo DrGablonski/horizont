@@ -9,8 +9,6 @@ import SwiftUI
 struct SettingsView: View {
 	@Environment(AppStore.self) private var store
 	@State private var showFeedback = false
-	/// Spiegelung des Schwebt-Button-Schalters aus FeedbackFloatingButton.
-	@AppStorage("hz.bugbtn.hidden") private var fabHidden = false
 
 	private var appVersion: String {
 		let info = Bundle.main.infoDictionary
@@ -34,32 +32,32 @@ struct SettingsView: View {
 				NavigationLink {
 					ConnectionsPage()
 				} label: {
-					SettingsRowIcon(systemImage: "cable.connector", color: .blue)
-					Text("Verbindungen")
-					Spacer(minLength: DS.Space.sm)
-					Text("\(store.connections.count)")
-						.font(DS.Typo.meta)
-						.foregroundStyle(DS.textTertiary)
+					SettingsCountRow(
+						systemImage: "cable.connector",
+						color: .blue,
+						title: "Verbindungen",
+						count: store.connections.count
+					)
 				}
 				NavigationLink {
 					CalendarsPage()
 				} label: {
-					SettingsRowIcon(systemImage: "calendar", color: .red)
-					Text("Kalender")
-					Spacer(minLength: DS.Space.sm)
-					Text("\(store.calendars.filter { !$0.hidden }.count)")
-						.font(DS.Typo.meta)
-						.foregroundStyle(DS.textTertiary)
+					SettingsCountRow(
+						systemImage: "calendar",
+						color: .red,
+						title: "Kalender",
+						count: store.calendars.filter { !$0.hidden }.count
+					)
 				}
 				NavigationLink {
 					CategoriesPage()
 				} label: {
-					SettingsRowIcon(systemImage: "tag", color: .orange)
-					Text("Kategorien")
-					Spacer(minLength: DS.Space.sm)
-					Text("\(store.categories.count)")
-						.font(DS.Typo.meta)
-						.foregroundStyle(DS.textTertiary)
+					SettingsCountRow(
+						systemImage: "tag",
+						color: .orange,
+						title: "Kategorien",
+						count: store.categories.count
+					)
 				}
 			}
 
@@ -79,14 +77,11 @@ struct SettingsView: View {
 				Button {
 					showFeedback = true
 				} label: {
-					SettingsRowIcon(systemImage: "ladybug.fill", color: .red)
-					Text("Fehler melden")
-				}
-				Toggle(
-					isOn: Binding(get: { !fabHidden }, set: { fabHidden = !$0 })
-				) {
-					SettingsRowIcon(systemImage: "ladybug", color: .red.opacity(0.75))
-					Text("Schwebender Melde-Button")
+					HStack {
+						SettingsRowIcon(systemImage: "ladybug.fill", color: .red)
+						Text("Fehler melden")
+							.foregroundStyle(DS.textPrimary)
+					}
 				}
 			}
 
@@ -116,6 +111,26 @@ private struct SettingsRowIcon: View {
 					.foregroundStyle(.white)
 			)
 			.padding(.trailing, DS.Space.xs)
+	}
+}
+
+/// Zeile mit Icon-Kachel, Titel und einer Zahl rechtsbündig dahinter
+/// (z. B. Anzahl der Verbindungen, Kalender oder Kategorien).
+private struct SettingsCountRow: View {
+	let systemImage: String
+	let color: Color
+	let title: String
+	let count: Int
+
+	var body: some View {
+		HStack {
+			SettingsRowIcon(systemImage: systemImage, color: color)
+			Text(title)
+			Spacer(minLength: DS.Space.sm)
+			Text("\(count)")
+				.font(DS.Typo.meta)
+				.foregroundStyle(DS.textTertiary)
+		}
 	}
 }
 
@@ -1720,9 +1735,12 @@ private struct NotifyPage: View {
 
 // MARK: – Design
 
-/// Appearance-Modus (System/Hell/Dunkel) und Akzentfarbe – wirkt sofort überall.
+/// Appearance-Modus (System/Hell/Dunkel), Akzentfarbe und Schwebt-Button – wirkt
+/// sofort überall.
 private struct AppearancePage: View {
 	@Environment(ThemeStore.self) private var theme
+	/// Spiegelung des Schwebt-Button-Schalters aus FeedbackFloatingButton.
+	@AppStorage("hz.bugbtn.hidden") private var fabHidden = false
 
 	var body: some View {
 		Form {
@@ -1751,6 +1769,14 @@ private struct AppearancePage: View {
 				Text("Akzentfarbe")
 			} footer: {
 				Text("Die Akzentfarbe gilt auch für die Home-Screen-Widgets.")
+			}
+
+			Section {
+				Toggle("Schwebender Melde-Button", isOn: Binding(
+					get: { !fabHidden },
+					set: { fabHidden = !$0 }))
+			} footer: {
+				Text("Zum Ausblenden lässt sich der Button auch an den Bildschirmrand wischen.")
 			}
 		}
 		.formStyle(.grouped)
