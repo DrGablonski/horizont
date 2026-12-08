@@ -26,7 +26,7 @@ final class MacUpdater {
 
 	/// Ob automatisch (max. alle 6 Stunden) nach Updates gesucht wird.
 	var autoCheck = (UserDefaults.standard.object(forKey: "update.autoCheck") as? Bool ?? true) {
-		didSet { UserDefaults.standard.set(newValue, forKey: "update.autoCheck") }
+		didSet { UserDefaults.standard.set(autoCheck, forKey: "update.autoCheck") }
 	}
 
 	/// Build-Nummer, die der Nutzer überspringen wollte.
@@ -49,6 +49,8 @@ final class MacUpdater {
 	/// Fragt GitHub nach dem neuesten Release. Offline oder Fehler: beim
 	/// Nutzer klickt wird das gemeldet, beim stillen Lauf passiert nichts.
 	func check(userInitiated: Bool) async {
+		// Läuft gerade ein Update, nicht dazwischenfunken.
+		if phase == .downloading || phase == .installing { return }
 		phase = .checking
 		UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "update.lastCheck")
 		guard let release = await UpdateCheck.fetchNewest() else {
