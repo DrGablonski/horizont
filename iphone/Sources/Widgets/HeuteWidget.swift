@@ -7,6 +7,10 @@ import WidgetKit
 struct HeuteEntry: TimelineEntry {
 	let date: Date
 	let snapshot: WidgetSnapshot?
+
+	/// Der anzuzeigende Tag (zum Zeitpunkt `date`). nil heißt: Snapshot
+	/// vorhanden, aber älter als der angezeigte Tag → wie leerer Tag behandeln.
+	var day: WidgetSnapshot.Day? { snapshot?.day(for: date) }
 }
 
 /// Datenquelle: liest den von der App geschriebenen App-Group-Snapshot.
@@ -22,12 +26,18 @@ struct HeuteProvider: TimelineProvider {
 	}
 
 	func getTimeline(in context: Context, completion: @escaping (Timeline<HeuteEntry>) -> Void) {
-		let entry = HeuteEntry(date: .now, snapshot: WidgetSnapshotSupport.load())
-		let next = Calendar.current.nextDate(
-			after: .now,
-			matching: DateComponents(hour: 0, minute: 1),
-			matchingPolicy: .nextTime) ?? .now.addingTimeInterval(3600)
-		completion(Timeline(entries: [entry], policy: .after(next)))
+		let snapshot = WidgetSnapshotSupport.load()
+		// Ein Eintrag für jetzt, dann für jeden der nächsten 6 Tagesanfänge
+		// (je kurz nach Mitternacht): So wechselt das Widget auch ohne Netz
+		// zum neuen Tag; der Snapshot enthält die kommenden Tage mit.
+		let today = Calendar.current.startOfDay(for: .now)
+		var entries: [HeuteEntry] = [HeuteEntry(date: .now, snapshot: snapshot)]
+		for n in 1...6 {
+			guard let dayStart = Calendar.current.date(byAdding: .day, value: n, to: today) else { continue }
+			entries.append(HeuteEntry(date: dayStart.addingTimeInterval(30), snapshot: snapshot))
+		}
+		let policyDate = entries.last?.date ?? .now.addingTimeInterval(3600)
+		completion(Timeline(entries: entries, policy: .after(policyDate)))
 	}
 }
 
@@ -44,7 +54,7 @@ struct HeuteWidgetView: View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
 			header
 			if let snap = entry.snapshot {
-				list(snap)
+				list(entry.day?.entries ?? [])
 				Spacer(minLength: 0)
 				footer(snap)
 			} else {
@@ -75,8 +85,9 @@ struct HeuteWidgetView: View {
 				Text("Heute")
 					.font(.system(size: 13, weight: .semibold))
 					.foregroundStyle(DS.textPrimary)
-				if let label = entry.snapshot?.dayLabel {
-					Text(label)
+				// Einträge werden vorab gerendert – Tag deshalb aus entry.date, nicht .now.
+				if entry.snapshot != nil {
+					Text(WidgetSnapshot.label(for: entry.date))
 						.font(.system(size: 10))
 						.foregroundStyle(DS.textTertiary)
 						.lineLimit(1)
@@ -87,8 +98,8 @@ struct HeuteWidgetView: View {
 	}
 
 	@ViewBuilder
-	private func list(_ snap: WidgetSnapshot) -> some View {
-		if snap.todayEntries.isEmpty {
+	private func list(_ entries: [WidgetSnapshot.Entry]) -> some View {
+		if entries.isEmpty {
 			HStack(spacing: DS.Space.xs) {
 				Image(systemName: "calendar.day.timeline.left")
 					.font(.system(size: 11))
@@ -100,10 +111,10 @@ struct HeuteWidgetView: View {
 			.padding(.vertical, DS.Space.xs)
 		} else {
 			VStack(alignment: .leading, spacing: family == .systemLarge ? 6 : 5) {
-				ForEach(Array(snap.todayEntries.prefix(maxRows).enumerated()), id: \.offset) { _, item in
+				ForEach(Array(entries.prefix(maxRows).enumerated()), id: \.offset) { _, item in
 					row(item)
 				}
-				let rest = snap.todayEntries.count - maxRows
+				let rest = entries.count - maxRows
 				if rest > 0 {
 					Text("+\(rest) weitere")
 						.font(.system(size: 10))
@@ -177,10 +188,11 @@ struct HeuteAccessoryView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 2) {
 			if let snap = entry.snapshot {
+				let entries = entry.day?.entries ?? []
 				Text("Heute · \(snap.openTasks) offen")
 					.font(.system(size: 11, weight: .semibold))
 					.foregroundStyle(.primary)
-				ForEach(Array(snap.todayEntries.prefix(2).enumerated()), id: \.offset) { _, item in
+				ForEach(Array(entries.prefix(2).enumerated()), id: \.offset) { _, item in
 					HStack(spacing: 4) {
 						Text(item.time ?? "–")
 							.font(.system(size: 10).monospacedDigit())
@@ -191,7 +203,7 @@ struct HeuteAccessoryView: View {
 							.lineLimit(1)
 					}
 				}
-				if snap.todayEntries.isEmpty {
+				if entries.isEmpty {
 					Text("Nichts eingetragen")
 						.font(.system(size: 12))
 						.foregroundStyle(.secondary)

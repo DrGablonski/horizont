@@ -7,7 +7,15 @@ import Foundation
 /// den die Widgets lesen. Theme-Einstellungen liegen in denselben Defaults.
 enum AppGroup {
 	/// Muss zu den Entitlements in iphone/project.yml passen.
-	static let id = "group.de.hott.horizont.iphone"
+	static let baseId = "group.de.hott.horizont.iphone"
+
+	/// Tatsächlich zugewiesene Gruppe. Beim Sideloading (Sideloop/AltServer)
+	/// wird die Gruppe als `<baseId>.<TEAMID>` neu registriert und im
+	/// Info.plist von App und Extension unter `ALTAppGroups` hinterlegt.
+	static let id: String = {
+		let groups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+		return groups.first { $0.hasPrefix(baseId) } ?? baseId
+	}()
 
 	static var defaults: UserDefaults {
 		UserDefaults(suiteName: id) ?? .standard

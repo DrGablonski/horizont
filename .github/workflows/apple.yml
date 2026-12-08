@@ -92,6 +92,22 @@ jobs:
         run: |
           app="build/Build/Products/Release-iphoneos/${{ matrix.scheme }}.app"
           test -d "$app"
+          # Ad-hoc mit Entitlements signieren: Sideloop/AltServer liest die
+          # App Groups aus der Binary und registriert sie beim Neu-Signieren.
+          # Ohne das fehlt die App Group und die Widgets bleiben leer.
+          # Innen nach außen: eingebettete Frameworks, Extensions, dann die App.
+          for fw in "$app"/Frameworks/*; do
+            [ -e "$fw" ] || continue
+            codesign --force --sign - --timestamp=none "$fw"
+          done
+          for appex in "$app"/PlugIns/*.appex; do
+            [ -d "$appex" ] || continue
+            codesign --force --sign - --timestamp=none \
+              --entitlements "Support/$(basename "$appex" .appex).entitlements" "$appex"
+          done
+          codesign --force --sign - --timestamp=none \
+            --entitlements "Support/${{ matrix.project }}.entitlements" "$app"
+          codesign -d --entitlements - "$app" | grep -q application-groups
           rm -rf Payload && mkdir Payload
           cp -R "$app" Payload/
           name="${{ matrix.project }}-${{ steps.version.outputs.marketing }}-${{ steps.version.outputs.build }}.ipa"

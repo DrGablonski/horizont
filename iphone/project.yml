@@ -46,6 +46,12 @@ targets:
         # Für produktiven Einsatz: Reverse Proxy mit gültigem TLS-Zertifikat.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # Hintergrund-Updates: iOS darf die App per Background App Refresh
+        # wecken (siehe Sources/Support/BackgroundRefresh.swift).
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - de.hott.horizont.iphone.refresh
     entitlements:
       path: Support/HorizontiPhone.entitlements
       properties:
