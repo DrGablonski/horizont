@@ -67,6 +67,19 @@ Eigenständiges XcodeGen-Projekt (iPad, iOS 17+) mit „Heute“-Widgets (Home-S
 Sperrbildschirm) und Gesten (Wischen = Erledigen). Eigener Code-Ordner, getrennt
 von `apple/`. Bauanleitung im [`ipad/README.md`](ipad/README.md).
 
+### Updates
+
+Jeder erfolgreiche Build auf `main` veröffentlicht ein GitHub-Release
+`build-<N>` (N = Build-Nummer) mit der Mac-Zip und beiden IPAs – Quelle für
+die Update-Prüfung der Apps (`.github/workflows/apple.yml`).
+
+- **macOS**: prüft alle 6 Stunden automatisch (abschaltbar in
+  Einstellungen → Konto → Info) und installiert nach Bestätigung selbst
+  (Zip laden, entpacken, App ersetzen, Neustart). Voraussetzung: der
+  App-Ordner muss schreibbar sein, z. B. `/Applications`.
+- **iPhone/iPad**: zeigen in den Einstellungen einen Hinweis mit Link auf die
+  Release-Seite; installiert wird per AltStore, SideStore oder Sideloadly.
+
 ---
 
 ## Mehrere Kalender & Zusatz-Server
