@@ -1,0 +1,94 @@
+import AppKit
+import HorizontKit
+import SwiftUI
+
+/// Dialog für den Update-Hinweis: zeigt die Release-Notes und installiert nach
+/// Bestätigung selbst – oder verlinkt die Release-Seite, wenn der App-Ordner
+/// nicht schreibbar ist (dann zeigt er nur den Hinweis).
+struct UpdatePromptView: View {
+	@Environment(MacUpdater.self) private var updater
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: DS.Space.md) {
+			switch updater.phase {
+			case .available(let release):
+				availableView(release)
+			case .downloading:
+				ProgressView("Lade Update …")
+					.frame(maxWidth: .infinity)
+			case .installing:
+				ProgressView("Installiere …")
+					.frame(maxWidth: .infinity)
+			case .failed(let message):
+				Text(message)
+					.font(DS.Typo.rowTitle)
+					.foregroundStyle(DS.danger)
+				HStack {
+					Spacer()
+					Button("Schließen") { updater.showPrompt = false }
+				}
+			case .idle, .checking, .upToDate:
+				// Kann bei offenem Sheet nicht auftreten (Phase ist dort
+				// immer available/downloading/installing/failed).
+				EmptyView()
+			}
+		}
+		.padding(DS.Space.xl)
+		.frame(width: 460)
+	}
+
+	@ViewBuilder
+	private func availableView(_ release: UpdateRelease) -> some View {
+		Text("Update verfügbar")
+			.font(DS.Typo.cardTitle)
+		Text(release.title)
+			.font(DS.Typo.rowTitle)
+		Text("Installiert: \(appVersion)")
+			.font(DS.Typo.meta)
+			.foregroundStyle(DS.textSecondary)
+
+		ScrollView {
+			Text(release.notes)
+				.font(DS.Typo.rowTitle)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.textSelection(.enabled)
+		}
+		.frame(maxHeight: 180)
+		.background(
+			RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
+				.fill(DS.fillSubtle)
+		)
+
+		HStack(spacing: DS.Space.md) {
+			Button("Später") { updater.showPrompt = false }
+			Button("Diese Version überspringen") { updater.skip(release) }
+			Spacer()
+			if updater.canInstall {
+				Button("Installieren und neu starten") {
+					Task { await updater.install(release) }
+				}
+				.keyboardShortcut(.defaultAction)
+				.primaryButton()
+			} else {
+				Button("Release-Seite öffnen") {
+					NSWorkspace.shared.open(release.pageURL)
+				}
+				.keyboardShortcut(.defaultAction)
+				.primaryButton()
+			}
+		}
+		if !updater.canInstall {
+			Text("Horizont liegt in einem schreibgeschützten Ordner. Bitte die App nach /Programme verschieben.")
+				.font(DS.Typo.meta)
+				.foregroundStyle(DS.textSecondary)
+		}
+	}
+
+	/// Eigene Version mit Build-Nummer, wie in den Einstellungen.
+	private var appVersion: String {
+		let info = Bundle.main.infoDictionary
+		let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
+		let build = info?["CFBundleVersion"] as? String ?? "1"
+		return "\(short) (\(build))"
+	}
+}

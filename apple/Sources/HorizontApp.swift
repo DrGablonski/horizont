@@ -4,6 +4,7 @@ import SwiftUI
 struct HorizontApp: App {
 	@State private var auth = AuthStore()
 	@State private var theme = ThemeStore.shared
+	@State private var updater = MacUpdater.shared
 	#if DEBUG
 	/// QA: `…/Horizont.app/Contents/MacOS/Horizont -HZShot <dir>` rendert PNGs
 	/// und beendet sich danach (nutzt gespeicherte Login-Daten).
@@ -34,8 +35,23 @@ struct HorizontApp: App {
 			RootView()
 				.environment(auth)
 				.environment(theme)
+				.environment(updater)
 				.frame(minWidth: 860, minHeight: 560)
 				.task { theme.apply() }
+				// Update-Prüfung: sofort fällig (wenn alt) und alle 6 Stunden.
+				.task { await updater.checkIfDue() }
+				.task {
+					while !Task.isCancelled {
+						try? await Task.sleep(for: .seconds(21600)) // 6 Stunden
+						await updater.checkIfDue()
+					}
+				}
+				.sheet(isPresented: Binding(
+					get: { updater.showPrompt },
+					set: { updater.showPrompt = $0 }
+				)) {
+					UpdatePromptView().environment(updater)
+				}
 				// QA-Hilfen existieren nur in Debug-Builds (siehe unten).
 				#if DEBUG
 				.task(id: auth.status) { await runShotsIfNeeded() }
@@ -59,6 +75,12 @@ struct HorizontApp: App {
 					NotificationCenter.default.post(name: NavCmd.reload, object: nil)
 				}
 				.keyboardShortcut("r", modifiers: .command)
+			}
+			// Updates: manuelle Prüfung neben „Über Horizont“.
+			CommandGroup(after: .appInfo) {
+				Button("Nach Updates suchen …") {
+					Task { await MacUpdater.shared.check(userInitiated: true) }
+				}
 			}
 		}
 
