@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
-import { updateEventIcs } from '$server/caldav/icswriter';
 import { icalToEventItems } from '$server/caldav/ical';
+import { updateEventIcs } from '$server/caldav/icswriter';
+
 const ics = `BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VTIMEZONE
