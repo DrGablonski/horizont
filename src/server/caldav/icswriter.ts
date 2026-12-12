@@ -4,6 +4,8 @@
 // welcher Zeitzone das Gerät gerade ist. Ganztägige Werte bleiben VALUE=DATE.
 
 import Ical from 'ical.js';
+import { dayKey } from '$lib/dates';
+import type { EventRecurrence } from '$lib/types';
 
 // ── Fold / Unfold (RFC 5545 §3.1) ─────────────────────────────────────────
 
@@ -143,6 +145,10 @@ interface EventFields {
 	endDateKey?: string;
 	startMs?: number;
 	endMs?: number;
+	/** Nur beim Anlegen: Wiederholungs-Intervall der Serie (RRULE:FREQ). */
+	recurrence?: EventRecurrence;
+	/** Nur beim Ändern einer Serie: Beginn des Vorkommens (Epoch ms). */
+	occurrenceMs?: number;
 }
 
 /**
@@ -226,10 +232,12 @@ function withPreservedEnd(vevent: any, input: EventFields): EventFields {
 
 /** Fehler: der Termin gehört zu einer Serie, die Horizont nicht sicher ändern kann. */
 export class RecurringEventError extends Error {
-	constructor() {
+	constructor(message?: string) {
 		super(
-			'Wiederholungstermine lassen sich in Horizont noch nicht einzeln ändern. Bitte im Kalender-Programm bearbeiten.'
+			message ??
+				'Wiederholungstermin: für die Änderung occurrenceMs (Beginn des gewünschten Vorkommens, z. B. aus den events) mitsenden — oder die Serie im Kalender-Programm bearbeiten.'
 		);
+		this.name = 'RecurringEventError';
 	}
 }
 
@@ -253,6 +261,94 @@ export function isRecurringIcs(ics: string, uid: string): boolean {
 	);
 }
 
+// ── Serien-Helfer (RRULE, Vorkommen, RECURRENCE-ID) ───────────────────────
+
+/** Setzt RRULE:FREQ=<Intervall>. (ical.js serialisiert einen rohen String als `recur`-Wert nicht sauber.) */
+function setRrule(comp: any, freq: EventRecurrence): void {
+	comp.removeAllProperties('rrule');
+	comp.addProperty(Ical.Property.fromString(`RRULE:FREQ=${freq.toUpperCase()}`));
+}
+
+/** strukturelles Minimum eines ical.js Time-Objekts (siehe ical.ts). */
+interface IcalTimeLike {
+	isDate: boolean;
+	year: number;
+	month: number; // 1–12
+	day: number;
+	toJSDate(): Date;
+}
+
+/** ical.js Time → Epoch ms (alltag: lokale Mitternacht, sonst absolute Zeit). */
+function timeToMs(t: IcalTimeLike): number {
+	if (t.isDate) return new Date(t.year, t.month - 1, t.day).getTime();
+	return t.toJSDate().getTime();
+}
+
+/** DTSTART eines VEVENT als ical.js Time (null bei unparsebarem Altbestand). */
+function startOf(vevent: any): IcalTimeLike | null {
+	try {
+		return new Ical.Event(vevent).startDate as IcalTimeLike | null;
+	} catch {
+		return null;
+	}
+}
+
+/** RECURRENCE-ID-Wert für einen Vorkommens-Beginn (alltag: VALUE=DATE, sonst UTC). */
+function recurrenceIdValue(startMs: number, isDate: boolean): any {
+	return isDate ? dateFromKey(dayKey(startMs)) : timeFromMs(startMs);
+}
+
+/** Ergebnis der Serien-Zielwahl: das zu ändernde VEVENT + Dauer-Quelle. */
+interface SeriesTarget {
+	target: any;
+	/** Von der Dauer/Bearbeitung werden soll (bei frischer Ausnahme: die Serie). */
+	preserveFrom: any;
+}
+
+/**
+ * Ziel-VEVENT für die Änderung eines Serientermins. Ohne occurrenceMs wird
+ * die Änderung abgelehnt (RecurringEventError — sie wäre mehrdeutig). Mit
+ * occurrenceMs wird stets das genannte Vorkommen als Ausnahme (RECURRENCE-ID)
+ * geschrieben — auch wenn es der Serienbeginn ist: die Serie selbst bleibt
+ * unverändert verankert. Eine bereits vorhandene Ausnahme für dieses
+ * Vorkommen wird aktualisiert statt dupliziert.
+ */
+function seriesTarget(
+	vevents: any[],
+	vcal: any,
+	firstMatch: any,
+	uid: string,
+	input: EventFields
+): SeriesTarget {
+	if (input.occurrenceMs == null || !Number.isFinite(input.occurrenceMs)) {
+		throw new RecurringEventError();
+	}
+
+	const isUid = (v: any) => v.getFirstPropertyValue?.('uid') === uid;
+	const master = vevents.find((v) => isUid(v) && !v.hasProperty('recurrence-id'));
+	if (!master) return { target: firstMatch, preserveFrom: firstMatch }; // verwaiste Ausnahme
+
+	// Vorhandene Ausnahme für genau dieses Vorkommen?
+	const existing = vevents.find(
+		(v) =>
+			isUid(v) &&
+			v.hasProperty('recurrence-id') &&
+			timeToMs(v.getFirstPropertyValue('recurrence-id') as IcalTimeLike) === input.occurrenceMs
+	);
+	if (existing) return { target: existing, preserveFrom: existing };
+
+	const masterStart = startOf(master);
+	const exc = makeVEVENT();
+	exc.updatePropertyWithValue('uid', uid);
+	exc.updatePropertyWithValue(
+		'recurrence-id',
+		recurrenceIdValue(input.occurrenceMs, Boolean(masterStart?.isDate))
+	);
+	vcal.addSubcomponent(exc);
+	// Frische Ausnahme hat noch keine Termine: Dauer von der Serie übernehmen.
+	return { target: exc, preserveFrom: master };
+}
+
 // ── Event: neu erstellen ──────────────────────────────────────────────────
 
 export function buildEventIcs(uid: string, input: EventFields): { uid: string; ics: string } {
@@ -260,6 +356,7 @@ export function buildEventIcs(uid: string, input: EventFields): { uid: string; i
 	const vevent = makeVEVENT();
 	vevent.updatePropertyWithValue('uid', uid);
 	applyEventFields(vevent, input);
+	if (input.recurrence) setRrule(vevent, input.recurrence);
 	vcal.addSubcomponent(vevent);
 	return { uid, ics: serialize(vcal) };
 }
@@ -287,15 +384,22 @@ export function updateEventIcs(
 		}
 	}
 
+	// Dauer-Quelle für die Feldübernahme (bei einer frischen Ausnahme: die Serie).
+	let durationSource: any = null;
+
 	if (!vevent) {
 		vevent = makeVEVENT();
 		vevent.updatePropertyWithValue('uid', uid);
 		vcal.addSubcomponent(vevent);
 	} else if (isRecurringIcs(existingIcs, uid)) {
-		throw new RecurringEventError();
+		// Serie: ohne occurrenceMs mehrdeutig (409), mit occurrenceMs wird
+		// genau dieses Vorkommen als Ausnahme (RECURRENCE-ID) geschrieben.
+		const target = seriesTarget(vevents, vcal, vevent, uid, input);
+		vevent = target.target;
+		durationSource = target.preserveFrom;
 	}
 
-	const fields = withPreservedEnd(vevent, input);
+	const fields = withPreservedEnd(durationSource ?? vevent, input);
 	applyEventFields(vevent, fields);
 	const text = (name: string): string | undefined => {
 		const v = vevent.getFirstPropertyValue(name);

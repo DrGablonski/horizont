@@ -166,7 +166,9 @@ function validateTaskPatch(input: TaskUpdateInput): void {
 function buildEventItemFromInput(
 	calendar: CalDavCalendar,
 	uid: string,
-	input: EventUpdateInput
+	input: EventUpdateInput,
+	/** true = der Eintrag gehört/eine Serie (Wiederholung) — fürs API-Ergebnis. */
+	recurring = false
 ): EventRecord {
 	let startMs: number;
 	let endMs: number;
@@ -194,11 +196,14 @@ function buildEventItemFromInput(
 		summary: input.summary.trim(),
 		location: input.location?.trim() || undefined,
 		description: input.description?.trim() || undefined,
-		allDay: input.allDay
+		allDay: input.allDay,
+		recurring
 	};
 }
 
 // ── Event: Create ─────────────────────────────────────────────────────────
+
+const RECURRENCES: string[] = ['daily', 'weekly', 'monthly', 'yearly'];
 
 export async function createEvent(
 	userId: string,
@@ -206,6 +211,9 @@ export async function createEvent(
 	input: EventCreateInput
 ): Promise<EventRecord> {
 	validateEventInput(input);
+	if (input.recurrence !== undefined && !RECURRENCES.includes(input.recurrence)) {
+		throw new ValidationError('Ungültige Wiederholung (daily/weekly/monthly/yearly).');
+	}
 	const { connection, calendar } = await requireWritableCalendar(userId, connections, input.calendarId);
 
 	const uid = `horizont-${randomUUID()}`;
@@ -214,7 +222,7 @@ export async function createEvent(
 	await putIcs(connection, url, ics);
 	invalidatePanelCache();
 
-	return buildEventItemFromInput(calendar, uid, input);
+	return buildEventItemFromInput(calendar, uid, input, input.recurrence != null);
 }
 
 // ── Event: Mutate ─────────────────────────────────────────────────────────
@@ -232,11 +240,15 @@ export async function mutateEvent(
 	const found = await findObjectByUid(connection, calendar, uid);
 	if (!found) throw new NotFoundError('Kalendereintrag nicht gefunden.');
 
+	// Vor der Änderung merken, ob die Ressource eine Serie ist: das Ergebnis
+	// trägt dann recurring=true (das geänderte Vorkommen gehört zur Serie).
+	const recurring = isRecurringIcs(found.ics, uid);
+
 	const { ics, fields } = updateEventIcs(found.ics, uid, input);
 	await putIcs(connection, found.url, ics, found.etag);
 	invalidatePanelCache();
 
-	return buildEventItemFromInput(calendar, uid, { ...input, ...fields });
+	return buildEventItemFromInput(calendar, uid, { ...input, ...fields }, recurring);
 }
 
 // ── Event: Delete ─────────────────────────────────────────────────────────
@@ -252,7 +264,11 @@ export async function removeEvent(
 	const found = await findObjectByUid(connection, calendar, uid);
 	if (!found) throw new NotFoundError('Kalendereintrag nicht gefunden.');
 	// Löschen träfe die komplette Serie, nicht nur das angetippte Vorkommen.
-	if (isRecurringIcs(found.ics, uid)) throw new RecurringEventError();
+	if (isRecurringIcs(found.ics, uid)) {
+		throw new RecurringEventError(
+			'Wiederholungstermin: das Löschen trifft die komplette Serie (alle Vorkommen); einzelne Vorkommen können nicht gelöscht werden.'
+		);
+	}
 
 	await deleteIcs(connection, found.url, found.etag);
 	invalidatePanelCache();

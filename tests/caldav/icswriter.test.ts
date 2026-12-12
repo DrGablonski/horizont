@@ -2,6 +2,8 @@
 // orientieren sich am realen Verhalten (Zeitpunkte in UTC mit Z, kein SEQUENCE-
 // Bump, PRIORITY nur als Lösch-Fallback bei Kategorie-Änderung).
 import { describe, expect, it } from 'bun:test';
+import { msFromKey } from '$lib/dates';
+import type { EventRecurrence } from '$lib/types';
 import {
 	addOneDayToKey,
 	buildEventIcs,
@@ -224,6 +226,145 @@ describe('updateEventIcs', () => {
 		expect(text).toContain('UID:uid-1@test');
 		expect(text).toContain('UID:anderer-uid');
 		expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+	});
+});
+
+describe('buildEventIcs – Serie (RRULE)', () => {
+	const start = utcMs(2025, 3, 1, 10, 0);
+
+	it('schreibt RRULE:FREQ für jedes Wiederholungs-Intervall', () => {
+		const expected: [EventRecurrence, string][] = [
+			['daily', 'DAILY'],
+			['weekly', 'WEEKLY'],
+			['monthly', 'MONTHLY'],
+			['yearly', 'YEARLY']
+		];
+		for (const [rec, freq] of expected) {
+			const built = buildEventIcs(`uid-${rec}`, {
+				summary: 'S',
+				allDay: false,
+				startMs: start,
+				endMs: start + 3_600_000,
+				recurrence: rec
+			});
+			expect(lines(built.ics)).toContain(`RRULE:FREQ=${freq}`);
+		}
+	});
+
+	it('lässt RRULE weg, wenn keine Wiederholung angegeben ist', () => {
+		const built = buildEventIcs('uid-einfach', {
+			summary: 'S',
+			allDay: false,
+			startMs: start,
+			endMs: start + 3_600_000
+		});
+		expect(lines(built.ics).some(l => l.startsWith('RRULE'))).toBe(false);
+	});
+});
+
+describe('updateEventIcs – Vorkommen einer Serie (RECURRENCE-ID)', () => {
+	const serie = [
+		'BEGIN:VCALENDAR',
+		'VERSION:2.0',
+		'BEGIN:VEVENT',
+		'UID:serie',
+		'SUMMARY:Jour fixe',
+		'DTSTART:20250106T090000Z',
+		'DTEND:20250106T100000Z',
+		'RRULE:FREQ=WEEKLY',
+		'END:VEVENT',
+		'END:VCALENDAR'
+	].join('\r\n');
+	// Zweites Vorkommen der wöchentlichen Serie (Serienbeginn: 06.01. 09:00 UTC).
+	const zweites = utcMs(2025, 1, 13, 9, 0);
+
+	it('schreibt das genannte Vorkommen als Ausnahme; die Serie bleibt verankert', () => {
+		const up = updateEventIcs(serie, 'serie', {
+			summary: 'Jour fixe (verschoben)',
+			allDay: false,
+			startMs: zweites,
+			endMs: zweites + 3_600_000,
+			occurrenceMs: zweites
+		});
+		const l = lines(up.ics);
+		expect(up.ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+		expect(l).toContain('RECURRENCE-ID:20250113T090000Z');
+		expect(l).toContain('DTSTART:20250113T090000Z');
+		expect(l).toContain('DTEND:20250113T100000Z');
+		expect(l).toContain('SUMMARY:Jour fixe (verschoben)');
+		// Master unverändert: eigene Zeiten + RRULE + Alter Titel.
+		expect(l).toContain('RRULE:FREQ=WEEKLY');
+		expect(l).toContain('DTSTART:20250106T090000Z');
+		expect(l).toContain('SUMMARY:Jour fixe');
+	});
+
+	it('übernimmt die Dauer der Serie, wenn endMs fehlt', () => {
+		const up = updateEventIcs(serie, 'serie', {
+			summary: 'X',
+			allDay: false,
+			startMs: zweites,
+			occurrenceMs: zweites
+		});
+		const l = lines(up.ics);
+		expect(l).toContain('DTSTART:20250113T090000Z');
+		expect(l).toContain('DTEND:20250113T100000Z');
+		expect(up.fields.endMs).toBe(zweites + 3_600_000);
+	});
+
+	it('auch das erste Vorkommen wird zur Ausnahme (Serienbeginn wandert nicht)', () => {
+		const up = updateEventIcs(serie, 'serie', {
+			summary: 'X',
+			allDay: false,
+			startMs: utcMs(2025, 1, 6, 10, 0),
+			endMs: utcMs(2025, 1, 6, 11, 0),
+			occurrenceMs: utcMs(2025, 1, 6, 9, 0)
+		});
+		const l = lines(up.ics);
+		expect(l).toContain('RECURRENCE-ID:20250106T090000Z');
+		// Nur der Master trägt die RRULE — die Ausnahme nicht.
+		expect(l.filter(x => x === 'RRULE:FREQ=WEEKLY')).toHaveLength(1);
+		expect(up.ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+	});
+
+	it('erneute Änderung desselben Vorkommens aktualisiert die Ausnahme statt sie zu duplizieren', () => {
+		const input = {
+			summary: 'A',
+			allDay: false as const,
+			startMs: zweites,
+			endMs: zweites + 3_600_000,
+			occurrenceMs: zweites
+		};
+		const first = updateEventIcs(serie, 'serie', input);
+		const second = updateEventIcs(first.ics, 'serie', { ...input, summary: 'B' });
+		expect(second.ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+		const l = lines(second.ics);
+		expect(l.filter(x => x.startsWith('SUMMARY:'))).toEqual(['SUMMARY:Jour fixe', 'SUMMARY:B']);
+		expect(l.filter(x => x.startsWith('RECURRENCE-ID:'))).toHaveLength(1);
+	});
+
+	it('ganztägige Serie: RECURRENCE-ID und DTSTART als VALUE=DATE', () => {
+		const serieTag = [
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'BEGIN:VEVENT',
+			'UID:serie-tag',
+			'SUMMARY:Jour',
+			'DTSTART;VALUE=DATE:20250106',
+			'DTEND;VALUE=DATE:20250107',
+			'RRULE:FREQ=WEEKLY',
+			'END:VEVENT',
+			'END:VCALENDAR'
+		].join('\r\n');
+		const up = updateEventIcs(serieTag, 'serie-tag', {
+			summary: 'X',
+			allDay: true,
+			dayKey: '2025-01-13',
+			occurrenceMs: msFromKey('2025-01-13')
+		});
+		const l = lines(up.ics);
+		expect(l).toContain('RECURRENCE-ID;VALUE=DATE:20250113');
+		expect(l).toContain('DTSTART;VALUE=DATE:20250113');
+		expect(l).toContain('DTEND;VALUE=DATE:20250114');
 	});
 });
 

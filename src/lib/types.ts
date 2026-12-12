@@ -172,6 +172,9 @@ export interface CalendarUpdateInput {
 
 // ── Events ────────────────────────────────────────────────────────────────
 
+/** Wiederholungs-Intervall eines Serientermins (wird als RRULE:FREQ geschrieben). */
+export type EventRecurrence = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
 /**
  * Kalender-Termin (VEVENT) in Timeline/Archiv. `kind` fehlt hier immer —
  * nur Aufgaben tragen `kind: 'task'` (siehe TimelineTask). Ein etwaiges
@@ -190,6 +193,8 @@ export interface EventRecord {
 	endMs: number;
 	allDay: boolean;
 	kind?: 'event';
+	/** true = Vorkommen einer Terminserie (RRULE/Serie); false/fehlend = Einzeltermin. */
+	recurring?: boolean;
 }
 
 /**
@@ -271,6 +276,20 @@ export interface ArchiveMonth {
 	canPrev: boolean;
 	canNext: boolean;
 	configured: boolean;
+	error?: string;
+}
+
+/**
+ * Antwort auf GET /api/events?scope=search&q=… — Treffer aus allen sichtbaren
+ * Kalendern (Termine und Aufgaben) plus Workflows. Fehler einzelner
+ * Verbindungen blockieren die übrigen Treffer nicht (Sampler wie bei main/archiv).
+ */
+export interface SearchResponse {
+	/** Treffer: Termine und Aufgaben (Aufgaben tragen `kind: 'task'`). */
+	events: EventItem[];
+	workflows: Workflow[];
+	/** true = Treffer-Limit erreicht (Kurzfrist-Deckel, siehe panels.ts). */
+	truncated?: boolean;
 	error?: string;
 }
 
@@ -469,12 +488,32 @@ export interface EventUpdateInput {
 	endDateKey?: string;
 	startMs?: number;
 	endMs?: number;
+	/**
+	 * Serientermin: Beginn (startMs) des Vorkommens, das geändert werden soll
+	 * (aus dem Tool/der Ansicht übernehmen). Fehlt er bei einer Serie, wird die
+	 * Änderung mit 409 abgelehnt (Voll-Update der Serie wäre mehrdeutig).
+	 */
+	occurrenceMs?: number;
 }
 
 export interface EventCreateInput extends EventUpdateInput {
 	/** Zielkalender; fehlend = Standardkalender (sonst erster beschreibbarer Kalender). */
 	calendarId?: string;
+	/** Wiederholung (RRULE); fehlend = Einzeltermin. */
+	recurrence?: EventRecurrence;
 }
 
 // ── Calendars ─────────────────────────────────────────────────────────────
 // (Kalender-Typen siehe oben: CalDavCalendar, CalendarView, CalendarsResponse)
+
+// ── Server-Info (Headless-Admin: Geräte-Adresse) ─────────────────────────
+
+/** Antwort auf GET /api/server-info — Adresse-Kandidaten für die Admin-Seite. */
+export interface ServerInfoResponse {
+	/** Adresse, unter der der Browser die Seite erreichbar hat (Host-Header). */
+	origin: string;
+	/** true = origin ist localhost/127.0.0.1 — für andere Geräte so nicht nutzbar. */
+	isLoopback: boolean;
+	/** Geräte-taugliche Adressen (UMgebung HORIZONT_SERVER_URL bzw. LAN-IPs). */
+	addresses: string[];
+}

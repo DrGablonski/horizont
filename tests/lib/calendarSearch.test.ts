@@ -1,7 +1,7 @@
 // Monatsansicht (scope=month) und Suche (scope=search) der nativen Kalender.
 import { describe, expect, it, mock } from 'bun:test';
-import type { CalDavCalendar, CalDavConnection, Workflow } from '$lib/types';
 import { addDaysMs, msFromKey, todayKey, toIcsUtc } from '$lib/dates';
+import type { CalDavCalendar, CalDavConnection, Workflow } from '$lib/types';
 
 const calendars: CalDavCalendar[] = [
 	{ id: 'privat', name: 'Privat', color: '#00f', url: 'https://dav.test/privat/', writable: true }
@@ -76,8 +76,8 @@ describe('Suche', () => {
 
 	it('findet Termine weit in der Zukunft und Workflows über Schritte', async () => {
 		const res = await buildSearchResponse('search-user', [connection], 'zahnarzt', [workflow]);
-		expect(res.events.map((e) => e.uid)).toEqual(['fern']);
-		expect(res.workflows.map((w) => w.id)).toEqual(['wf1']);
+		expect(res.events.map(e => e.uid)).toEqual(['fern']);
+		expect(res.workflows.map(w => w.id)).toEqual(['wf1']);
 		expect(res.error).toBeUndefined();
 	});
 
@@ -94,7 +94,7 @@ describe('buildCalendarMonthResponse', () => {
 		const res = await buildCalendarMonthResponse('month-user', [connection], monthKey);
 		expect(res.monthKey).toBe(monthKey);
 		expect(res.canPrev && res.canNext).toBe(true);
-		const uids = res.days.flatMap((g) => g.events.map((e) => e.uid));
+		const uids = res.days.flatMap(g => g.events.map(e => e.uid));
 		expect(uids).toContain('fern');
 	});
 

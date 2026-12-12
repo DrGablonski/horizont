@@ -56,6 +56,52 @@ describe('icalToEventItems – Serien mit RECURRENCE-ID', () => {
 	});
 });
 
+describe('icalToEventItems – recurring-Flag', () => {
+	it('markiert jedes Vorkommen einer Serie als recurring', () => {
+		const serie = ics(
+			'BEGIN:VEVENT',
+			'UID:s',
+			'SUMMARY:Serie',
+			'DTSTART:20251201T090000Z',
+			'DTEND:20251201T100000Z',
+			'RRULE:FREQ=DAILY;COUNT=3',
+			'END:VEVENT'
+		);
+		const items = icalToEventItems([serie], calendar, Date.UTC(2025, 11, 1), Date.UTC(2025, 11, 10));
+		expect(items).toHaveLength(3);
+		expect(items.every(i => i.recurring === true)).toBe(true);
+	});
+
+	it('Einzeltermin → recurring false', () => {
+		const einzeln = ics(
+			'BEGIN:VEVENT',
+			'UID:e',
+			'SUMMARY:Einzeln',
+			'DTSTART:20251202T090000Z',
+			'DTEND:20251202T100000Z',
+			'END:VEVENT'
+		);
+		const items = icalToEventItems([einzeln], calendar, Date.UTC(2025, 11, 1), Date.UTC(2025, 11, 10));
+		expect(items).toHaveLength(1);
+		expect(items[0].recurring).toBe(false);
+	});
+
+	it('verwaiste Ausnahme (RECURRENCE-ID ohne Serie) → recurring true', () => {
+		const allein = ics(
+			'BEGIN:VEVENT',
+			'UID:x',
+			'RECURRENCE-ID:20251203T090000Z',
+			'SUMMARY:Ausnahme',
+			'DTSTART:20251203T140000Z',
+			'DTEND:20251203T150000Z',
+			'END:VEVENT'
+		);
+		const items = icalToEventItems([allein], calendar, Date.UTC(2025, 11, 1), Date.UTC(2025, 11, 10));
+		expect(items).toHaveLength(1);
+		expect(items[0].recurring).toBe(true);
+	});
+});
+
 describe('icalToTaskItems – Erledigt-Status', () => {
 	it('wertet STATUS:COMPLETED ohne COMPLETED-Zeitpunkt als erledigt', () => {
 		const t = icalToTaskItems(

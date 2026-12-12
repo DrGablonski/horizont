@@ -35,10 +35,14 @@ mock.module('$server/caldav/client', () => ({
 
 const { buildMainResponse } = await import('$server/lib/panels');
 
+// Eigene Verbindungs-Fixtures (id/URL): der Panel-Cache ist prozessweit und
+// schlüsselt die Kalenderauflösung nach Verbindung — andere Testdateien im
+// selben Lauf (z. B. calendarSearch.test.ts) würden sonst dieselben
+// Cache-Einträge mit ihren Kalendern liefern.
 const connection: CalDavConnection = {
-	id: 'conn1',
+	id: 'conn-panels-test',
 	name: 'V',
-	url: 'https://dav.test/',
+	url: 'https://panels.test/',
 	username: 'u',
 	password: 'p',
 	role: 'primary',

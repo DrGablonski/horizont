@@ -89,6 +89,11 @@ export function icalToEventItems(
 
 			const uid = str(ev.component?.getFirstPropertyValue?.('uid')) ?? 'n/a';
 			const allDay = Boolean(ev.startDate?.isDate);
+			// Serienvorkommen: RRULE/RDATE an der Quelle oder einzeln verschobenes
+			// Vorkommen (RECURRENCE-ID) — auch ohne Serie in derselben Ressource.
+			const recurring = Boolean(
+				v.hasProperty('rrule') || v.hasProperty('rdate') || v.hasProperty('recurrence-id')
+			);
 
 			const pushOccurrence = (start: IcalTimeLike) => {
 				let startMs: number;
@@ -121,7 +126,8 @@ export function icalToEventItems(
 					description,
 					startMs,
 					endMs,
-					allDay
+					allDay,
+					recurring
 				});
 			};
 
