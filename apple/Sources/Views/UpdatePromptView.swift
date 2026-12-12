@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Dialog für den Update-Hinweis: zeigt die Release-Notes und installiert nach
 /// Bestätigung selbst – oder verlinkt die Release-Seite, wenn der App-Ordner
-/// nicht schreibbar ist (dann zeigt er nur den Hinweis).
+/// nicht schreibbar ist oder die Installation/Signaturprüfung scheitert.
 struct UpdatePromptView: View {
 	@Environment(MacUpdater.self) private var updater
 
@@ -27,9 +27,25 @@ struct UpdatePromptView: View {
 					Spacer()
 					Button("Schließen") { updater.showPrompt = false }
 				}
+			case .manual(let release, let message):
+				Text("Manuell installieren")
+					.font(DS.Typo.cardTitle)
+				Text(message)
+					.font(DS.Typo.rowTitle)
+					.fixedSize(horizontal: false, vertical: true)
+				HStack {
+					Spacer()
+					Button("Schließen") { updater.showPrompt = false }
+					Button("Release-Seite öffnen") {
+						NSWorkspace.shared.open(release.pageURL)
+						updater.showPrompt = false
+					}
+					.keyboardShortcut(.defaultAction)
+					.primaryButton()
+				}
 			case .idle, .checking, .upToDate:
 				// Kann bei offenem Sheet nicht auftreten (Phase ist dort
-				// immer available/downloading/installing/failed).
+				// immer available/downloading/installing/failed/manual).
 				EmptyView()
 			}
 		}

@@ -12,6 +12,8 @@ struct HomeView: View {
 	}
 
 	@Environment(AppStore.self) private var store
+	@Environment(AuthStore.self) private var auth
+	@State private var showingCalendar = false
 	@State private var openPanels: [String: Bool] = [:]
 	@State private var selectedEvent: EventItem?
 	@State private var editingEvent: EventItem?
@@ -21,6 +23,10 @@ struct HomeView: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			SectionHeader("Horizont", subtitle: "Vergangenheit · Jetzt · Zukunft") {
+				Button("Kalender und Suche", systemImage: "calendar") { showingCalendar = true }
+					.labelStyle(.iconOnly)
+					.help("Kalender und Suche")
+					.keyboardShortcut("k")
 				AccentPillButton(title: "Neue Aufgabe", systemImage: "plus") {
 					openQuickAdd(.task)
 				}
@@ -46,6 +52,11 @@ struct HomeView: View {
 						actionTitle: "Erneut versuchen",
 						action: { Task { await store.loadHome() } })
 				}
+			}
+		}
+		.sheet(isPresented: $showingCalendar) {
+			if let client = auth.client {
+				HorizontCalendarView(client: client)
 			}
 		}
 		.sheet(item: $quickAdd) { kind in
@@ -90,6 +101,12 @@ struct HomeView: View {
 				calendarChips
 				if let err = store.homeError {
 					ErrorBanner(message: err, retry: { Task { await store.loadHome() } })
+					if let lastSync = store.lastSync {
+						Text("Angezeigt wird der Stand vom \(lastSync.formatted(date: .abbreviated, time: .shortened)).")
+							.font(.caption)
+							.foregroundStyle(DS.textSecondary)
+							.accessibilityIdentifier("home.lastSync")
+					}
 				}
 				if !home.configured {
 					Label(

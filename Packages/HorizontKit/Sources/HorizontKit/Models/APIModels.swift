@@ -57,6 +57,7 @@ public struct EventItem: Codable, Identifiable {
 	public var category: String?
 	public var categoryColor: String?
 	public var overdue: Bool?
+	public var recurring: Bool?  // Vorkommen einer Terminserie
 }
 
 /// Antwort von POST /api/tasks – entspricht dem Server-TaskItem

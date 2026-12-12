@@ -72,6 +72,13 @@ struct EventDetailView: View {
 					.font(.title3.weight(.semibold))
 					.foregroundStyle(isDone ? DS.textSecondary : DS.textPrimary)
 					.strikethrough(isDone)
+					.accessibilityAddTraits(.isHeader)
+					.accessibilityActions {
+						Button("Bearbeiten", action: startEditing)
+						if event.recurring != true {
+							Button("Löschen") { onRequestDelete(event) }
+						}
+					}
 				HStack(spacing: DS.Space.xs) {
 					Circle().fill(Color(hex: event.calendarColor)).frame(width: 6, height: 6)
 					Text(event.calendarName)
@@ -131,8 +138,20 @@ struct EventDetailView: View {
 	}
 
 	private var timeText: String {
-		if event.allDay { return "Ganztägig" }
-		return Fmt.time(event.startMs) + " – " + Fmt.time(event.endMs)
+		let series = event.recurring == true ? " · Serientermin" : ""
+		if event.allDay {
+			let range = EventDraft(startMs: event.startMs, endMs: event.endMs, allDay: true)
+			guard let last = range.endDateKey, last != range.dayKey,
+			      let date = Fmt.dayKey(last) else { return "Ganztägig" + series }
+			return "Ganztägig bis " + Self.dayFormatter.string(from: date) + series
+		}
+		let endsSameDay = Calendar.current.isDate(
+			Date(timeIntervalSince1970: Double(event.startMs) / 1000),
+			inSameDayAs: Date(timeIntervalSince1970: Double(event.endMs) / 1000))
+		let end = Date(timeIntervalSince1970: Double(event.endMs) / 1000)
+		return Fmt.time(event.startMs) + " – "
+			+ (endsSameDay ? "" : Self.dayFormatter.string(from: end) + ", ")
+			+ Fmt.time(event.endMs) + series
 	}
 
 	private var dayKeyFromStart: String {
@@ -219,14 +238,21 @@ struct EventDetailView: View {
 				.buttonStyle(.bordered)
 				.buttonBorderShape(.capsule)
 
-				Button(role: .destructive) {
-					onRequestDelete(event)
-				} label: {
-					Label("Löschen", systemImage: "trash")
-						.frame(maxWidth: .infinity)
+				if event.recurring != true {
+					Button(role: .destructive) {
+						onRequestDelete(event)
+					} label: {
+						Label("Löschen", systemImage: "trash")
+							.frame(maxWidth: .infinity)
+					}
+					.buttonStyle(.bordered)
+					.buttonBorderShape(.capsule)
 				}
-				.buttonStyle(.bordered)
-				.buttonBorderShape(.capsule)
+			}
+			if event.recurring == true {
+				Text("Serientermine lassen sich hier nicht löschen.")
+					.font(DS.Typo.meta)
+					.foregroundStyle(DS.textSecondary)
 			}
 		}
 	}

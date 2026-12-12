@@ -298,6 +298,7 @@ private struct AccountPage: View {
 		case .upToDate: return ("Horizont ist aktuell.", false)
 		case .available(let release): return ("\(release.title) verfügbar", false)
 		case .failed(let message): return (message, true)
+		case .manual(_, let message): return (message, true)
 		default: return ("", false)
 		}
 	}

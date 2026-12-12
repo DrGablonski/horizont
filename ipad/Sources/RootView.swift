@@ -95,6 +95,10 @@ struct PadMainView: View {
 		// oder von anderen Geräten übernehmen. Beim ersten Start laden die Views
 		// selbst – solange noch keine Daten da sind, wird hier nicht doppelt
 		// nachgeladen.
+		// Tageswechsel (Mitternacht): „Heute" und die Panels neu berechnen lassen.
+		.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+			Task { await store.loadHome() }
+		}
 		.onChange(of: scenePhase) { _, phase in
 			guard phase == .active,
 			      store.home != nil || !store.workflows.isEmpty else { return }

@@ -28,79 +28,105 @@ final class AuthStore {
 		Task { await restore() }
 	}
 
-	/// Versucht, die gespeicherte Session (Cookie) wiederzuverwenden,
-	/// sonst Still-Login mit den Keychain-Zugangsdaten.
-	func restore() async {
-		guard !serverURL.isEmpty, let url = Self.normalize(serverURL) else {
-			status = .guest
-			return
-		}
-		let api = APIClient(serverURL: url)
-		// 1.) Session-Cookie reicht, wenn der Server die Session noch kennt.
-		if let me = try? await api.me() {
-			self.client = api
-			self.user = me
-			self.status = .authenticated
-			shareWidgetCredentials(url)
-			ReminderEngine.shared.start(client: api)
-			return
-		}
-		// 2.) Still-Login mit gespeicherten Zugangsdaten.
+	private func restore() async {
+		guard let url = Self.normalize(serverURL) else { status = .guest; return }
 		guard let username = Keychain.get("username"),
-		      let password = Keychain.get("password") else {
-			status = .guest
-			// Ohne Zugangsdaten kann die Widget-Extension nichts speichern –
-			// alten Snapshot leeren und Widgets auf Leerzustand setzen.
-			WidgetBridge.signOut(groupID: AppGroup.id)
+		      let password = Keychain.get("password"),
+		      Keychain.get("loginServer").map({ $0 == url.absoluteString }) ?? true else {
+			// Auch Server mit vorgelagerter Anmeldung können /me direkt beantworten.
+			let api = APIClient(serverURL: url, account: "")
+			guard let me = try? await api.me() else { status = .guest; return }
+			client = api
+			user = me
+			status = .authenticated
 			return
 		}
 		do {
-			let u = try await api.login(username: username, password: password)
-			self.client = api
-			self.user = u
-			self.status = .authenticated
-			shareWidgetCredentials(url)
-			ReminderEngine.shared.start(client: api)
+			try await connect(url, username, password, restoring: true)
+		} catch APIError.unauthorized {
+			SnapshotStore.remove(SnapshotStore.key(url, username))
+			clearSession()
 		} catch {
-			self.status = .guest
+			status = .guest
+			WidgetBridge.signOut(groupID: AppGroup.id)
 		}
 	}
 
 	func login(server: String, username: String, password: String) async throws {
 		guard let url = Self.normalize(server) else {
-			throw APIError.server("Bitte gültige Server-URL angeben (z. B. http://server.example:3001).")
+			throw APIError.server("Bitte gültige Server-URL angeben.")
 		}
-		let api = APIClient(serverURL: url)
-		let u = try await api.login(username: username, password: password)
-		self.serverURL = server.trimmingCharacters(in: .whitespacesAndNewlines)
-		Keychain.set("username", value: username)
-		Keychain.set("password", value: password)
-		self.client = api
-		self.user = u
-		self.status = .authenticated
+		try await connect(url, username, password, restoring: false)
+	}
+
+	private func connect(_ url: URL, _ username: String, _ password: String, restoring: Bool) async throws {
+		let api = APIClient(serverURL: url, account: username)
+		let key = SnapshotStore.key(url, username)
+		let cached = SnapshotStore.load(AppUser.self, name: "user", serverBase: key)
+		let current: AppUser
+		do {
+			current = try await api.login(username: username, password: password)
+			if cached?.id != current.id {
+				SnapshotStore.remove(key)
+				WidgetBridge.signOut(groupID: AppGroup.id)
+			}
+			SnapshotStore.remove(url.absoluteString)
+			SnapshotStore.save(current, name: "user", serverBase: key)
+		} catch APIError.network(let message) {
+			guard restoring, let cached else { throw APIError.network(message) }
+			current = cached
+		}
+		await api.onUnauthorized { [weak self, weak api] in
+			guard let self, let api else { throw APIError.unauthorized }
+			try await self.reauthenticate(api, expectedID: current.id)
+		}
+		serverURL = url.absoluteString
+		Keychain.set("loginServer", value: url.absoluteString)
+		if !restoring {
+			Keychain.set("username", value: username)
+			Keychain.set("password", value: password)
+		}
+		SnapshotStore.activeSession = api.sessionID
+		client = api
+		user = current
+		status = .authenticated
 		WidgetBridge.saveCredentials(groupID: AppGroup.id, serverURL: url,
 		                             username: username, password: password)
 		ReminderEngine.shared.start(client: api)
 	}
 
+	private func reauthenticate(_ api: APIClient, expectedID: String) async throws {
+		guard client === api, let username = api.account,
+		      let password = Keychain.get("password") else { throw APIError.unauthorized }
+		do {
+			let refreshed = try await api.login(username: username, password: password)
+			guard client === api, refreshed.id == expectedID else { throw APIError.unauthorized }
+			user = refreshed
+		} catch APIError.unauthorized {
+			if client === api { clearSession() }
+			throw APIError.unauthorized
+		}
+	}
+
 	func logout() async {
+		let previous = client
+		clearSession()
+		try? await previous?.logout()
+	}
+
+	private func clearSession() {
 		ReminderEngine.shared.stop()
-		try? await client?.logout()
+		if let api = client, let account = api.account {
+			SnapshotStore.remove(SnapshotStore.key(api.baseURL, account))
+		}
+		SnapshotStore.activeSession = nil
+		Keychain.delete("loginServer")
 		Keychain.delete("username")
 		Keychain.delete("password")
 		client = nil
 		user = nil
 		status = .guest
 		WidgetBridge.signOut(groupID: AppGroup.id)
-	}
-
-	/// Server-URL + Keychain-Zugangsdaten mit der Widget-Extension teilen
-	/// (nur wenn Zugangsdaten vorhanden – z. B. Still-Login- oder Cookie-Pfad).
-	private func shareWidgetCredentials(_ url: URL) {
-		guard let username = Keychain.get("username"),
-		      let password = Keychain.get("password") else { return }
-		WidgetBridge.saveCredentials(groupID: AppGroup.id, serverURL: url,
-		                             username: username, password: password)
 	}
 
 	/// http(s) ergänzen, Slash am Ende ab.

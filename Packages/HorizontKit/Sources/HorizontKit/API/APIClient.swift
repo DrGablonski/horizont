@@ -5,15 +5,19 @@ import FoundationNetworking
 #endif
 
 /// HTTP-Client für die Horizont-API.
-/// Auth: Session-Cookie (vom Login) im gemeinsamen Cookie-Storage.
-/// Bei 401 meldet sich AuthStore ab bzw. loggt still neu ein.
+/// Die Apps verwenden einen eigenen Cookie-Speicher pro Anmeldung.
 public final class APIClient {
 	public let baseURL: URL
 	private let session: URLSession
 
-	public init(serverURL: URL) {
+	private let recovery = SessionRecovery()
+	public let account: String?
+	public let sessionID = UUID()
+
+	public init(serverURL: URL, account: String? = nil) {
+		self.account = account
 		self.baseURL = serverURL
-		let config = URLSessionConfiguration.default
+		let config = account == nil ? URLSessionConfiguration.default : .ephemeral
 		config.httpAdditionalHeaders = ["Accept": "application/json"]
 		config.timeoutIntervalForRequest = 20
 		self.session = URLSession(configuration: config)
@@ -32,6 +36,23 @@ public final class APIClient {
 			req.httpBody = try JSONSerialization.data(withJSONObject: body)
 			req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 		}
+		let revision = await recovery.revision
+		do {
+			return try await perform(req)
+		} catch APIError.unauthorized {
+			guard path != "/api/auth/login", path != "/api/auth/logout",
+			      url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port
+			else { throw APIError.unauthorized }
+			try await recovery.renew(after: revision)
+			return try await perform(req)
+		}
+	}
+
+	public func onUnauthorized(_ action: @escaping () async throws -> Void) async {
+		await recovery.install(action)
+	}
+
+	private func perform(_ req: URLRequest) async throws -> Data {
 		let data: Data
 		let response: URLResponse
 		do {
@@ -184,13 +205,17 @@ public final class APIClient {
 	public func updateEvent(calendarId: String, uid: String, summary: String,
 	                 allDay: Bool, dayKey: String? = nil, startMs: Int? = nil,
 	                 endMs: Int? = nil, location: String? = nil,
-	                 description: String? = nil) async throws -> EventItem {
+	                 description: String? = nil, endDateKey: String? = nil,
+	                 occurrenceMs: Int? = nil) async throws -> EventItem {
 		var body: [String: Any] = ["summary": summary, "allDay": allDay]
 		if let dayKey { body["dayKey"] = dayKey }
 		if let startMs { body["startMs"] = startMs }
 		if let endMs { body["endMs"] = endMs }
 		if let location { body["location"] = location }
 		if let description { body["description"] = description }
+		if let endDateKey { body["endDateKey"] = endDateKey }
+		// Serientermin: ursprünglicher Beginn des Vorkommens, das geändert wird.
+		if let occurrenceMs { body["occurrenceMs"] = occurrenceMs }
 		return try await send("/api/events/\(calendarId)/\(uid)", method: "PATCH", body: body)
 	}
 
@@ -213,16 +238,23 @@ public final class APIClient {
 		_ = try await raw("/api/events/\(calendarId)/\(uid)", method: "DELETE")
 	}
 
-	/// Termin anlegen (POST /api/events). dayKey = 'YYYY-MM-DD', startMs optional für Ganztags=false.
+	/// Termin anlegen (POST /api/events). dayKey = 'YYYY-MM-DD'; mit Uhrzeit
+	/// verlangt der Server startMs und endMs (ohne endMs: eine Stunde).
+	/// calendarId = nil ⇒ der Server wählt das Standardziel.
 	@discardableResult
-	public func createEvent(summary: String, calendarId: String, dayKey: String,
+	public func createEvent(summary: String, calendarId: String?, dayKey: String,
 	                 allDay: Bool, startMs: Int? = nil, location: String? = nil,
-	                 description: String? = nil) async throws -> EventItem {
-		var body: [String: Any] = [
-			"summary": summary, "calendarId": calendarId,
-			"dayKey": dayKey, "allDay": allDay
-		]
-		if let startMs { body["startMs"] = startMs }
+	                 description: String? = nil, endMs: Int? = nil,
+	                 endDateKey: String? = nil,
+	                 recurrence: EventRecurrence? = nil) async throws -> EventItem {
+		var body: [String: Any] = ["summary": summary, "dayKey": dayKey, "allDay": allDay]
+		if let calendarId { body["calendarId"] = calendarId }
+		if let startMs {
+			body["startMs"] = startMs
+			body["endMs"] = endMs ?? startMs + Int(EventDraft.defaultDuration) * 1000
+		}
+		if let endDateKey { body["endDateKey"] = endDateKey }
+		if let recurrence { body["recurrence"] = recurrence.rawValue }
 		if let location { body["location"] = location }
 		if let description { body["description"] = description }
 		return try await send("/api/events", method: "POST", body: body)
@@ -378,5 +410,27 @@ public final class APIClient {
 	private func send<T: Decodable>(_ type: T.Type, from path: String,
 	                                method: String, body: [String: Any]? = nil) async throws -> T {
 		try await send(path, method: method, body: body)
+	}
+}
+
+/// Gleichzeitige 401-Antworten teilen sich eine Anmeldung, auch bei verspäteter Antwort.
+private actor SessionRecovery {
+	private(set) var revision = 0
+	private var action: (() async throws -> Void)?
+	private var pending: Task<Void, Error>?
+
+	func install(_ action: @escaping () async throws -> Void) {
+		self.action = action
+	}
+
+	func renew(after previous: Int) async throws {
+		guard previous == revision else { return }
+		guard let action else { throw APIError.unauthorized }
+		if let pending { return try await pending.value }
+		let task = Task { try await action() }
+		pending = task
+		defer { pending = nil }
+		try await task.value
+		revision += 1
 	}
 }

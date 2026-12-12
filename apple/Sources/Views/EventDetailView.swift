@@ -42,7 +42,13 @@ struct EventDetailView: View {
 					taskActionRow
 				}
 				Divider()
-				deleteRow
+				if event.recurring == true {
+					Text("Serientermine lassen sich hier nicht löschen.")
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
+				} else {
+					deleteRow
+				}
 			}
 			.padding(DS.Space.lg)
 		}
@@ -73,6 +79,13 @@ struct EventDetailView: View {
 					.font(.title3.weight(.semibold))
 					.foregroundStyle(isDone ? DS.textSecondary : DS.textPrimary)
 					.strikethrough(isDone)
+					.accessibilityAddTraits(.isHeader)
+					.accessibilityActions {
+						Button("Bearbeiten", action: startEditing)
+						if event.recurring != true {
+							Button("Löschen") { onRequestDelete(event) }
+						}
+					}
 				Text(event.calendarName)
 					.font(DS.Typo.meta)
 					.foregroundStyle(DS.textTertiary)
@@ -126,8 +139,20 @@ struct EventDetailView: View {
 	}
 
 	private var timeText: String {
-		if event.allDay { return "Ganztägig" }
-		return Fmt.time(event.startMs) + " – " + Fmt.time(event.endMs)
+		let series = event.recurring == true ? " · Serientermin" : ""
+		if event.allDay {
+			let range = EventDraft(startMs: event.startMs, endMs: event.endMs, allDay: true)
+			guard let last = range.endDateKey, last != range.dayKey,
+			      let date = Fmt.dayKey(last) else { return "Ganztägig" + series }
+			return "Ganztägig bis " + Self.dayFormatter.string(from: date) + series
+		}
+		let endsSameDay = Calendar.current.isDate(
+			Date(timeIntervalSince1970: Double(event.startMs) / 1000),
+			inSameDayAs: Date(timeIntervalSince1970: Double(event.endMs) / 1000))
+		let end = Date(timeIntervalSince1970: Double(event.endMs) / 1000)
+		return Fmt.time(event.startMs) + " – "
+			+ (endsSameDay ? "" : Self.dayFormatter.string(from: end) + ", ")
+			+ Fmt.time(event.endMs) + series
 	}
 
 	private var dayKeyFromStart: String {

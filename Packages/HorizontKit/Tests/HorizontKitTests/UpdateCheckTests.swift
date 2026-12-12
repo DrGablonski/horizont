@@ -62,6 +62,58 @@ final class UpdateCheckTests: XCTestCase {
 		XCTAssertNil(UpdateCheck.asset(in: r, prefix: "HorizontiPad-", suffix: ".ipa"))
 	}
 
+	func testHerausgeberAnforderung() throws {
+		let text = try XCTUnwrap(UpdatePublisher.requirement(bundleID: "de.hott.horizont"))
+		XCTAssertTrue(text.hasPrefix("anchor apple generic and identifier \"de.hott.horizont\""))
+		XCTAssertTrue(text.contains("certificate leaf[subject.OU] = \"2BKRSMQG7C\""))
+		XCTAssertTrue(text.hasSuffix(" and notarized"))
+		XCTAssertNil(UpdatePublisher.requirement(bundleID: "a\" or anchor apple"))
+		XCTAssertNil(UpdatePublisher.requirement(bundleID: "de.hott.horizont", teamID: ""))
+	}
+
+	#if os(macOS)
+	func testUnsignierteUndFremdeAppsSindNichtVertrauenswuerdig() throws {
+		let fm = FileManager.default
+		let app = fm.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).app")
+		try fm.createDirectory(at: app, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: app) }
+		XCTAssertFalse(UpdatePublisher.isTrusted(appURL: app, bundleID: "de.hott.horizont"))
+		// Gültig signiert, aber nicht von unserem Team.
+		let system = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+		XCTAssertFalse(UpdatePublisher.isTrusted(appURL: system, bundleID: "com.apple.calculator"))
+	}
+	#endif
+
+	#if os(macOS) || os(Linux)
+	func testTauschSkriptErsetztUndStelltWiederHer() throws {
+		// open klappt → neue App; open schlägt fehl → alte App zurück.
+		XCTAssertEqual(try tausche(openStatus: 0), "neu")
+		XCTAssertEqual(try tausche(openStatus: 1), "alt")
+	}
+
+	/// Führt das Skript mit ersetztem `open` aus und liefert den Inhalt am Ziel.
+	private func tausche(openStatus: Int) throws -> String {
+		let fm = FileManager.default
+		let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: dir) }
+		let old = dir.appendingPathComponent("Alt App.app")
+		let new = dir.appendingPathComponent(".neu.app")
+		try "alt".write(to: old, atomically: true, encoding: .utf8)
+		try "neu".write(to: new, atomically: true, encoding: .utf8)
+
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: "/bin/sh")
+		// PID 999999999 läuft nicht; `open` wird durch eine Shell-Funktion ersetzt.
+		process.arguments = ["-c", "open() { return \(openStatus); }\n" + UpdateInstallScript.script,
+		                     "sh", "999999999", old.path, new.path]
+		try process.run()
+		process.waitUntilExit()
+		XCTAssertFalse(fm.fileExists(atPath: new.path))
+		return try String(contentsOf: old, encoding: .utf8)
+	}
+	#endif
+
 	/// Antwortformat der GitHub-API: drei gültige Builds plus Draft,
 	/// Prerelease, Fremd-Tag und ein Asset von evil.example.com.
 	private var releasesJSON: String {

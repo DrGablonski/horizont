@@ -40,6 +40,15 @@ struct EventRowView: View {
 					.strikethrough(isDone)
 					.foregroundStyle(isDone ? DS.textSecondary : DS.textPrimary)
 					.lineLimit(2)
+					// VoiceOver: Aktionen am Titel, ohne die Zeile umzubauen.
+					.accessibilityActions {
+						if let onSelect {
+							Button("Details anzeigen", action: onSelect)
+						}
+						if isTask {
+							Button(isDone ? "Wieder öffnen" : "Abhaken", action: toggle)
+						}
+					}
 
 				if hasMeta {
 					metaRow
@@ -81,17 +90,19 @@ struct EventRowView: View {
 		}
 	}
 
+	private func toggle() {
+		guard !toggling else { return }
+		toggling = true
+		Task {
+			await onToggle()
+			toggling = false
+		}
+	}
+
 	/// Großer Kreis-Button zum Abhaken (44 pt Touch-Ziel) mit animiertem
 	/// Füllwechsel; während des Speicherns gesperrt und leicht verkleinert.
 	private var toggleButton: some View {
-		Button {
-			guard !toggling else { return }
-			toggling = true
-			Task {
-				await onToggle()
-				toggling = false
-			}
-		} label: {
+		Button(action: toggle) {
 			Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
 				.font(.system(size: 22, weight: .regular))
 				.foregroundStyle(isDone ? DS.success : Color(hex: event.categoryColor))
@@ -101,6 +112,7 @@ struct EventRowView: View {
 		}
 		.buttonStyle(.plain)
 		.disabled(toggling)
+		.accessibilityLabel((isDone ? "Wieder öffnen: " : "Abhaken: ") + event.summary)
 		.animation(.spring(response: 0.25, dampingFraction: 0.6), value: isDone)
 		.animation(.easeOut(duration: 0.15), value: toggling)
 	}

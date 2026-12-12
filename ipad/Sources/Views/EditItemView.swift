@@ -27,8 +27,7 @@ struct EditItemView: View {
 
 	// Termin-Felder
 	@State private var location: String
-	@State private var isAllDay: Bool
-	@State private var eventDate: Date
+	@State private var draft: EventDraft
 
 	@FocusState private var summaryFocused: Bool
 
@@ -49,8 +48,8 @@ struct EditItemView: View {
 		_hasDueDate = State(initialValue: event.dueKey != nil)
 		_dueDate = State(initialValue: event.dueKey.flatMap(Fmt.dayKey) ?? start)
 		_location = State(initialValue: event.location ?? "")
-		_isAllDay = State(initialValue: event.allDay)
-		_eventDate = State(initialValue: start)
+		_draft = State(initialValue: EventDraft(
+			startMs: event.startMs, endMs: event.endMs, allDay: event.allDay))
 	}
 
 	/// Farbpunkt zu einem Hex-Wert – nutzt Color(hex:) aus Theme.swift.
@@ -129,7 +128,7 @@ struct EditItemView: View {
 					}
 				}
 			} else {
-				// MARK: Termin – Ort + Datum/Uhrzeit (Ganztägig-Schalter)
+				// MARK: Termin – Ort + Beginn/Ende (Ganztägig-Schalter)
 
 				VStack(alignment: .leading, spacing: DS.Space.xs) {
 					fieldLabel("Ort")
@@ -138,16 +137,30 @@ struct EditItemView: View {
 
 				VStack(alignment: .leading, spacing: DS.Space.xs) {
 					HStack(spacing: DS.Space.sm) {
-						fieldLabel("Termin am")
+						fieldLabel("Zeitraum")
 						Spacer(minLength: DS.Space.sm)
-						Toggle("Ganztägig", isOn: $isAllDay)
+						Toggle("Ganztägig", isOn: $draft.allDay)
 							.font(DS.Typo.meta)
 							.toggleStyle(.switch)
 							.controlSize(.mini)
 					}
-					DatePicker("", selection: $eventDate,
-					           displayedComponents: isAllDay ? [.date] : [.date, .hourAndMinute])
-						.labelsHidden()
+					DatePicker("Beginn", selection: Binding(get: { draft.start }, set: { draft.setStart($0) }),
+					           displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+						.accessibilityIdentifier("event.start")
+					DatePicker("Ende", selection: $draft.end,
+					           displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+						.accessibilityIdentifier("event.end")
+					if let message = draft.validationError {
+						Text(message)
+							.font(DS.Typo.meta)
+							.foregroundStyle(DS.danger)
+					}
+				}
+
+				if event.recurring == true {
+					Text("Serientermin – die Änderung gilt nur für diesen Termin.")
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
 				}
 			}
 
@@ -192,6 +205,7 @@ struct EditItemView: View {
 
 	private var canSave: Bool {
 		!summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			&& (isTask || draft.validationError == nil)
 	}
 
 	private func save() {
@@ -211,16 +225,11 @@ struct EditItemView: View {
 					event, summary: trimmed, category: category, dueKey: dueKey,
 					clearDue: clearDue, clearCategory: clearCategory)
 			} else {
-				// dayKey = yyyy-MM-dd; startMs nur bei Uhrzeit als Epoch-ms.
-				// endMs wird nicht gesendet (der Store übergibt nil an die API) –
-				// das bestehende Ende bleibt unverändert.
-				let dayKey = Fmt.dayKeyFormatter.string(from: eventDate)
-				let startMs = isAllDay
-					? nil : Int((eventDate.timeIntervalSince1970 * 1000).rounded())
 				let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
 				failure = await store.updateEventEdit(
-					event, summary: trimmed, allDay: isAllDay, dayKey: dayKey,
-					startMs: startMs, location: loc.isEmpty ? nil : loc)
+					event, summary: trimmed, allDay: draft.allDay, dayKey: draft.dayKey,
+					startMs: draft.startMs, location: loc.isEmpty ? nil : loc,
+					endMs: draft.endMs, endDateKey: draft.endDateKey)
 			}
 			saving = false
 			if let failure {

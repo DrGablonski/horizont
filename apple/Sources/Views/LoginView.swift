@@ -16,6 +16,9 @@ struct LoginView: View {
 		case server, user, password
 	}
 
+	private let serverHint =
+		"Adresse mit http:// oder https://. Ohne Angabe wird HTTPS verwendet – im Heimnetz meist http://."
+
 	private var canSubmit: Bool {
 		!busy && !server.isEmpty && !username.isEmpty && !password.isEmpty
 	}
@@ -40,8 +43,14 @@ struct LoginView: View {
 									#endif
 									.focused($focusedField, equals: .server)
 									.accessibilityIdentifier("login.server")
+									.accessibilityHint(serverHint)
 									.onSubmit { focusedField = .user }
 							}
+							Text(serverHint)
+								.font(DS.Typo.meta)
+								.foregroundStyle(DS.textSecondary)
+								.fixedSize(horizontal: false, vertical: true)
+								.frame(maxWidth: .infinity, alignment: .leading)
 							FieldRow(title: "Benutzername", systemImage: "person",
 							         focused: focusedField == .user) {
 								TextField("Benutzername", text: $username,
@@ -137,7 +146,11 @@ struct LoginView: View {
 			do {
 				try await auth.login(server: server, username: username, password: password)
 			} catch {
-				errorText = error.localizedDescription
+				var message = error.localizedDescription
+				if !server.contains("://") {
+					message += " Tipp: Läuft der Server ohne TLS, http:// vor die Adresse setzen."
+				}
+				errorText = message
 			}
 			busy = false
 		}

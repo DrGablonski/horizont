@@ -63,6 +63,10 @@ struct SettingsView: View {
 				}
 			}
 
+			Section("Erinnerungen") {
+				TerminReminderControls(home: store.home)
+			}
+
 			Section("App") {
 				NavigationLink {
 					NotifyPage()

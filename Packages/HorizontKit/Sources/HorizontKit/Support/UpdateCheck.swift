@@ -3,6 +3,9 @@ import Foundation
 // Linux (swift-corelibs-foundation): URLSession liegt in FoundationNetworking.
 import FoundationNetworking
 #endif
+#if os(macOS)
+import Security
+#endif
 
 /// Ein veröffentlichter Build auf GitHub (Tag `build-<N>`).
 public struct UpdateRelease: Equatable, Sendable {
@@ -133,4 +136,69 @@ public enum UpdateCheck {
 			case size
 		}
 	}
+}
+
+/// Kryptografische Herausgeberprüfung für das macOS-Selbstupdate: Installiert
+/// wird nur, was mit der Developer ID unseres Teams signiert und von Apple
+/// notarisiert ist. Ad-hoc-Signaturen belegen keinen Herausgeber.
+public enum UpdatePublisher {
+	/// Apple-Team, das Horizont veröffentlicht (wie `DEVELOPMENT_TEAM`).
+	public static let teamID = "2BKRSMQG7C"
+
+	/// Code-Signing-Anforderung; nil bei Werten, die die Syntax aufbrechen könnten.
+	public static func requirement(bundleID: String, teamID: String = teamID) -> String? {
+		func valid(_ s: String) -> Bool {
+			!s.isEmpty && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
+		}
+		guard valid(bundleID), valid(teamID) else { return nil }
+		return [
+			"anchor apple generic",
+			"identifier \"\(bundleID)\"",
+			// Developer-ID-Zwischenzertifikat und Developer-ID-Application-Blatt.
+			"certificate 1[field.1.2.840.113635.100.6.2.6] exists",
+			"certificate leaf[field.1.2.840.113635.100.6.1.13] exists",
+			"certificate leaf[subject.OU] = \"\(teamID)\"",
+			"notarized",
+		].joined(separator: " and ")
+	}
+
+	#if os(macOS)
+	/// Prüft Signatur, Unversehrtheit (inkl. Widget-Extension) und Herausgeber.
+	/// Jeder Fehler – auch „nicht prüfbar“ – ergibt false.
+	public static func isTrusted(appURL: URL, bundleID: String) -> Bool {
+		var code: SecStaticCode?
+		var req: SecRequirement?
+		guard let text = requirement(bundleID: bundleID),
+		      SecStaticCodeCreateWithPath(appURL as CFURL, [], &code) == errSecSuccess,
+		      SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess,
+		      let code, let req else { return false }
+		let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate
+			| kSecCSCheckNestedCode)
+		return SecStaticCodeCheckValidity(code, flags, req) == errSecSuccess
+	}
+	#endif
+}
+
+/// Tausch-Skript des macOS-Selbstupdates (`sh -c script sh PID ALT NEU`).
+/// NEU liegt bereits geprüft neben ALT, das Verschieben ist damit atomar;
+/// schlägt etwas fehl, wird die bisherige App wiederhergestellt und gestartet.
+public enum UpdateInstallScript {
+	public static let script = """
+	PID="$1"; OLD="$2"; NEW="$3"
+	n=0
+	while kill -0 "$PID" 2>/dev/null; do
+	  n=$((n+1))
+	  if [ "$n" -gt 300 ]; then rm -rf "$NEW"; exit 1; fi
+	  sleep 0.2
+	done
+	BAK="$OLD.alt-$PID"
+	if ! mv "$OLD" "$BAK"; then rm -rf "$NEW"; open "$OLD"; exit 1; fi
+	if mv "$NEW" "$OLD"; then
+	  if open "$OLD"; then rm -rf "$BAK"; exit 0; fi
+	  rm -rf "$OLD"
+	fi
+	mv "$BAK" "$OLD" && open "$OLD"
+	rm -rf "$NEW"
+	exit 1
+	"""
 }

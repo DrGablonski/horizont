@@ -30,6 +30,8 @@ struct HomeView: View {
 	}
 
 	@Environment(AppStore.self) private var store
+	@Environment(AuthStore.self) private var auth
+	@State private var showingCalendar = false
 	@State private var openPanels: [String: Bool] = [:]
 	@State private var selectedEvent: EventItem?
 	@State private var deleteCandidate: EventItem?
@@ -68,6 +70,16 @@ struct HomeView: View {
 		}
 		.navigationTitle("Horizont")
 		.navigationBarTitleDisplayMode(.large)
+		.toolbar {
+			ToolbarItem(placement: .primaryAction) {
+				Button("Kalender und Suche", systemImage: "calendar") { showingCalendar = true }
+			}
+		}
+		.sheet(isPresented: $showingCalendar) {
+			if let client = auth.client {
+				HorizontCalendarView(client: client)
+			}
+		}
 		.sheet(item: $selectedEvent) { event in
 			// Immer die aktuelle Version aus dem Store zeigen (nach Abhaken/Bearbeiten).
 			EventDetailSheet(event: currentEvent(withID: event.id) ?? event)
@@ -145,6 +157,13 @@ struct HomeView: View {
 				Section {
 					ErrorBanner(message: err, retry: { Task { await store.loadHome() } })
 						.listRowBackground(DS.card)
+					if let lastSync = store.lastSync {
+						Text("Angezeigt wird der Stand vom \(lastSync.formatted(date: .abbreviated, time: .shortened)).")
+							.font(.caption)
+							.foregroundStyle(DS.textSecondary)
+							.accessibilityIdentifier("home.lastSync")
+							.listRowBackground(DS.card)
+					}
 				}
 			}
 

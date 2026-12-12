@@ -119,6 +119,10 @@ struct MacMainView: View {
 		.environment(store)
 		.background(WindowChromeAccessor().frame(width: 0, height: 0))
 		.task { await store.prefetchIfNeeded() }
+		// Tageswechsel (Mitternacht): „Heute" und die Panels neu berechnen lassen.
+		.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+			Task { await store.loadHome() }
+		}
 		.onReceive(NotificationCenter.default.publisher(for: NavCmd.select)) { note in
 			// Commands posten den Section-Index (Reihenfolge = allCases).
 			if let index = note.object as? Int,

@@ -22,8 +22,8 @@ struct QuickAddTaskView: View {
 	@State private var category: String?
 	@State private var hasDueDate = false
 	@State private var dueDate = Date()
-	@State private var eventDate = Date()
-	@State private var isAllDay = false
+	@State private var draft = EventDraft(start: Date())
+	@State private var recurrence: EventRecurrence?
 	@State private var error: String?
 	@State private var saving = false
 
@@ -36,6 +36,13 @@ struct QuickAddTaskView: View {
 	/// (Button „Neuer Termin“ auf der Startseite).
 	init(initialEvent: Bool = false) {
 		_mode = State(initialValue: initialEvent ? .event : .task)
+	}
+
+	/// Vorauswahl: Standardkalender, sonst erster beschreibbarer Kalender.
+	private func selectWritableCalendar() {
+		guard !writableCalendars.contains(where: { $0.id == calendarId }) else { return }
+		calendarId = writableCalendars.first(where: \.isDefault)?.id
+			?? writableCalendars.first?.id ?? ""
 	}
 
 	/// Farbpunkt zu einem Hex-Wert – nutzt den bestehenden Helfer Color(hex:) aus Theme.swift
@@ -136,20 +143,40 @@ struct QuickAddTaskView: View {
 					}
 				}
 			} else {
-				// MARK: Termin – Datum + Uhrzeit, bei Ganztägig ohne Uhrzeit
+				// MARK: Termin – Beginn, Ende, Wiederholung
 
 				VStack(alignment: .leading, spacing: DS.Space.xs) {
 					HStack(spacing: DS.Space.sm) {
-						fieldLabel("Termin am")
+						fieldLabel("Zeitraum")
 						Spacer(minLength: DS.Space.sm)
-						Toggle("Ganztägig", isOn: $isAllDay)
+						Toggle("Ganztägig", isOn: $draft.allDay)
 							.font(DS.Typo.meta)
 							.toggleStyle(.switch)
 							.controlSize(.mini)
 					}
-					DatePicker("", selection: $eventDate,
-					           displayedComponents: isAllDay ? [.date] : [.date, .hourAndMinute])
-						.labelsHidden()
+					DatePicker("Beginn", selection: Binding(get: { draft.start }, set: { draft.setStart($0) }),
+					           displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+						.accessibilityIdentifier("event.start")
+					DatePicker("Ende", selection: $draft.end,
+					           displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+						.accessibilityIdentifier("event.end")
+					if let message = draft.validationError {
+						Text(message)
+							.font(DS.Typo.meta)
+							.foregroundStyle(DS.danger)
+					}
+				}
+
+				VStack(alignment: .leading, spacing: DS.Space.xs) {
+					fieldLabel("Wiederholung")
+					Picker("Wiederholung", selection: $recurrence) {
+						Text("Nie").tag(Optional<EventRecurrence>.none)
+						ForEach(EventRecurrence.allCases) { rule in
+							Text(rule.label).tag(Optional(rule))
+						}
+					}
+					.labelsHidden()
+					.accessibilityIdentifier("event.recurrence")
 				}
 			}
 
@@ -182,12 +209,9 @@ struct QuickAddTaskView: View {
 		.padding(DS.Space.xl)
 		.frame(width: 420)
 		.background(DS.card)
+		.onChange(of: store.calendars) { selectWritableCalendar() }
 		.onAppear {
-			if calendarId.isEmpty {
-				// Vorauswahl: Standardkalender, sonst erster beschreibbarer Kalender.
-				calendarId = writableCalendars.first(where: \.isDefault)?.id
-					?? writableCalendars.first?.id ?? ""
-			}
+			selectWritableCalendar()
 			// Fokus, sobald das Sheet aufgebaut ist.
 			Task { @MainActor in
 				try? await Task.sleep(for: .milliseconds(120))
@@ -201,6 +225,7 @@ struct QuickAddTaskView: View {
 	private var canSave: Bool {
 		// Ohne Kalender-Auswahl entscheidet der Server (Standardkalender).
 		!summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			&& (mode == .task || draft.validationError == nil)
 	}
 
 	private func save() {
@@ -217,12 +242,10 @@ struct QuickAddTaskView: View {
 				failure = await store.createTask(
 					summary: trimmed, calendarId: targetCalendar, category: category, dueKey: dueKey)
 			} else {
-				// dayKey = yyyy-MM-dd; startMs nur bei Uhrzeit als Epoch-Millisekunden.
-				let dayKey = Fmt.dayKeyFormatter.string(from: eventDate)
-				let startMs = isAllDay ? nil : Int((eventDate.timeIntervalSince1970 * 1000).rounded())
 				failure = await store.createEvent(
-					summary: trimmed, calendarId: targetCalendar, dayKey: dayKey,
-					allDay: isAllDay, startMs: startMs)
+					summary: trimmed, calendarId: targetCalendar, dayKey: draft.dayKey,
+					allDay: draft.allDay, startMs: draft.startMs, endMs: draft.endMs,
+					endDateKey: draft.endDateKey, recurrence: recurrence)
 			}
 			saving = false
 			if let failure {
@@ -233,8 +256,8 @@ struct QuickAddTaskView: View {
 				category = nil
 				hasDueDate = false
 				dueDate = Date()
-				eventDate = Date()
-				isAllDay = false
+				draft = EventDraft(start: Date())
+				recurrence = nil
 				error = nil
 				dismiss()
 			}

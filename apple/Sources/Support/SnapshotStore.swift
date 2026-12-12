@@ -5,9 +5,21 @@ import CryptoKit
 /// (Application Support/Horizont/Snapshots). Beim nächsten Start sind sie
 /// sofort da, noch bevor die erste Netzwerkantwort eintrifft — die App wirkt
 /// damit augenblicklich geladen und aktualisiert sich im Hintergrund still.
-/// Pro Server-URL eigene Dateien, damit ein Serverwechsel keine fremden
+/// Pro Server und Konto eigene Dateien, damit ein Serverwechsel keine fremden
 /// Daten anzeigt.
+@MainActor
 enum SnapshotStore {
+	static var activeSession: UUID?
+
+	static func key(_ url: URL, _ account: String) -> String {
+		url.absoluteString + "\u{0}" + account
+	}
+
+	static func remove(_ key: String) {
+		guard let file = fileURL(named: "user", serverBase: key, generation: "") else { return }
+		try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+	}
+
 	private static let encoder: JSONEncoder = {
 		let e = JSONEncoder()
 		e.dateEncodingStrategy = .iso8601

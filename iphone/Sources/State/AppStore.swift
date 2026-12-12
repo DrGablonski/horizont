@@ -4,7 +4,6 @@ import Observation
 import CryptoKit
 
 /// Datenhaltung für Start-, Archiv- und Workflow-Screens.
-/// Mutationen (Abhaken, Schritt fortgeschritten) optimistisch + Rollback bei Fehler.
 @MainActor
 @Observable
 final class AppStore {
@@ -52,8 +51,8 @@ final class AppStore {
 
 	init(client: APIClient) {
 		self.client = client
-		self.serverBase = client.baseURL.absoluteString
-		loadSnapshots()
+		self.serverBase = SnapshotStore.key(client.baseURL, client.account ?? "")
+		if isCurrent { loadSnapshots() }
 		widgetObserver = WidgetBridge.observeActions { [weak self] in
 			guard let self else { return }
 			Task {
@@ -73,6 +72,7 @@ final class AppStore {
 	/// Zuerst geladene Antworten von der Disk laden → Views zeigen beim Start
 	/// sofort Inhalte, prefetchIfNeeded aktualisiert sie im Hintergrund.
 	private func loadSnapshots() {
+		lastSync = SnapshotStore.load(Date.self, name: "sync", serverBase: serverBase)
 		// Kalender zuerst: ihr Sichtbarkeits-Fingerabdruck ist der Snapshot-Key
 		// der Timelines (home/archive enthalten nur Termine sichtbarer Kalender).
 		calendars = SnapshotStore.load([CalendarView].self, name: "calendars", serverBase: serverBase) ?? []
@@ -92,6 +92,7 @@ final class AppStore {
 	}
 
 	private func saveSnapshot<T: Encodable>(_ value: T, name: String, generation: String = "") {
+		guard isCurrent else { return }
 		SnapshotStore.save(value, name: name, serverBase: serverBase, generation: generation)
 	}
 
@@ -123,18 +124,31 @@ final class AppStore {
 	// MARK: – Start
 
 	func loadHome() async {
+		homeRequest += 1
+		let request = homeRequest
 		homeBusy = true
-		defer { homeBusy = false }
+		defer { if request == homeRequest { homeBusy = false } }
 		do {
 			// Ausstehende Widget-Aktionen überlagern (Sperrbildschirm-Abhaken,
 			// dessen Server-Aufruf noch läuft) – sonst springt es kurz zurück.
 			let fetched = try await client.mainEvents()
+			guard request == homeRequest else { return }
+			homeError = fetched.error
+			offline = false
+			if fetched.error != nil {
+				if home == nil || home?.error != nil { home = fetched }
+				return
+			}
 			home = pendingWidgetActions.applying(to: fetched)
-			homeError = home?.error
-			if let home { saveSnapshot(home, name: "home", generation: snapshotGen) }
-			// Widgets (Home-Screen/Sperrbildschirm) mit frischem Stand versorgen.
+			lastSync = Date()
+			saveSnapshot(lastSync, name: "sync")
+			saveSnapshot(fetched, name: "home", generation: snapshotGen)
+			// Lokale Terminerinnerungen nur aus vollständigen Antworten planen.
+			Task { await TerminReminders.shared.sync(fetched) }
 			if let home { publishWidgetsHome(home) }
 		} catch {
+			guard request == homeRequest, !Task.isCancelled else { return }
+			if case APIError.network = error { offline = true }
 			homeError = error.localizedDescription
 		}
 	}
@@ -150,13 +164,10 @@ final class AppStore {
 
 	/// Task anlegen und Timeline neu laden. Fehler als String zurück (Dialog zeigt ihn).
 	/// calendarId = nil ⇒ der Server wählt das Standardziel (Standardkalender).
-	/// Veraltete Auswahl (Kalender gelöscht/anderer Hash) ⇒ Kalenderliste
-	/// auffrischen und ein Versuch ohne id (Server wählt das Standardziel).
 	func createTask(summary: String, calendarId: String?, category: String?, dueKey: String?) async -> String? {
 		let failure = await postTask(summary: summary, calendarId: calendarId, category: category, dueKey: dueKey)
 		if let failure, calendarId != nil, failure.contains("Kalender nicht gefunden") {
 			await loadCalendars()
-			return await postTask(summary: summary, calendarId: nil, category: category, dueKey: dueKey)
 		}
 		return failure
 	}
@@ -177,32 +188,20 @@ final class AppStore {
 
 	/// Termin anlegen und Timeline neu laden. Fehler als String zurück.
 	/// calendarId = nil ⇒ der Server wählt das Standardziel (Standardkalender).
-	/// Bei Uhrzeit erwartet der Server zwingend eine Endzeit ⇒ Standard 1 Stunde.
+	/// Ein Fehler bleibt ein Fehler: nie still in einen anderen Kalender schreiben.
 	func createEvent(summary: String, calendarId: String?, dayKey: String,
-	                 allDay: Bool, startMs: Int?) async -> String? {
-		let failure = await postEvent(summary: summary, calendarId: calendarId, dayKey: dayKey,
-		                              allDay: allDay, startMs: startMs)
-		if let failure, calendarId != nil, failure.contains("Kalender nicht gefunden") {
-			await loadCalendars()
-			return await postEvent(summary: summary, calendarId: nil, dayKey: dayKey,
-			                       allDay: allDay, startMs: startMs)
-		}
-		return failure
-	}
-
-	private func postEvent(summary: String, calendarId: String?, dayKey: String,
-	                       allDay: Bool, startMs: Int?) async -> String? {
-		var body: [String: Any] = ["summary": summary, "dayKey": dayKey, "allDay": allDay]
-		if let calendarId { body["calendarId"] = calendarId }
-		if let startMs {
-			body["startMs"] = startMs
-			body["endMs"] = startMs + 3_600_000   // Standarddauer 1 Stunde
-		}
+	                 allDay: Bool, startMs: Int?, endMs: Int? = nil,
+	                 endDateKey: String? = nil, recurrence: EventRecurrence? = nil) async -> String? {
 		do {
-			let _: EventItem = try await postItem("/api/events", body: body)
+			_ = try await client.createEvent(
+				summary: summary, calendarId: calendarId, dayKey: dayKey, allDay: allDay,
+				startMs: allDay ? nil : startMs, endMs: endMs,
+				endDateKey: endDateKey, recurrence: recurrence)
 			await loadHome()
 			return nil
 		} catch {
+			// Kalender inzwischen weg: Liste auffrischen, damit neu gewählt werden kann.
+			if error.localizedDescription.contains("Kalender nicht gefunden") { await loadCalendars() }
 			return error.localizedDescription
 		}
 	}
@@ -239,14 +238,16 @@ final class AppStore {
 
 	/// Termin bearbeiten und Timeline neu laden. Fehler als String zurück.
 	func updateEventEdit(_ event: EventItem, summary: String, allDay: Bool,
-	                     dayKey: String, startMs: Int?, location: String?) async -> String? {
+	                     dayKey: String, startMs: Int?, location: String?,
+	                     endMs: Int? = nil, endDateKey: String? = nil) async -> String? {
 		do {
 			_ = try await client.updateEvent(
 				calendarId: event.calendarId, uid: event.uid, summary: summary,
 				allDay: allDay, dayKey: dayKey,
-				startMs: allDay ? nil : startMs, endMs: nil,
+				startMs: allDay ? nil : startMs, endMs: allDay ? nil : endMs,
 				// Leerer String löscht den Ort; nil würde ihn auf dem Server behalten.
-				location: location ?? "")
+				location: location ?? "", endDateKey: allDay ? endDateKey : nil,
+				occurrenceMs: event.recurring == true ? event.startMs : nil)
 			await loadHome()
 			return nil
 		} catch {
@@ -254,72 +255,118 @@ final class AppStore {
 		}
 	}
 
-	/// Event/Task löschen (optimistisch; bei Fehler Neu laden).
-	func deleteItem(_ event: EventItem) async {
-		guard var panels = home?.panels else { return }
-		guard let loc = findEvent(event.id, in: &panels) else { return }
-		panels[loc.panel].days[loc.day].events.remove(at: loc.item)
-		home?.panels = panels
+	private var isCurrent: Bool { SnapshotStore.activeSession == client.sessionID }
+	private var homeRequest = 0
+	private var archiveRequest = 0
+	private(set) var lastSync: Date?
+	private(set) var offline = false
+	private var updating = Set<String>()
+	private(set) var undoTitle: String?
+	private var undoID: UUID?
+	private var undoAction: (() -> Void)?
 
+	func refresh() async {
+		await withTaskGroup(of: Void.self) { group in
+			let month = archive?.monthKey
+			group.addTask { await self.loadHome() }
+			group.addTask { await self.loadArchive(monthKey: month) }
+			group.addTask { await self.loadWorkflows() }
+			group.addTask { await self.loadCalendars() }
+			group.addTask { await self.loadCategories() }
+		}
+	}
+
+	func undo() {
+		let action = undoAction
+		undoID = nil
+		undoTitle = nil
+		undoAction = nil
+		action?()
+	}
+
+	/// Erst nach Ablauf der Frist löschen. Eine Neuanlage würde UID und Metadaten verlieren.
+	func deleteItem(_ event: EventItem) async {
+		guard undoID == nil else {
+			homeError = "Bitte die laufende Aktion abwarten."
+			return
+		}
+		let id = UUID()
+		undoID = id
+		undoTitle = "„\(event.summary)“ wird gelöscht"
+		try? await Task.sleep(for: .seconds(5))
+		guard undoID == id else { return }
+		undo()
+		guard !Task.isCancelled, isCurrent else { return }
 		do {
 			if event.kind == "task" {
 				try await client.deleteTask(calendarId: event.calendarId, uid: event.uid)
 			} else {
 				try await client.deleteEvent(calendarId: event.calendarId, uid: event.uid)
 			}
+			await reloadEvents()
 		} catch {
 			homeError = error.localizedDescription
 		}
-		await loadHome()
 	}
 
-	/// Task in den Timeline-Panels abhaken/anaken (optimistisch).
 	func toggleTask(_ event: EventItem) async {
-		guard var panels = home?.panels else { return }
-		let newValue = !(event.completed ?? false)
-		guard let loc = findEvent(event.id, in: &panels) else { return }
-		panels[loc.panel].days[loc.day].events[loc.item].completed = newValue
-		home?.panels = panels
+		await setCompleted(event, !(event.completed ?? false))
+	}
 
+	private func setCompleted(_ event: EventItem, _ completed: Bool) async {
+		guard updating.insert(event.id).inserted else { return }
+		defer { updating.remove(event.id) }
 		do {
 			try await client.updateTaskCompleted(
-				calendarId: event.calendarId, uid: event.uid, completed: newValue)
-			if let home { saveSnapshot(home, name: "home", generation: snapshotGen) }
-			// Widgets spiegeln den neuen Erledigt-Stand (lokale Mutation, kein loadHome).
-			if let home { publishWidgetsHome(home) }
-		} catch {
-			// Rollback
-			if var p = home?.panels, let l = findEvent(event.id, in: &p) {
-				p[l.panel].days[l.day].events[l.item].completed = !newValue
-				home?.panels = p
+				calendarId: event.calendarId, uid: event.uid, completed: completed)
+			if completed && undoID == nil {
+				let id = UUID()
+				undoID = id
+				undoTitle = "„\(event.summary)“ erledigt"
+				undoAction = { [weak self] in
+					Task { await self?.setCompleted(event, false) }
+				}
+				Task {
+					try? await Task.sleep(for: .seconds(5))
+					if undoID == id {
+						undoAction = nil
+						undo()
+					}
+				}
 			}
+			updating.remove(event.id)
+			await reloadEvents()
+		} catch {
 			homeError = error.localizedDescription
+			archiveError = error.localizedDescription
 		}
 	}
 
-	private struct EventLocation { let panel: Int; let day: Int; let item: Int }
-
-	private func findEvent(_ id: String, in panels: inout [TimePanel]) -> EventLocation? {
-		for p in panels.indices {
-			for d in panels[p].days.indices {
-				if let i = panels[p].days[d].events.firstIndex(where: { $0.id == id }) {
-					return EventLocation(panel: p, day: d, item: i)
-				}
-			}
-		}
-		return nil
+	private func reloadEvents() async {
+		async let timeline: Void = loadHome()
+		await loadArchive(monthKey: archive?.monthKey)
+		await timeline
 	}
 
 	// MARK: – Archiv
 
 	func loadArchive(monthKey: String? = nil) async {
+		archiveRequest += 1
+		let request = archiveRequest
 		archiveBusy = true
-		defer { archiveBusy = false }
+		defer { if request == archiveRequest { archiveBusy = false } }
 		do {
-			archive = try await client.archiveMonth(monthKey)
-			archiveError = archive?.error
-			if let archive { saveSnapshot(archive, name: "archive", generation: snapshotGen) }
+			let fetched = try await client.archiveMonth(monthKey)
+			guard request == archiveRequest else { return }
+			archiveError = fetched.error
+			if fetched.error != nil {
+				if archive == nil || archive?.error != nil { archive = fetched }
+				return
+			}
+			archive = fetched
+			saveSnapshot(fetched, name: "archive", generation: snapshotGen)
 		} catch {
+			guard request == archiveRequest, !Task.isCancelled else { return }
 			archiveError = error.localizedDescription
 		}
 	}
@@ -454,11 +501,13 @@ final class AppStore {
 
 	/// Timeline-Snapshot in die App Group spiegeln (nach loadHome/toggleTask).
 	private func publishWidgetsHome(_ home: MainEventsResponse) {
+		guard isCurrent else { return }
 		WidgetBridge.publish(groupID: AppGroup.id, accent: widgetAccent, home: home)
 	}
 
 	/// Workflow-Snapshot in die App Group spiegeln (nach jeder Workflow-Änderung).
 	private func publishWidgetsWorkflows() {
+		guard isCurrent else { return }
 		WidgetBridge.publish(groupID: AppGroup.id, accent: widgetAccent, workflows: workflows)
 	}
 
@@ -467,11 +516,16 @@ final class AppStore {
 	func loadCalendars() async {
 		do {
 			let r = try await client.fetchCalendars()
+			guard r.errors.isEmpty else {
+				calendarsError = r.errors.joined(separator: " · ")
+				return
+			}
 			calendars = r.calendars
 			// Fehler einzelner Verbindungen blockieren den Rest nicht – als Text zeigen.
 			calendarsError = r.errors.isEmpty ? nil : r.errors.joined(separator: " · ")
 		} catch {
 			calendarsError = error.localizedDescription
+			return
 		}
 		calendarsLoaded = true
 		saveSnapshot(calendars, name: "calendars")
@@ -480,8 +534,8 @@ final class AppStore {
 			snapshotGen = gen
 			// Bereits geladene Timelines unter neuem Key weitersichern, sonst
 			// fehlen sie beim nächsten Start, obwohl sie noch aktuell sind.
-			if let home { saveSnapshot(home, name: "home", generation: gen) }
-			if let archive { saveSnapshot(archive, name: "archive", generation: gen) }
+			if let home, home.error == nil, homeError == nil { saveSnapshot(home, name: "home", generation: gen) }
+			if let archive, archive.error == nil, archiveError == nil { saveSnapshot(archive, name: "archive", generation: gen) }
 		}
 	}
 

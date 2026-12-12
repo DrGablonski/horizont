@@ -7,6 +7,7 @@ import SwiftUI
 /// Verbindungen anzeigen/testen plus Rollenwechsel – Anlegen bleibt in der Web-App.
 struct SettingsView: View {
 	@Environment(AuthStore.self) private var auth
+	@Environment(AppStore.self) private var store
 	@State private var serverDraft = ""
 	/// Neuestes GitHub-Release, falls es neuer ist als dieser Build.
 	@State private var update: UpdateRelease?
@@ -49,6 +50,10 @@ struct SettingsView: View {
 
 						ConnectionsSection()
 						CalendarsSection()
+						SettingsSectionCard(title: "Erinnerungen") {
+							TerminReminderControls(home: store.home)
+						}
+
 						NotifySection()
 
 						SettingsSectionCard(title: "Server") {

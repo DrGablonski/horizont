@@ -4,8 +4,11 @@ import HorizontKit
 import Observation
 
 /// Selbst-Update der macOS-App über GitHub-Releases (Tag `build-<N>`, siehe
-/// `UpdateCheck`). Die App lädt die Mac-Zip, entpackt sie, prüft sie, ersetzt
-/// sich selbst und startet neu – nach Bestätigung durch den Nutzer.
+/// `UpdateCheck`). Die App lädt die Mac-Zip, entpackt sie, prüft den
+/// Herausgeber (`UpdatePublisher`), ersetzt sich selbst und startet neu – nach
+/// Bestätigung durch den Nutzer. Ist der Herausgeber nicht prüfbar (z. B.
+/// Ad-hoc-Signatur), bleibt nur der manuelle Download; Quarantäne-Attribute
+/// werden nie entfernt.
 ///
 /// Voraussetzung: Der App-Ordner muss schreibbar sein (z. B. /Applications).
 /// Die App ist nicht gesandboxed, `Process` darf also laufen.
@@ -17,6 +20,8 @@ final class MacUpdater {
 	enum Phase: Equatable {
 		case idle, checking, available(UpdateRelease), downloading, installing
 		case failed(String), upToDate
+		/// Automatische Installation nicht möglich → Release-Seite anbieten.
+		case manual(UpdateRelease, String)
 	}
 
 	/// Aktueller Zustand der Update-Prüfung/Installation.
@@ -85,93 +90,106 @@ final class MacUpdater {
 	}
 
 	func install(_ release: UpdateRelease) async {
+		if phase == .downloading || phase == .installing { return }
 		guard let asset = UpdateCheck.asset(in: release, prefix: "Horizont-macOS-", suffix: ".zip") else {
-			phase = .failed("Im Release fehlt die macOS-Datei.")
+			phase = .manual(release, "Im Release fehlt die macOS-Datei.")
 			return
 		}
 		guard asset.size <= 300 * 1024 * 1024 else {
-			phase = .failed("Das Update ist größer als 300 MB.")
+			phase = .manual(release, "Das Update ist größer als 300 MB.")
 			return
 		}
 		phase = .downloading
 		do {
 			try await downloadAndInstall(release, asset: asset)
+		} catch let error as InstallError {
+			phase = .manual(release, error.message)
 		} catch {
-			phase = .failed("Update fehlgeschlagen: \(error.localizedDescription)")
+			phase = .manual(release, "Update fehlgeschlagen: \(error.localizedDescription)")
 		}
+	}
+
+	private struct InstallError: Error {
+		let message: String
 	}
 
 	private func downloadAndInstall(_ release: UpdateRelease, asset: UpdateAsset) async throws {
 		let fm = FileManager.default
 
 		let (tmpURL, response) = try await URLSession.shared.download(from: asset.url)
+		defer { try? fm.removeItem(at: tmpURL) }
 		guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-			phase = .failed("Download fehlgeschlagen (Unerwartete Server-Antwort).")
-			return
+			throw InstallError(message: "Download fehlgeschlagen (unerwartete Server-Antwort).")
 		}
 
-		// Arbeitsordner frisch anlegen, damit keine alten Reste im Weg sind.
-		let arbeit = fm.temporaryDirectory.appendingPathComponent("HorizontUpdate-\(release.build)")
-		if fm.fileExists(atPath: arbeit.path) { try fm.removeItem(at: arbeit) }
-		try fm.createDirectory(at: arbeit, withIntermediateDirectories: true)
+		// Eigener, nur für diesen Benutzer lesbarer Arbeitsordner.
+		let arbeit = fm.temporaryDirectory.appendingPathComponent("HorizontUpdate-\(UUID().uuidString)")
+		try fm.createDirectory(at: arbeit, withIntermediateDirectories: false,
+		                       attributes: [.posixPermissions: 0o700])
+		defer { try? fm.removeItem(at: arbeit) }
 		let zipZiel = arbeit.appendingPathComponent("update.zip")
 		try fm.moveItem(at: tmpURL, to: zipZiel)
 
-		// Entpacken: ditto erhält Signaturen und Attribute der App-Bundle.
-		// waitUntilExit blockiert → in losgelöstem Task warten.
+		// Entpacken: ditto erhält Signaturen und Attribute des App-Bundles.
 		let ziel = arbeit.appendingPathComponent("entpackt")
-		let exitCode: Int32 = try await Task.detached {
-			let process = Process()
-			process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-			process.arguments = ["-x", "-k", zipZiel.path, ziel.path]
-			try process.run()
-			process.waitUntilExit()
-			return process.terminationStatus
+		guard try await Self.ditto(["-x", "-k", zipZiel.path, ziel.path]) else {
+			throw InstallError(message: "Entpacken fehlgeschlagen.")
+		}
+		let inhalte = try fm.contentsOfDirectory(at: ziel, includingPropertiesForKeys: [.isSymbolicLinkKey])
+		let apps = inhalte.filter { $0.pathExtension == "app" }
+		guard apps.count == 1,
+		      try apps[0].resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+			throw InstallError(message: "Heruntergeladene App passt nicht.")
+		}
+
+		// Neben die laufende App kopieren (gleiches Volume) und genau diese Kopie
+		// prüfen. Erst danach wird die alte App angefasst.
+		let alt = Bundle.main.bundleURL
+		let neu = alt.deletingLastPathComponent()
+			.appendingPathComponent(".Horizont-Update-\(UUID().uuidString).app")
+		var uebergeben = false
+		defer { if !uebergeben { try? fm.removeItem(at: neu) } }
+		guard try await Self.ditto([apps[0].path, neu.path]) else {
+			throw InstallError(message: "Kopieren in den Programmordner fehlgeschlagen.")
+		}
+		let bundleID = Bundle.main.bundleIdentifier ?? ""
+		let vertrauenswuerdig = await Task.detached {
+			UpdatePublisher.isTrusted(appURL: neu, bundleID: bundleID)
 		}.value
-		guard exitCode == 0 else {
-			phase = .failed("Entpacken fehlgeschlagen.")
-			return
+		guard vertrauenswuerdig else {
+			throw InstallError(message: "Die Signatur des Updates konnte nicht bestätigt werden. "
+				+ "Bitte von der Release-Seite laden und selbst installieren.")
+		}
+		// Die signierte Info.plist muss zum angekündigten, neueren Build passen.
+		guard let bundle = Bundle(url: neu),
+		      bundle.bundleIdentifier == bundleID,
+		      UpdateCheck.currentBuild(bundle: bundle) == release.build,
+		      UpdateCheck.isNewer(release, than: UpdateCheck.currentBuild()) else {
+			throw InstallError(message: "Heruntergeladene App passt nicht.")
 		}
 
-		// Die erste ".app" im Entpack-Ordner heraussuchen und prüfen, dass es
-		// wirklich eine Horizont-Build mit der Release-Nummer ist.
-		let inhalte = try fm.contentsOfDirectory(at: ziel, includingPropertiesForKeys: nil)
-		guard let neueApp = inhalte.first(where: { $0.pathExtension == "app" }),
-		      let bundle = Bundle(url: neueApp),
-		      bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
-		      UpdateCheck.currentBuild(bundle: bundle) == release.build else {
-			phase = .failed("Heruntergeladene App passt nicht.")
-			return
-		}
-
-		// Quarantäne-Flag entfernen, damit Gatekeeper die getauschte Kopie
-		// nicht blockiert (Fehlschlag ist harmlos, z. B. ohne xattr).
-		let xattr = Process()
-		xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-		xattr.arguments = ["-dr", "com.apple.quarantine", neueApp.path]
-		if (try? xattr.run()) != nil { xattr.waitUntilExit() }
-
-		// Tausch-Skript: wartet auf das Ende dieser App, verschiebt die neue
-		// an ihren Platz und startet sie neu.
-		let skript = arbeit.appendingPathComponent("install.sh")
-		try """
-		#!/bin/sh
-		# Wartet, bis die alte App beendet ist, tauscht sie aus und startet die neue.
-		PID="$1"; OLD="$2"; NEW="$3"
-		while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
-		BAK="$OLD.alt-$$"
-		mv "$OLD" "$BAK" || exit 1
-		if mv "$NEW" "$OLD"; then rm -rf "$BAK"; else mv "$BAK" "$OLD"; fi
-		open "$OLD"
-		""".write(to: skript, atomically: true, encoding: .utf8)
-
-		phase = .installing
+		// Tausch nach App-Ende; Skript als Argument, damit keine Datei
+		// ausgeführt wird, die sich austauschen ließe.
 		let process = Process()
 		process.executableURL = URL(fileURLWithPath: "/bin/sh")
-		process.arguments = [skript.path, "\(ProcessInfo.processInfo.processIdentifier)",
-		                     Bundle.main.bundleURL.path, neueApp.path]
+		process.arguments = ["-c", UpdateInstallScript.script, "sh",
+		                     "\(ProcessInfo.processInfo.processIdentifier)", alt.path, neu.path]
 		try process.run()
+		uebergeben = true
+		phase = .installing
 		// Das Skript wartet auf dieses Ende; NICHT auf den Prozess warten.
 		NSApplication.shared.terminate(nil)
+	}
+
+	/// `waitUntilExit` blockiert → in losgelöstem Task warten.
+	private static func ditto(_ arguments: [String]) async throws -> Bool {
+		try await Task.detached {
+			let process = Process()
+			process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+			process.arguments = arguments
+			try process.run()
+			process.waitUntilExit()
+			return process.terminationStatus == 0
+		}.value
 	}
 }
