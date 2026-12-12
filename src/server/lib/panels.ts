@@ -8,11 +8,14 @@ import type {
 	CalDavConnection,
 	CalendarView,
 	DayGroup,
+	EventItem,
 	EventRecord,
 	MainEventsResponse,
 	PanelId,
+	SearchResponse,
 	TimePanel,
-	TimelineTask
+	TimelineTask,
+	Workflow
 } from '$lib/types';
 import {
 	addDaysMs,
@@ -424,4 +427,161 @@ async function buildArchive(
 		.filter((g) => g.dayKey.startsWith(monthKey))
 		.reduce((n, g) => n + g.events.length, 0);
 	return { ...out, days: groups, eventCount, error: error ?? undefined };
+}
+
+// ── Kalender-Monat (frei navigierbar) ─────────────────────────────────────
+
+/**
+ * Monatsraster für die native Kalenderansicht: beliebiger Monat in
+ * Vergangenheit oder Zukunft, gleiches Format wie das Archiv. Erledigte
+ * Aufgaben stehen am Tag des Abhakens, offene an ihrem Fälligkeitstag.
+ */
+export function buildCalendarMonthResponse(
+	userId: string,
+	connections: CalDavConnection[],
+	requestedMonthKey: string | null
+): Promise<ArchiveMonth> {
+	const today = todayKey();
+	const monthKey = isValidMonthKey(requestedMonthKey)
+		? requestedMonthKey
+		: monthKeyFromMs(msFromKey(today));
+	const grid = monthGridDays(monthKey);
+	const out: Omit<ArchiveMonth, 'days' | 'eventCount'> = {
+		monthKey,
+		rangeStart: grid[0],
+		rangeEnd: grid[grid.length - 1],
+		canPrev: true,
+		canNext: true,
+		configured: connections.length > 0
+	};
+	return cached(`month:${userId}:${monthKey}:${today}`, () =>
+		buildCalendarMonth(userId, connections, out, grid, today)
+	);
+}
+
+async function buildCalendarMonth(
+	userId: string,
+	connections: CalDavConnection[],
+	out: Omit<ArchiveMonth, 'days' | 'eventCount'>,
+	grid: string[],
+	today: string
+): Promise<ArchiveMonth> {
+	if (connections.length === 0) return { ...out, days: [], eventCount: 0 };
+	const startMs = msFromKey(grid[0]);
+	const endMs = addDaysMs(msFromKey(grid[grid.length - 1]), 1);
+	const { calendars, errors: resolveErrors } = await resolveCalendarViews(userId, connections, {
+		includeHidden: false
+	});
+	const items = toResolvedItems(connections, calendars);
+	const taskErrors: string[] = [];
+	const [fetched, rawTasks] = await Promise.all([
+		fetchEventsForItems(items, resolveErrors, startMs, endMs),
+		listAllTasksForItems(items, taskErrors).catch((e) => {
+			taskErrors.push(`Aufgaben: ${e instanceof Error ? e.message : String(e)}`);
+			return [] as TaskItem[];
+		})
+	]);
+	const errors = [...fetched.errors, ...taskErrors];
+	const colors = categoryColorMap(userId);
+	const tasks = rawTasks.map((t) => {
+		const item = taskToTimelineItem(t, colors);
+		if (item.completed && item.completedAt != null) {
+			item.dueKey = dayKey(item.completedAt);
+			item.dueMs = undefined;
+		}
+		return item;
+	});
+	const groups = bucketDaysMerged(fetched.events, tasks, grid, today);
+	const eventCount = groups
+		.filter((g) => g.dayKey.startsWith(out.monthKey))
+		.reduce((n, g) => n + g.events.length, 0);
+	return {
+		...out,
+		days: groups,
+		eventCount,
+		error: errors.length > 0 ? errors.join(' | ') : undefined
+	};
+}
+
+// ── Suche ─────────────────────────────────────────────────────────────────
+
+/** Such-Zeitraum für Termine: ein Jahr zurück bis ein Jahr voraus. */
+export const SEARCH_DAYS = 365;
+/** Höchstzahl an Termin-/Aufgaben-Treffern pro Anfrage. */
+export const SEARCH_LIMIT = 200;
+
+/** Normalisiert Text für die Suche (Groß/klein, Akzente egal). */
+export function searchNormalize(s: string): string {
+	return s
+		.normalize('NFD')
+		.replace(/\p{Diacritic}/gu, '')
+		.toLowerCase();
+}
+
+/** True, wenn alle Suchwörter in einem der Texte vorkommen. */
+export function matchesQuery(terms: string[], ...texts: (string | null | undefined)[]): boolean {
+	const hay = searchNormalize(texts.filter(Boolean).join(' \n '));
+	return terms.every((t) => hay.includes(t));
+}
+
+export function searchTerms(q: string): string[] {
+	return searchNormalize(q).split(/\s+/).filter((t) => t.length > 0);
+}
+
+/**
+ * Volltextsuche über Termine (±1 Jahr), alle Aufgaben und Workflows.
+ * Termine nach Nähe zu heute sortiert (kommende zuerst), dann Vergangenes.
+ */
+export async function buildSearchResponse(
+	userId: string,
+	connections: CalDavConnection[],
+	query: string,
+	workflows: Workflow[]
+): Promise<SearchResponse> {
+	const terms = searchTerms(query);
+	if (terms.length === 0) return { events: [], workflows: [] };
+
+	const matchedWorkflows = workflows.filter((w) =>
+		matchesQuery(terms, w.title, w.notes, ...w.steps.map((s) => s.title))
+	);
+	if (connections.length === 0) return { events: [], workflows: matchedWorkflows };
+
+	const today = todayKey();
+	const todayStart = msFromKey(today);
+	const startMs = addDaysMs(todayStart, -SEARCH_DAYS);
+	const endMs = addDaysMs(todayStart, SEARCH_DAYS + 1);
+	const { calendars, errors: resolveErrors } = await resolveCalendarViews(userId, connections, {
+		includeHidden: false
+	});
+	const items = toResolvedItems(connections, calendars);
+	const taskErrors: string[] = [];
+	const [fetched, rawTasks] = await Promise.all([
+		fetchEventsForItems(items, resolveErrors, startMs, endMs),
+		listAllTasksForItems(items, taskErrors).catch((e) => {
+			taskErrors.push(`Aufgaben: ${e instanceof Error ? e.message : String(e)}`);
+			return [] as TaskItem[];
+		})
+	]);
+	const colors = categoryColorMap(userId);
+	const now = Date.now();
+	const events = fetched.events
+		.filter((e) => matchesQuery(terms, e.summary, e.location, e.description, e.calendarName))
+		.sort((a, b) => {
+			const fa = a.endMs >= now;
+			const fb = b.endMs >= now;
+			if (fa !== fb) return fa ? -1 : 1;
+			return fa ? a.startMs - b.startMs : b.startMs - a.startMs;
+		});
+	const tasks = rawTasks
+		.filter((t) => matchesQuery(terms, t.summary, t.description, t.category, t.calendarName))
+		.map((t) => taskToTimelineItem(t, colors))
+		.sort((a, b) => (a.completed ? 1 : 0) - (b.completed ? 1 : 0) || a.startMs - b.startMs);
+	const all: EventItem[] = [...events, ...tasks];
+	const errors = [...fetched.errors, ...taskErrors];
+	return {
+		events: all.slice(0, SEARCH_LIMIT),
+		workflows: matchedWorkflows,
+		truncated: all.length > SEARCH_LIMIT ? true : undefined,
+		error: errors.length > 0 ? errors.join(' | ') : undefined
+	};
 }

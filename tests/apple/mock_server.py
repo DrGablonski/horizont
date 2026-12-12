@@ -221,6 +221,8 @@ def item_view(item: dict) -> dict:
             "startMs": item["startMs"], "endMs": item["endMs"], "allDay": item["allDay"],
             "location": item.get("location"),
         })
+        if item.get("recurrence"):
+            base["recurring"] = True
     return base
 
 
@@ -295,6 +297,43 @@ def archive_response(monat: str | None) -> dict:
         "rangeStart": day_key(range_start), "rangeEnd": day_key(range_end),
         "canPrev": key > oldest, "canNext": key < newest, "configured": True, "error": None,
     }
+
+
+def calendar_month_response(monat: str | None) -> dict:
+    """GET /api/events?scope=month – frei navigierbar, Format wie archive."""
+    t = today()
+    key = monat if monat and len(monat) == 7 and monat[4] == "-" else month_key(t)
+    y, m = map(int, key.split("-"))
+    first = date(y, m, 1)
+    grid_start = first - timedelta(days=first.weekday())  # Montag
+    nxt = date(y + (m == 12), m % 12 + 1, 1)
+    last = nxt - timedelta(days=1)
+    grid_end = last + timedelta(days=6 - last.weekday())
+    days = day_groups(grid_start, grid_end + timedelta(days=1))
+    return {
+        "monthKey": key, "days": days,
+        "eventCount": sum(len(g["events"]) for g in days if g["dayKey"].startswith(key)),
+        "rangeStart": day_key(grid_start), "rangeEnd": day_key(grid_end),
+        "canPrev": True, "canNext": True, "configured": True, "error": None,
+    }
+
+
+def search_response(q: str) -> dict:
+    """GET /api/events?scope=search&q=… – Termine, Aufgaben, Workflows."""
+    terms = [w for w in q.lower().split() if w]
+    if len(q.strip()) < 2 or not terms:
+        return {"events": [], "workflows": []}
+
+    def hit(*texts) -> bool:
+        hay = " ".join(str(x) for x in texts if x).lower()
+        return all(w in hay for w in terms)
+
+    events = [item_view(i) for i in visible_items()
+              if hit(i["summary"], i.get("location"), i.get("description"))]
+    events.sort(key=lambda e: (e["kind"] == "task", e["startMs"]))
+    workflows = [w for w in STATE["workflows"]
+                 if hit(w["title"], w.get("notes"), *(st["title"] for st in w["steps"]))]
+    return {"events": events, "workflows": workflows}
 
 
 def calendars_response() -> dict:
@@ -426,16 +465,35 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
     if p == ["events"] and method == "GET":
         if query.get("scope") == "archive":
             return 200, archive_response(query.get("monat"))
+        if query.get("scope") == "month":
+            return 200, calendar_month_response(query.get("monat"))
+        if query.get("scope") == "search":
+            return 200, search_response(query.get("q") or "")
         return 200, main_response()
     if p == ["events"] and method == "POST":
         if not str(b.get("summary", "")).strip():
             raise ApiError(400, "Titel fehlt.")
-        d = key_to_date(b["dayKey"])
-        all_day = bool(b.get("allDay", True)) or b.get("startMs") is None
-        start = ms_of(d) if all_day else int(b["startMs"])
+        all_day = bool(b.get("allDay", True))
+        if all_day:
+            if not b.get("dayKey"):
+                raise ApiError(400, "Gültiges Startdatum erforderlich.")
+            d = key_to_date(b["dayKey"])
+            end_d = key_to_date(b["endDateKey"]) if b.get("endDateKey") else d
+            start, end = ms_of(d), ms_of(end_d + timedelta(days=1))
+        else:
+            # wie die echte API (write.ts): Termine mit Uhrzeit brauchen endMs > startMs
+            if b.get("startMs") is None:
+                raise ApiError(400, "Gültige Startzeit erforderlich.")
+            start = int(b["startMs"])
+            if b.get("endMs") is None or int(b["endMs"]) <= start:
+                raise ApiError(400, "Gültige Endzeit erforderlich (muss nach der Startzeit liegen).")
+            end = int(b["endMs"])
+        recurrence = b.get("recurrence")
+        if recurrence not in (None, "daily", "weekly", "monthly", "yearly"):
+            raise ApiError(400, "Ungültige Wiederholung.")
         item = {"kind": "event", "uid": f"ev-{uuid.uuid4().hex[:8]}",
                 "calendarId": write_target(b.get("calendarId")), "summary": b["summary"].strip(),
-                "startMs": start, "endMs": start + (86_400_000 if all_day else 3_600_000),
+                "startMs": start, "endMs": end, "recurrence": recurrence,
                 "allDay": all_day, "location": b.get("location"), "description": b.get("description")}
         STATE["items"].append(item)
         return 201, item_view(item)
@@ -444,9 +502,13 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
         if not item:
             raise ApiError(404, "Termin nicht gefunden.")
         if method == "DELETE":
+            if item.get("recurrence"):
+                raise ApiError(409, "Wiederholungstermine lassen sich nicht als Ganzes löschen.")
             STATE["items"].remove(item)
             return 200, {"ok": True}
         if method == "PATCH":
+            if item.get("recurrence") and b.get("occurrenceMs") is None:
+                raise ApiError(409, "Wiederholungstermin: occurrenceMs mitsenden.")
             if "summary" in b:
                 item["summary"] = str(b["summary"]).strip()
             for key in ("location", "description"):
