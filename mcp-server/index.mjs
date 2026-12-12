@@ -9,6 +9,9 @@
 //                   (Default: http://localhost:8917)
 //   HORIZONT_TOKEN  API-Token (hz_…). Falls nicht gesetzt, wird gelesen:
 //                   ~/.config/horizont/token  (Datei, eine Zeile)
+//
+// Schreibzugriffe ohne calendarId landen im Standardkalender (isDefault) —
+// Destruktive Aktionen (delete_*) verlangen confirm=true.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -100,8 +103,21 @@ function compactEvent(e) {
     startMs: e.startMs,
     endMs: e.endMs,
   };
+  if (e.recurring) o.recurring = true;
   if (e.location) o.location = e.location;
   if (e.description) o.description = e.description;
+  return o;
+}
+
+/** Suchtreffer kompakt: Termine und Aufgaben (kind=task) in einer Liste. */
+function compactSearchEvent(e) {
+  const o = compactEvent(e);
+  if (e.kind === "task") {
+    o.kind = "task";
+    if (e.completed !== undefined) o.completed = e.completed;
+    if (e.dueKey) o.due = e.dueKey;
+    if (e.category) o.category = e.category;
+  }
   return o;
 }
 
@@ -159,14 +175,20 @@ function compactWorkflowDetail(w) {
 // ── Server + Tool-Registrierung ────────────────────────────────────────────
 
 const server = new McpServer(
-  { name: "horizont", version: "0.1.0" },
+  { name: "horizont", version: "0.2.0" },
   {
     instructions:
       "MCP-Tools für den selbst gehosteten Horizont-Kalender (CalDAV-Backend). " +
-      "Termine/Tasks brauchen eine calendarId → zuerst das Tool calendars aufrufen. " +
+      "Termine/Tasks: calendarId optional — fehlt sie, wird der Standardkalender benutzt " +
+      "(Kalenderliste: Tool calendars, Feld isDefault; Verbindungen: Tool connections). " +
       "Termin mit Uhrzeit: allDay=false + startMs/endMs (Unix epoch ms). " +
       "Ganztägiger Termin: allDay=true + dayKey (YYYY-MM-DD), bei mehr-tägigen Terminen zusätzlich endDateKey (inklusive). " +
+      "Wiederholung beim Anlegen: recurrence=daily|weekly|monthly|yearly (Ergebnis trägt recurring=true). " +
       "update_event ist ein Voll-Update: alle Felder des Termins mitsenden (z. B. aus events übernehmen). " +
+      "Serientermin ändern: occurrenceMs = startMs des Vorkommens, das geändert wird (ohne ihn lehnt der Server Serien-Änderungen ab, 409). " +
+      "events: scope=main|archive|month|search — month=beliebiger Monat (monat=YYYY-MM), search=Volltextsuche über Termine, Aufgaben und Workflows (q, min. 2 Zeichen). " +
+      "Destruktive Aktionen (delete_event/task/calendar/workflow/workflow_step) brauchen confirm=true — vorher den User fragen. " +
+      "Kalender verwalten: create_calendar/update_calendar/delete_calendar (Umbenennen, Farbe, Ausblenden, Schreibschutz, Standard). " +
       "Workflows sind sequenzielle Aufgaben-Checklisten (Fokus-Modus), unabhängig vom CalDAV-Backend.",
   }
 );
@@ -184,6 +206,19 @@ function makeTool(name, def, handler) {
       return { content: [{ type: "text", text }], isError: true };
     }
   });
+}
+
+/**
+ * Tor für destruktive Aktionen: ohne confirm=true wird abgelehnt, damit das
+ * LLM den User zuerst fragt, bevor etwas endgültig verschwindet.
+ */
+function requireConfirm(a, what) {
+  if (a?.confirm !== true) {
+    throw new ApiError(
+      400,
+      `Destruktive Aktion (${what}): bitte zuerst den User fragen und dann mit confirm=true erneut aufrufen.`
+    );
+  }
 }
 
 // ── Status ─────────────────────────────────────────────────────────────────
@@ -209,12 +244,30 @@ makeTool(
 
 // ── Kalender ───────────────────────────────────────────────────────────────
 
+/** Kalender-Ansicht kompakt (calendarId statt id, nur relevante Felder). */
+function compactCalendarView(c) {
+  const o = {
+    calendarId: c.id,
+    name: c.name,
+    color: c.color,
+    connection: c.connectionName,
+    connectionId: c.connectionId,
+    writable: c.writable,
+    isDefault: c.isDefault,
+  };
+  if (c.hidden) o.hidden = true;
+  if (c.writeDisabled) o.writeDisabled = true;
+  if (c.supportedComponents) o.components = c.supportedComponents;
+  return o;
+}
+
 makeTool(
   "calendars",
   {
     title: "Kalender auflisten",
     description:
-      "Alle CalDAV-Kalender des Users auflisten (id, name, connectionName). Die id ist die calendarId für Termine und Tasks.",
+      "Alle CalDAV-Kalender des Users auflisten (calendarId, name, Verbindung, isDefault, writable, Komponenten). " +
+      "Die calendarId ist die calendarId für Termine und Tasks (optional — fehlt sie, gilt der Standardkalender isDefault=true).",
   },
   async (args) => {
     const data = await api("GET", "/api/calendars");
@@ -224,12 +277,109 @@ makeTool(
     }
     return {
       configured: true,
-      calendars: (data.calendars ?? []).map((c) => ({
-        calendarId: c.id,
+      calendars: (data.calendars ?? []).map(compactCalendarView),
+      ...(data.errors?.length ? { errors: data.errors } : {}),
+    };
+  }
+);
+
+makeTool(
+  "connections",
+  {
+    title: "Verbindungen auflisten",
+    description:
+      "CalDAV-Verbindungen auflisten (connectionId, name, URL, Provider, Rolle, hasPassword). " +
+      "Die connectionId wird für create_calendar gebraucht; primaryId = Hauptverbindung.",
+  },
+  async () => {
+    const data = await api("GET", "/api/settings");
+    return {
+      configured: data?.configured ?? false,
+      primaryId: data?.primaryId ?? null,
+      connections: (data?.connections ?? []).map((c) => ({
+        connectionId: c.id,
         name: c.name,
-        connection: c.connectionName,
+        url: c.url,
+        provider: c.provider,
+        role: c.role,
+        username: c.username,
+        hasPassword: c.hasPassword,
       })),
     };
+  }
+);
+
+makeTool(
+  "create_calendar",
+  {
+    title: "Kalender anlegen",
+    description:
+      "Neuen CalDAV-Kalender per MKCALENDAR auf einer Verbindung anlegen. connectionId kommt aus dem Tool connections; " +
+      "name ist Pflicht, color (#rrggbb) und components (z. B. ['VEVENT']) optional.",
+    inputSchema: {
+      connectionId: z.string().describe("Verbindungs-ID (aus dem Tool connections)."),
+      name: z.string().describe("Name des neuen Kalenders."),
+      color: z.string().optional().describe("Lokale Farbe #rrggbb (optional)."),
+      components: z.array(z.string()).optional().describe("Komponenten, z. B. ['VEVENT','VTODO'] (Default: beide)."),
+    },
+  },
+  async (a) => {
+    const body = { connectionId: a.connectionId, name: a.name };
+    if (a.color !== undefined) body.color = a.color;
+    if (a.components !== undefined) body.components = a.components;
+    return compactCalendarView(await api("POST", "/api/calendars", body));
+  }
+);
+
+makeTool(
+  "update_calendar",
+  {
+    title: "Kalender bearbeiten",
+    description:
+      "Kalender ändern: name, color (#rrggbb; clearColor=true hebt die Farbe auf), hidden (ausblenden), " +
+      "writeDisabled (Schreibschutz), isDefault (als Standardkalender setzen/aufheben), order (Sortierwert).",
+    inputSchema: {
+      calendarId: z.string(),
+      name: z.string().optional().describe("Neuer Anzeigename."),
+      color: z.string().optional().describe("Neue Farbe #rrggbb."),
+      clearColor: z.boolean().optional().describe("true = lokale Farbe aufheben."),
+      hidden: z.boolean().optional().describe("true = in den Ansichten ausblenden."),
+      writeDisabled: z.boolean().optional().describe("true = Schreibschutz (schreibgeschützt)."),
+      isDefault: z.boolean().optional().describe("true = als Standardkalender setzen."),
+      order: z.number().optional().describe("Sortierwert (kleiner = weiter vorne)."),
+    },
+  },
+  async (a) => {
+    const body = {};
+    if (a.name !== undefined) body.name = a.name;
+    if (a.color !== undefined) body.color = a.color;
+    if (a.clearColor) body.color = null;
+    if (a.hidden !== undefined) body.hidden = a.hidden;
+    if (a.writeDisabled !== undefined) body.writeDisabled = a.writeDisabled;
+    if (a.isDefault !== undefined) body.isDefault = a.isDefault;
+    if (a.order !== undefined) body.order = a.order;
+    return compactCalendarView(
+      await api("PATCH", `/api/calendars/${encodeURIComponent(a.calendarId)}`, body)
+    );
+  }
+);
+
+makeTool(
+  "delete_calendar",
+  {
+    title: "Kalender löschen",
+    description:
+      "Kalender inkl. aller Termine/Aufgaben löschen. Benötigt confirm=true und name = exakter Kalendername " +
+      "(Server-Bestätigung). Geschützt: interner Workflow-Kalender und der letzte beschreibbare Kalender der Hauptverbindung.",
+    inputSchema: {
+      calendarId: z.string(),
+      name: z.string().describe("Exakter Kalendername (aus dem Tool calendars)."),
+      confirm: z.boolean().optional().describe("true = mit dem User bestätigt."),
+    },
+  },
+  async (a) => {
+    requireConfirm(a, "delete_calendar");
+    return api("DELETE", `/api/calendars/${encodeURIComponent(a.calendarId)}`, { name: a.name });
   }
 );
 
@@ -241,20 +391,42 @@ makeTool(
     title: "Termine lesen",
     description:
       'Termine lesen. scope="main" = Hauptansicht: Vergangenheit (14 Tage), Jetzt (heute + 2), Zukunft (30 Tage). ' +
-      'scope="archive" = Monatsansicht bis 365 Tage zurück (monat=YYYY-MM; fehlt = neuester Archiv-Monat, canPrev/canNext zum Blättern).',
+      'scope="month" = frei navigierbarer Monat (monat=YYYY-MM; fehlt = aktueller Monat; Format wie Archiv, canPrev/canNext zum Blättern). ' +
+      'scope="archive" = Monatsansicht bis 365 Tage zurück (monat=YYYY-MM; fehlt = neuester Archiv-Monat). ' +
+      'scope="search" = Volltextsuche über Termine, Aufgaben und Workflows (q, mindestens 2 Zeichen).',
     inputSchema: {
-      scope: z.enum(["main", "archive"]).default("main"),
-      monat: z.string().optional().describe("YYYY-MM, nur bei scope=archive."),
+      scope: z.enum(["main", "archive", "month", "search"]).default("main"),
+      monat: z.string().optional().describe("YYYY-MM, nur bei scope=archive/month."),
+      q: z.string().optional().describe("Suchbegriff (mindestens 2 Zeichen), nur bei scope=search."),
     },
   },
-  async ({ scope, monat }) => {
-    const qs =
-      scope === "archive"
-        ? `?scope=archive${monat ? `&monat=${encodeURIComponent(monat)}` : ""}`
-        : "?scope=main";
-    const data = await api("GET", "/api/events" + qs);
-    if (data.error) throw new ApiError(502, data.error);
-    if (scope === "archive") {
+  async ({ scope, monat, q }) => {
+    if (scope === "search") {
+      const query = (q ?? "").trim();
+      if (query.length < 2) {
+        return {
+          query,
+          events: [],
+          workflows: [],
+          hint: "Suchbegriff zu kurz — mindestens 2 Zeichen angeben.",
+        };
+      }
+      const data = await api("GET", `/api/events?scope=search&q=${encodeURIComponent(query)}`);
+      return {
+        query,
+        events: (data.events ?? []).map(compactSearchEvent),
+        workflows: (data.workflows ?? []).map(compactWorkflow),
+        truncated: data.truncated ?? false,
+        ...(data.error ? { error: data.error } : {}),
+      };
+    }
+    if (scope === "month" || scope === "archive") {
+      const qs =
+        scope === "archive"
+          ? `?scope=archive${monat ? `&monat=${encodeURIComponent(monat)}` : ""}`
+          : `?scope=month${monat ? `&monat=${encodeURIComponent(monat)}` : ""}`;
+      const data = await api("GET", "/api/events" + qs);
+      if (data.error) throw new ApiError(502, data.error);
       return {
         monthKey: data.monthKey,
         eventCount: data.eventCount,
@@ -265,6 +437,8 @@ makeTool(
         days: (data.days ?? []).filter((d) => d.events?.length).map(compactDay),
       };
     }
+    const data = await api("GET", "/api/events?scope=main");
+    if (data.error) throw new ApiError(502, data.error);
     const days = [];
     for (const panel of data.panels ?? []) {
       for (const day of panel.days ?? []) {
@@ -283,24 +457,28 @@ makeTool(
   {
     title: "Termin anlegen",
     description:
-      "Neuen Termin in einem CalDAV-Kalender anlegen. calendarId vorher über das Tool calendars holen. " +
-      "Termin mit Uhrzeit: allDay=false + startMs/endMs (Unix epoch ms). Ganztägig: allDay=true + dayKey (YYYY-MM-DD), " +
-      "bei mehr-tägigen Terminen zusätzlich endDateKey (letzter Tag, inklusive).",
+      "Neuen Termin in einem CalDAV-Kalender anlegen. calendarId ist optional — fehlt sie, landet der Termin im " +
+      "Standardkalender (isDefault, siehe Tool calendars). Wiederholung: recurrence=daily|weekly|monthly|yearly " +
+      "(Ergebnis trägt recurring=true). Termin mit Uhrzeit: allDay=false + startMs/endMs (Unix epoch ms). " +
+      "Ganztägig: allDay=true + dayKey (YYYY-MM-DD), bei mehr-tägigen Terminen zusätzlich endDateKey (letzter Tag, inklusive).",
     inputSchema: {
-      calendarId: z.string().describe("Kalender-ID (aus calendars)."),
+      calendarId: z.string().optional().describe("Kalender-ID (aus calendars); fehlt = Standardkalender."),
       summary: z.string().describe("Titel des Termins."),
       allDay: z.boolean().describe("true = ganztägig, false = Termin mit Uhrzeit."),
       dayKey: z.string().optional().describe("Erster Tag, YYYY-MM-DD (allDay=true)."),
       endDateKey: z.string().optional().describe("Letzter Tag, YYYY-MM-DD, inklusive (allDay=true, mehr-tägig)."),
       startMs: z.number().optional().describe("Unix epoch ms (allDay=false)."),
       endMs: z.number().optional().describe("Unix epoch ms (allDay=false)."),
+      recurrence: z.enum(["daily", "weekly", "monthly", "yearly"]).optional()
+        .describe("Wiederholung als Serie (daily/weekly/monthly/yearly)."),
       location: z.string().optional().describe("Ort."),
       description: z.string().optional().describe("Beschreibung/Notizen."),
     },
   },
   async (a) => {
-    const body = { calendarId: a.calendarId, summary: a.summary, allDay: a.allDay };
-    for (const k of ["dayKey", "endDateKey", "startMs", "endMs", "location", "description"]) {
+    const body = { summary: a.summary, allDay: a.allDay };
+    if (a.calendarId !== undefined) body.calendarId = a.calendarId;
+    for (const k of ["dayKey", "endDateKey", "startMs", "endMs", "recurrence", "location", "description"]) {
       if (a[k] !== undefined) body[k] = a[k];
     }
     return api("POST", "/api/events", body);
@@ -313,7 +491,8 @@ makeTool(
     title: "Termin bearbeiten",
     description:
       "Bestehenden Termin ändern (Voll-Update — alle Felder mitsenden, z. B. aus dem Tool events übernehmen). " +
-      "calendarId + uid des Termins (aus events).",
+      "calendarId + uid des Termins (aus events). Vorkommen einer Serie (recurring=true) ändern: " +
+      "occurrenceMs = startMs genau dieses Vorkommens setzen, sonst lehnt der Server ab (409).",
     inputSchema: {
       calendarId: z.string(),
       uid: z.string().describe("iCal-UID des Termins (aus events)."),
@@ -323,6 +502,8 @@ makeTool(
       endDateKey: z.string().optional(),
       startMs: z.number().optional(),
       endMs: z.number().optional(),
+      occurrenceMs: z.number().optional()
+        .describe("Bei Serien: startMs des Vorkommens, das geändert wird (aus events, recurring-Eintrag)."),
       location: z.string().optional(),
       description: z.string().optional(),
     },
@@ -332,7 +513,7 @@ makeTool(
       summary: a.summary,
       allDay: a.allDay,
     };
-    for (const k of ["dayKey", "endDateKey", "startMs", "endMs", "location", "description"]) {
+    for (const k of ["dayKey", "endDateKey", "startMs", "endMs", "occurrenceMs", "location", "description"]) {
       if (a[k] !== undefined) body[k] = a[k];
     }
     return api(
@@ -347,14 +528,19 @@ makeTool(
   "delete_event",
   {
     title: "Termin löschen",
-    description: "Bestehenden Termin löschen (calendarId + uid aus dem Tool events).",
+    description:
+      "Bestehenden Termin löschen (calendarId + uid aus dem Tool events). Benötigt confirm=true — vorher den User fragen. " +
+      "Serientermin (recurring=true): das Löschen trifft die komplette Serie, einzelne Vorkommen nicht.",
     inputSchema: {
       calendarId: z.string(),
       uid: z.string(),
+      confirm: z.boolean().optional().describe("true = mit dem User bestätigt."),
     },
   },
-  async (a) =>
-    api("DELETE", `/api/events/${encodeURIComponent(a.calendarId)}/${encodeURIComponent(a.uid)}`)
+  async (a) => {
+    requireConfirm(a, "delete_event");
+    return api("DELETE", `/api/events/${encodeURIComponent(a.calendarId)}/${encodeURIComponent(a.uid)}`);
+  }
 );
 
 // ── Tasks ──────────────────────────────────────────────────────────────────
@@ -397,9 +583,10 @@ makeTool(
   {
     title: "Task anlegen",
     description:
-      "Neue Aufgabe (VTODO) in einem CalDAV-Kalender anlegen. calendarId vorher über das Tool calendars holen.",
+      "Neue Aufgabe (VTODO) in einem CalDAV-Kalender anlegen. calendarId ist optional — fehlt sie, landet die " +
+      "Aufgabe im Standardkalender (isDefault, siehe Tool calendars).",
     inputSchema: {
-      calendarId: z.string().describe("Kalender-ID (aus calendars)."),
+      calendarId: z.string().optional().describe("Kalender-ID (aus calendars); fehlt = Standardkalender."),
       summary: z.string().describe("Titel der Aufgabe."),
       description: z.string().optional(),
       dueDate: z.string().optional().describe("Fälligkeitsdatum ohne Uhrzeit, YYYY-MM-DD."),
@@ -409,7 +596,8 @@ makeTool(
     },
   },
   async (a) => {
-    const body = { calendarId: a.calendarId, summary: a.summary };
+    const body = { summary: a.summary };
+    if (a.calendarId !== undefined) body.calendarId = a.calendarId;
     if (a.description !== undefined) body.description = a.description;
     if (a.dueDate) body.due = { kind: "date", key: a.dueDate };
     else if (a.dueMs) body.due = { kind: "time", ms: a.dueMs };
@@ -478,14 +666,17 @@ makeTool(
   "delete_task",
   {
     title: "Task löschen",
-    description: "Aufgabe endgültig löschen (calendarId + uid aus dem Tool tasks).",
+    description: "Aufgabe endgültig löschen (calendarId + uid aus dem Tool tasks). Benötigt confirm=true — vorher den User fragen.",
     inputSchema: {
       calendarId: z.string(),
       uid: z.string(),
+      confirm: z.boolean().optional().describe("true = mit dem User bestätigt."),
     },
   },
-  async (a) =>
-    api("DELETE", `/api/tasks/${encodeURIComponent(a.calendarId)}/${encodeURIComponent(a.uid)}`)
+  async (a) => {
+    requireConfirm(a, "delete_task");
+    return api("DELETE", `/api/tasks/${encodeURIComponent(a.calendarId)}/${encodeURIComponent(a.uid)}`);
+  }
 );
 
 // ── Workflows ──────────────────────────────────────────────────────────────
@@ -552,10 +743,16 @@ makeTool(
   "delete_workflow",
   {
     title: "Workflow löschen",
-    description: "Workflow inkl. aller Schritte löschen.",
-    inputSchema: { id: z.string() },
+    description: "Workflow inkl. aller Schritte löschen. Benötigt confirm=true — vorher den User fragen.",
+    inputSchema: {
+      id: z.string(),
+      confirm: z.boolean().optional().describe("true = mit dem User bestätigt."),
+    },
   },
-  async ({ id }) => api("DELETE", `/api/workflows/${encodeURIComponent(id)}`)
+  async (a) => {
+    requireConfirm(a, "delete_workflow");
+    return api("DELETE", `/api/workflows/${encodeURIComponent(a.id)}`);
+  }
 );
 
 makeTool(
@@ -605,17 +802,20 @@ makeTool(
   "delete_workflow_step",
   {
     title: "Schritt löschen",
-    description: "Einen Schritt aus einem Workflow entfernen.",
+    description: "Einen Schritt aus einem Workflow entfernen. Benötigt confirm=true — vorher den User fragen.",
     inputSchema: {
       id: z.string(),
       stepId: z.string(),
+      confirm: z.boolean().optional().describe("true = mit dem User bestätigt."),
     },
   },
-  async (a) =>
-    api(
+  async (a) => {
+    requireConfirm(a, "delete_workflow_step");
+    return api(
       "DELETE",
       `/api/workflows/${encodeURIComponent(a.id)}/steps/${encodeURIComponent(a.stepId)}`
-    )
+    );
+  }
 );
 
 makeTool(

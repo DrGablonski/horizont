@@ -41,8 +41,21 @@ verbunden werden.
 ## Headless: ersten Benutzer anlegen
 
 Öffne im Browser <http://localhost:8917> — die Ersteinrichtung (`/setup`)
-legt den Benutzer an. Danach verbindest du auf der Startseite direkt deine
-CalDAV-Verbindung und erzeugst bei Bedarf ein API-Token für die Apps/MCP.
+legt den Benutzer an. Danach führt die Startseite durch die restliche
+Einrichtung (**geführte Ersteinrichtung** mit Fortschrittsanzeige):
+
+1. **Server-Adresse für Geräte** — die Adresse, die in die Apple-Apps und in
+   den MCP-Server (`HORIZONT_URL`) eingetragen wird. Statt `localhost` zeigt
+   sie eine Geräte-taugliche Adresse (LAN-IP) — mit **QR-Code** zum Scannen
+   und Kopieren-Knopf.
+2. **Kalender verbinden** — CalDAV-Verbindung anlegen und direkt dort mit
+   **Verbindung testen** prüfen.
+3. **API-Token erzeugen** — für Apps/MCP (`HORIZONT_TOKEN`).
+
+> **Docker im Bridge-Modus:** der Container sieht die LAN-IP des Hosts nicht
+> (nur `172.x`). Dann `HORIZONT_SERVER_URL=http://<Host-IP>:8917` in der
+> `.env` neben der `docker-compose.yml` setzen und den Stack neu starten —
+> die Admin-Seite zeigt dann die korrekte Geräte-Adresse.
 
 Alternative per curl (nur möglich, solange noch kein Benutzer existiert),
 danach Mac-App oder MCP verbinden:
@@ -182,11 +195,17 @@ verwaltet den Stack über einen Symlink: `/opt/stacks/horizont -> /root/horizont
 ```bash
 cd /root/horizont
 git pull
-docker build -t horizont .
+docker compose build   # baut das Image `horizont-headless` (Build-Target `headless`)
 ```
 
 Danach in Dockge für den Stack `horizont` auf **Deploy** klicken – das
 erzeugt den Container mit dem neuen Image neu.
+
+> **Falle:** `docker build -t horizont .` baut zwar den richtigen Inhalt
+> (Default-Target ist `headless`), aber den falschen **Tag** — die
+> `docker-compose.yml` erwartet das Image `horizont-headless`. Der Tag
+> `horizont` wird beim Deploy nie verwendet, und der Container läuft mit dem
+> alten Image weiter.
 
 - **Erstes Starten**: <http://localhost:3000/setup> ist öffentlich (nur solange
   kein Benutzer existiert) und legt den Benutzer an. Bestehende Daten aus einer
@@ -196,10 +215,24 @@ erzeugt den Container mit dem neuen Image neu.
   (z. B. `"8080:3000"`).
 - Alle Daten werden im Volume `horizont-data` unter `/app/data` persistiert:
   `users.json` (der Account), `users/<id>/` (Verbindungen, Workflows).
-- **Backup:** Das Volume enthält Account, CalDAV-Zugangsdaten, API-Token und
-  Benutzereinstellungen — die Kalendereinträge selbst liegen auf dem CalDAV-Server,
-  das Volume aber nicht. Ein regelmäßiges Sichern genügt:
-  `docker run --rm -v horizont-data:/data -v "$PWD":/backup alpine tar czf /backup/horizont-data-$(date +%F).tar.gz -C /data .`
+- **Backup & Restore:** Das Volume enthält Account, CalDAV-Zugangsdaten,
+  API-Token und Benutzereinstellungen — die Kalendereinträge selbst liegen
+  auf dem CalDAV-Server, nicht im Volume. Ein regelmäßiges Sichern genügt:
+
+  ```bash
+  scripts/backup.sh     # → backups/horizont-data-<Datum-Uhrzeit>.tar.gz
+  scripts/restore.sh backups/horizont-data-<Datum-Uhrzeit>.tar.gz
+  ```
+
+  Beide Skripte ermitteln das **tatsächliche** Compose-Volume über den
+  laufenden Container `horizont` (der Mount unter `/app/data`). Das ist
+  wichtig: Compose prefixt den Volume-Namen mit dem Projektnamen
+  (`<Projekt>_horizont-data`) — dieser hängt vom Stack-Verzeichnis ab, ein
+  festgeschriebener Name `horizont-data` trifft es nur im Glücksfall.
+  Der Restore ist absichtlich mehrstufig sicher: Container stoppen →
+  **Sicherheits-Backup des aktuellen Stands** (`<Archiv>.pre-restore-…`) →
+  Volume leeren → Backup einspielen → Container neu starten. Vor dem
+  Leeren wird interaktiv bestätigt (`HORIZONT_RESTORE_YES=1` überspringt).
 - Zum Löschen: `docker compose down -v`.
 
 > **Proxmox:** am einfachsten über eine Container-Template-VM mit Docker oder ein
@@ -231,17 +264,38 @@ für OpenCode (→ `horizont_*`-Tools):
 | Tool | Wirkung |
 | --- | --- |
 | `check_connection` | URL + Token prüfen (zeigt User, CalDAV-Status) |
-| `calendars` | Kalender auflisten (`calendarId`-Quelle) |
-| `events` | Termine lesen (`main` oder `archive&monat=YYYY-MM`) |
-| `create_event` / `update_event` / `delete_event` | Termine anlegen / ändern (Voll-Update) / löschen |
-| `tasks` / `create_task` / `update_task` / `complete_task` / `delete_task` | Aufgaben lesen / anlegen / ändern / abhaken / löschen |
+| `calendars` | Kalender auflisten — inkl. `isDefault`, `writable`, Komponenten (`calendarId`-Quelle) |
+| `connections` | CalDAV-Verbindungen auflisten (`connectionId` für `create_calendar`) |
+| `events` | Termine lesen: `main`, `month&monat=YYYY-MM` (frei navigierbarer Monat), `archive&monat=YYYY-MM`, `search&q=…` (Volltext über Termine, Aufgaben und Workflows) |
+| `create_event` / `update_event` / `delete_event` | Termine anlegen (`calendarId` optional → Standardkalender; `recurrence=daily\|weekly\|monthly\|yearly` für Serien) / ändern (Voll-Update; bei Serien `occurrenceMs` = startMs des geänderten Vorkommens) / löschen |
+| `create_calendar` / `update_calendar` / `delete_calendar` | Kalender anlegen (MKCALENDAR), umbenennen/färben/ausblenden/Schreibschutz/als Standard setzen, löschen |
+| `tasks` / `create_task` / `update_task` / `complete_task` / `delete_task` | Aufgaben lesen / anlegen (`calendarId` optional) / ändern / abhaken / löschen |
+| `categories` | Task-Kategorien (Namen für `create_task`/`update_task`) |
 | `workflows` … `reset_workflow` | Checklisten-Workflows (inkl. Einzelschritte) |
 
-> Noch nicht als MCP-Tools umgesetzt: die Kalender-Verwaltung (anlegen,
-> Rolle/Standard setzen, löschen) und Schreibzugriffe ohne Zielangabe —
-> `create_event`/`create_task` verlangen die `calendarId` weiterhin (Quelle:
-> `calendars`). Die passenden REST-Endpunkte (`/api/calendars*`) existieren
-> bereits.
+> **Bestätigung destruktiver Aktionen:** `delete_event`, `delete_task`,
+> `delete_calendar`, `delete_workflow` und `delete_workflow_step` lehnen ohne
+> `confirm=true` ab — der MCP-Client soll den User vorher fragen.
+> `delete_calendar` verlangt zusätzlich den exakten Kalendernamen (Server-
+> Bestätigung).
+>
+> **Serien:** `create_event` mit `recurrence` erzeugt eine Terminserie (das
+> Ergebnis trägt `recurring=true`). Ein einzelnes Vorkommen ändert sich über
+> `update_event` mit `occurrenceMs`; ohne ihn lehnt der Server ab (409).
+> `delete_event` auf einen Serientermin trifft die komplette Serie.
+
+### MCP-Server aktualisieren
+
+Nach `git pull` im Repo:
+
+```bash
+cd mcp-server
+bun install        # Abhängigkeiten aktualisieren (nur bei Änderungen nötig)
+bun run smoke      # Smoke-Test gegen die Mock-API
+```
+
+Danach den MCP-Client (OpenCode, Claude Code, …) neu starten, damit das neue
+`index.mjs` geladen wird.
 
 ### Einbindung in OpenCode
 
@@ -335,6 +389,7 @@ erreichbar sind nur die in [`src/server/lib/publicApi.ts`](src/server/lib/public
 | `FORGEJO_TOKEN`| (leer ⇒ Feedback deakt.)  | Forgejo-Zugriffsschlüssel für „Fehler melden“    |
 | `FORGEJO_URL`  | `https://git.home.gho.mom`| Forgejo-Instanz für Feedback-Issues              |
 | `FORGEJO_REPO` | `Gabriel/horizont`        | Repo, in das Feedback-Issues angelegt werden     |
+| `HORIZONT_SERVER_URL` | (leer ⇒ LAN-IP-Autoerkennung) | Geräte-Adresse für die Admin-Seite (QR-Code); im Docker-Bridge-Modus auf `http://<Host-IP>:8917` setzen |
 
 ---
 

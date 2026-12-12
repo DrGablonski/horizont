@@ -21,6 +21,10 @@ services:
     environment:
       - TZ=Europe/Berlin
       - DATA_DIR=/app/data
+      # Geräte-taugliche Server-Adresse für die Headless-Admin-Seite (QR-Code).
+      # Im Docker-Bridge-Modus sieht der Container die LAN-IP des Hosts nicht —
+      # dann hier fest setzen, z. B. HORIZONT_SERVER_URL=http://192.168.1.10:8917
+      - HORIZONT_SERVER_URL=${HORIZONT_SERVER_URL:-}
       # „Fehler melden" → Forgejo-Issues (ohne FORGEJO_TOKEN antwortet
       # /api/feedback mit 503; Wert aus .env oder Shell-Umgebung):
       - FORGEJO_TOKEN=${FORGEJO_TOKEN:-}

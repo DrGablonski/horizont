@@ -20,6 +20,7 @@ import type {
 	EventUpdateInput,
 	MainEventsResponse,
 	SetupResult,
+	ServerInfoResponse,
 	NotifyConfigView,
 	NotifySaveInput,
 	NotifySendResult,
@@ -107,6 +108,9 @@ export const api = {
 		return data.user;
 	},
 	setup: (input: SetupInput) => req<SetupResult>('/api/auth/setup', { method: 'POST', body: JSON.stringify(input) }),
+
+	// Server-Info (Headless-Admin: Geräte-taugliche Adresse + QR-Code)
+	serverInfo: () => req<ServerInfoResponse>('/api/server-info'),
 
 	// Verbindungen (der CalDAV-Zugang des Users)
 	connections: () => req<ConnectionsResponse>('/api/settings'),
