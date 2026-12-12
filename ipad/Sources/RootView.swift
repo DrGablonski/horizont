@@ -69,6 +69,7 @@ struct PadMainView: View {
 
 	let client: APIClient
 	@Environment(AuthStore.self) private var auth
+	@Environment(\.scenePhase) private var scenePhase
 	@State private var store: AppStore
 	@State private var section: Section
 	@State private var columnVisibility: NavigationSplitViewVisibility = .automatic
@@ -90,6 +91,18 @@ struct PadMainView: View {
 		}
 		.navigationSplitViewStyle(.balanced)
 		.environment(store)
+		// Rückkehr aus dem Hintergrund: Änderungen aus Widgets/Live-Aktivitäten
+		// oder von anderen Geräten übernehmen. Beim ersten Start laden die Views
+		// selbst – solange noch keine Daten da sind, wird hier nicht doppelt
+		// nachgeladen.
+		.onChange(of: scenePhase) { _, phase in
+			guard phase == .active,
+			      store.home != nil || !store.workflows.isEmpty else { return }
+			Task {
+				await store.loadWorkflows()
+				await store.loadHome()
+			}
+		}
 	}
 
 	// MARK: – Sidebar

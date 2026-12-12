@@ -4,7 +4,8 @@
 // Das eigentliche Projekt bleibt project.yml (XcodeGen) – dieses Manifest
 // ergänzt es nur und wird von xcodebuild nicht gelesen.
 //
-// Unterschiede zum Xcode-Build: ohne Widget-Extension und ohne Asset-Katalog
+// Unterschiede zum Xcode-Build: ohne Widget-Extension (die Quellen liegen in
+// ../widgets und werden von hier aus nicht gebaut) und ohne Asset-Katalog
 // (actool gibt es unter Linux nicht); das App-Icon setzt xtool.yml.
 import PackageDescription
 
@@ -26,8 +27,7 @@ let package = Package(
             dependencies: [
                 .product(name: "HorizontKit", package: "HorizontKit")
             ],
-            path: "Sources",
-            exclude: ["Widgets"]
+            path: "Sources"
         )
     ],
     // Wie SWIFT_VERSION 5.9 in project.yml.

@@ -16,6 +16,7 @@ on:
       - 'iphone/**'
       - 'ipad/**'
       - 'apple/**'
+      - 'widgets/**'
       - 'Packages/**'
       - '.github/workflows/apple.yml'
   workflow_dispatch:

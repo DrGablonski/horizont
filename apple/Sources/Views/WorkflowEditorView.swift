@@ -6,9 +6,17 @@ import SwiftUI
 /// der Web-App); mit Workflow = Bearbeiten (Titel + Notizen, via PATCH).
 /// Speichert über store.createWorkflow bzw. store.updateWorkflowEdit; bei
 /// Erfolg schließt sich der Dialog, sonst erscheint ein ErrorBanner.
+/// Beim Bearbeiten lässt sich der Workflow zusätzlich in der Menüleiste
+/// anheften (siehe MenuBarRootView).
 struct WorkflowEditorView: View {
+	/// UserDefaults-Schlüssel: ID des Workflows, der in der Menüleiste
+	/// angezeigt wird (auswertet MenuBarRootView).
+	static let focusMenuKey = "hz.focusWorkflowId"
+
 	/// nil = neuer Workflow, sonst der zu bearbeitende.
 	private let workflow: Workflow?
+
+	@AppStorage(WorkflowEditorView.focusMenuKey) private var focusWorkflowId: String = ""
 
 	@Environment(AppStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
@@ -63,6 +71,28 @@ struct WorkflowEditorView: View {
 						.frame(height: 130)
 						.fieldChrome()
 				}
+			}
+
+			// Anpinnen an die Menüleiste – nur für einen bestehenden Workflow
+			// sinnvoll (neuer Workflow hat noch keine ID).
+			if let workflow {
+				Button {
+					focusWorkflowId = focusWorkflowId == workflow.id ? "" : workflow.id
+				} label: {
+					Label(
+						focusWorkflowId == workflow.id
+							? "Aus Menüleiste entfernen"
+							: "In Menüleiste anzeigen",
+						systemImage: "menubar.rectangle")
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
+				.ghostButton()
+				.accessibilityLabel(
+					focusWorkflowId == workflow.id
+						? "Aus Menüleiste entfernen"
+						: "In Menüleiste anzeigen")
+				.accessibilityIdentifier("workflow.menubar")
+				.padding(.top, DS.Space.xs)
 			}
 
 			if let error {

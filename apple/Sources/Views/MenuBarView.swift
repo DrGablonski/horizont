@@ -2,13 +2,19 @@ import HorizontKit
 import SwiftUI
 import AppKit
 
-/// Inhalt des MenuBarExtra-Panels (Schnellzugriff auf offene Tasks + Termine heute).
+/// Inhalt des MenuBarExtra-Panels (Schnellzugriff auf offene Tasks + Termine
+/// heute; oben der in der Menüleiste angepinnte Workflow, siehe
+/// WorkflowEditorView.focusMenuKey).
 ///
 /// Der Panel-Store ist ein eigener AppStore, unabhängig vom Store im Fenster:
 /// er wird aus `auth.client` gebaut und bei Server-/Client-Wechsel (Key =
-/// baseURL) über `.task(id:)` neu erzeugt und alle 5 Minuten neu geladen.
+/// baseURL) über `.task(id:)` neu erzeugt und alle 5 Minuten neu geladen
+/// (Home + Workflows).
 struct MenuBarRootView: View {
 	@Environment(AuthStore.self) private var auth
+
+	/// ID des angepinnten Workflows (gleicher Schlüssel wie im Editor).
+	@AppStorage(WorkflowEditorView.focusMenuKey) private var focusWorkflowId: String = ""
 
 	@State private var store: AppStore?
 
@@ -70,6 +76,8 @@ struct MenuBarRootView: View {
 
 	private var homePane: some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
+			focusSection
+
 			HStack(spacing: DS.Space.xs) {
 				Text("Heute")
 					.font(DS.Typo.cardTitle)
@@ -123,6 +131,77 @@ struct MenuBarRootView: View {
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			.ghostButton()
+		}
+	}
+
+	// MARK: – Fokus (angepinnter Workflow)
+
+	/// Workflow, der für die Menüleiste gemerkt ist – nur solange er offen
+	/// ist. Fertig (`completedAt`) oder gelöscht → nil, der Abschnitt
+	/// verschwindet dann.
+	private func focusWorkflow(in store: AppStore) -> Workflow? {
+		guard !focusWorkflowId.isEmpty,
+		      let wf = store.workflow(focusWorkflowId),
+		      wf.completedAt == nil,
+		      wf.steps.contains(where: { !$0.done }) else { return nil }
+		return wf
+	}
+
+	/// Aktueller Schritt: `activeStepId`, sonst der erste offene.
+	private func currentStep(of wf: Workflow) -> WorkflowStep? {
+		if let id = wf.activeStepId,
+		   let step = wf.steps.first(where: { $0.id == id && !$0.done }) {
+			return step
+		}
+		return wf.steps.first(where: { !$0.done })
+	}
+
+	/// Oben im Panel: Titel, Fortschritt und aktueller Schritt des
+	/// angepinnten Workflows – der Haken-Knopf hakt ihn direkt ab.
+	@ViewBuilder
+	private var focusSection: some View {
+		if let store,
+		   let wf = focusWorkflow(in: store),
+		   let step = currentStep(of: wf) {
+			// Position des aktuellen Schritts, wie in der Live-Aktivität.
+			let position = (wf.steps.firstIndex { $0.id == step.id } ?? 0) + 1
+			VStack(alignment: .leading, spacing: DS.Space.sm) {
+				HStack(spacing: DS.Space.xs) {
+					Text(wf.title)
+						.font(DS.Typo.cardTitle)
+						.foregroundStyle(DS.textPrimary)
+						.lineLimit(1)
+					Spacer()
+					Text("\(position) von \(wf.steps.count)")
+						.font(DS.Typo.meta.monospacedDigit())
+						.foregroundStyle(DS.textSecondary)
+				}
+
+				HStack(spacing: DS.Space.sm) {
+					Button {
+						Task { await store.toggleStep(workflowId: wf.id, stepId: step.id) }
+					} label: {
+						Image(systemName: "circle")
+							.font(.system(size: 14))
+							.foregroundStyle(DS.accent)
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel("Schritt abhaken: \(step.title)")
+
+					Text(step.title)
+						.font(.callout)
+						.foregroundStyle(DS.textPrimary)
+						.lineLimit(2)
+					Spacer(minLength: DS.Space.xs)
+				}
+			}
+			.padding(DS.Space.md)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.background(
+				RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
+					.fill(DS.tintSoft)
+			)
+			Divider()
 		}
 	}
 
@@ -186,8 +265,9 @@ struct MenuBarRootView: View {
 
 	// MARK: – Store-Lebensdauer
 
-	/// Baut den Panel-Store aus auth.client und lädt alle 5 Minuten nach.
-	/// Start/Neustart über `.task(id:)` bei Client- bzw. Server-Wechsel.
+	/// Baut den Panel-Store aus auth.client und lädt Home + Workflows sofort
+	/// (beim Öffnen des Panels bzw. beim Client-Wechsel) und danach alle
+	/// 5 Minuten nach. Start/Neustart über `.task(id:)`.
 	private func syncStore() async {
 		guard let client = auth.client else {
 			store = nil
@@ -196,6 +276,9 @@ struct MenuBarRootView: View {
 		let local = AppStore(client: client)
 		store = local
 		while !Task.isCancelled {
+			// Workflows im selben Rhythmus wie der Rest – der Fokus-Abschnitt
+			// oben braucht den aktuellen Stand.
+			await local.loadWorkflows()
 			await local.loadHome()
 			try? await Task.sleep(for: .seconds(300))
 		}

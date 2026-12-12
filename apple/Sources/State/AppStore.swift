@@ -48,10 +48,27 @@ final class AppStore {
 	/// home/archive, damit ein Sichtbarkeitswechsel alte Timelines entwertet.
 	private var snapshotGen = ""
 
+	/// Hört auf abgeschlossene Widget-Aktionen (Widget-Extension bzw.
+	/// Live-Aktivität) und lädt dann neu – so zeigt die App sofort den
+	/// Stand vom Sperrbildschirm.
+	@ObservationIgnored private var widgetObserver: WidgetActionObserver?
+
 	init(client: APIClient) {
 		self.client = client
 		self.serverBase = client.baseURL.absoluteString
 		loadSnapshots()
+		widgetObserver = WidgetBridge.observeActions { [weak self] in
+			guard let self else { return }
+			Task {
+				await self.loadWorkflows()
+				await self.loadHome()
+			}
+		}
+	}
+
+	/// Noch laufende Widget-Aktionen aus der App Group.
+	private var pendingWidgetActions: PendingWidgetActions {
+		WidgetBridge.pendingActions(groupID: AppGroup.id)
 	}
 
 	// MARK: – Snapshot (sofortiger Start aus lokalen Dateien)
@@ -68,6 +85,12 @@ final class AppStore {
 		archive = SnapshotStore.load(ArchiveMonth.self, name: "archive",
 		                             serverBase: serverBase, generation: snapshotGen)
 		workflows = SnapshotStore.load([Workflow].self, name: "workflows", serverBase: serverBase) ?? []
+		// Widget-Aktionen, deren Server-Aufruf noch läuft, gleich mit anzeigen.
+		let pending = pendingWidgetActions
+		if !pending.isEmpty {
+			home = home.map { pending.applying(to: $0) }
+			workflows = pending.applying(to: workflows)
+		}
 		categories = SnapshotStore.load([TaskCategory].self, name: "categories", serverBase: serverBase) ?? []
 	}
 
@@ -106,9 +129,14 @@ final class AppStore {
 		homeBusy = true
 		defer { homeBusy = false }
 		do {
-			home = try await client.mainEvents()
+			// Ausstehende Widget-Aktionen überlagern (Sperrbildschirm-Abhaken,
+			// dessen Server-Aufruf noch läuft) – sonst springt es kurz zurück.
+			let fetched = try await client.mainEvents()
+			home = pendingWidgetActions.applying(to: fetched)
 			homeError = home?.error
 			if let home { saveSnapshot(home, name: "home", generation: snapshotGen) }
+			// Widgets (Widget-Extension) mit frischem Stand versorgen.
+			if let home { publishWidgetsHome(home) }
 		} catch {
 			homeError = error.localizedDescription
 		}
@@ -209,6 +237,8 @@ final class AppStore {
 			try await client.updateTaskCompleted(
 				calendarId: event.calendarId, uid: event.uid, completed: newValue)
 			if let home { saveSnapshot(home, name: "home", generation: snapshotGen) }
+			// Widgets spiegeln den neuen Erledigt-Stand (lokale Mutation, kein loadHome).
+			if let home { publishWidgetsHome(home) }
 		} catch {
 			// Rollback
 			if var p = home?.panels, let l = findEvent(event.id, in: &p) {
@@ -252,9 +282,11 @@ final class AppStore {
 		workflowsBusy = true
 		defer { workflowsBusy = false }
 		do {
-			workflows = try await client.workflows()
+			let fetched = try await client.workflows()
+			workflows = pendingWidgetActions.applying(to: fetched)
 			workflowsError = nil
 			saveSnapshot(workflows, name: "workflows")
+			publishWidgetsWorkflows()
 		} catch {
 			workflowsError = error.localizedDescription
 		}
@@ -273,6 +305,7 @@ final class AppStore {
 			if let i = workflows.firstIndex(where: { $0.id == workflowId }) {
 				workflows[i] = updated
 			}
+			publishWidgetsWorkflows()
 		} catch {
 			workflowsError = error.localizedDescription
 		}
@@ -314,6 +347,7 @@ final class AppStore {
 		workflows.removeAll { $0.id == id }
 		do {
 			try await client.deleteWorkflow(workflowId: id)
+			publishWidgetsWorkflows()
 		} catch {
 			workflowsError = error.localizedDescription
 			await loadWorkflows()
@@ -359,6 +393,25 @@ final class AppStore {
 		} else {
 			workflows.insert(wf, at: 0)
 		}
+		publishWidgetsWorkflows()
+	}
+
+	// MARK: – Widgets
+
+	/// Akzentfarbe des aktiven Designs (Widgets lesen den Snapshot mit).
+	private var widgetAccent: WidgetSnapshot.Accent {
+		WidgetSnapshot.Accent(light: ThemeStore.shared.design.accentLight,
+		                      dark: ThemeStore.shared.design.accentDark)
+	}
+
+	/// Timeline-Snapshot in die App Group spiegeln (nach loadHome/toggleTask).
+	private func publishWidgetsHome(_ home: MainEventsResponse) {
+		WidgetBridge.publish(groupID: AppGroup.id, accent: widgetAccent, home: home)
+	}
+
+	/// Workflow-Snapshot in die App Group spiegeln (nach jeder Workflow-Änderung).
+	private func publishWidgetsWorkflows() {
+		WidgetBridge.publish(groupID: AppGroup.id, accent: widgetAccent, workflows: workflows)
 	}
 
 	// MARK: – Kalender / Kategorien

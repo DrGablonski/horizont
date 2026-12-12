@@ -69,6 +69,14 @@ Die App bildet die Mehrkalender-Funktionen des Servers ab:
 Termine/Aufgaben aller sichtbaren Kalender erscheinen in Timeline und Archiv;
 Workflows nutzen ausschließlich Kalender der Hauptverbindung.
 
+## Widgets
+
+Die Widget-Quellen liegen im gemeinsamen Ordner `../widgets` (geteilt mit
+`iphone/` und `ipad/`). Die Extension `HorizontWidgets`
+(`de.hott.horizont.widgets`) zeigt den laufenden Workflow in der Menüleiste.
+Die App teilt ihren Snapshot über die App Group `2BKRSMQG7C.de.hott.horizont`
+mit der Extension.
+
 ## Tests
 
 E2E-UI-Tests (XCUITest, Ziel `*UITests`, Ordner `UITests/`) laufen gegen den

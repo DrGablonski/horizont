@@ -30,6 +30,14 @@ Entwicklungsteam vertrauen.
   `ipad/Sources`. API-Modelle/Client liegen gemeinsam in `Packages/HorizontKit`.
 - Server erreichbar? App braucht LAN oder NetBird-Tunnel zur Server-URL.
 
+## Widgets
+
+Die Widget-Quellen liegen im gemeinsamen Ordner `../widgets` (geteilt mit
+`ipad/` und `apple/`). Die Extension `HorizontWidgets` bietet die Widgets
+„Heute", „Aufgaben", „Workflow" und „Demnächst"; zusätzlich eine
+Live-Aktivität für Workflows („Fokus starten" auf Sperrbildschirm und
+Dynamic Island).
+
 ## Tests
 
 E2E-UI-Tests (XCUITest, Ziel `*UITests`, Ordner `UITests/`) laufen gegen den
