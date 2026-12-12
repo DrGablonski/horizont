@@ -8,6 +8,9 @@
 #
 # Die Build-Nummer (CFBundleVersion) ist Laufnummer + 100, damit Sideloop und
 # iOS jeden Build als neue Version erkennen.
+#
+# Auf `main` wird zusätzlich ein GitHub-Release `build-<N>` veröffentlicht
+# (Mac-Zip + beide IPAs) – Quelle für die Update-Prüfung der Apps.
 name: Apple-Builds
 
 on:
@@ -135,3 +138,43 @@ jobs:
           path: ${{ env.ARTIFACT }}
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: GitHub-Release
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Identisch zum build-Job: Build-Nummer = Laufnummer + 100.
+          build=$(( ${{ github.run_number }} + 100 ))
+          zip=$(ls dist/Horizont-macOS-*.zip)
+          base=$(basename "$zip" .zip)
+          version=$(echo "$base" | sed -E 's/^Horizont-macOS-(.*)-[0-9]+$/\1/')
+          (cd dist && sha256sum * > SHA256SUMS)
+          gh release create "build-$build" dist/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Horizont $version ($build)" \
+            --notes "Automatischer Build von ${{ github.sha }}." \
+            --latest
+          # Alte Build-Releases aufräumen: nur die 10 neuesten behalten.
+          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName \
+            --jq '.[].tagName' \
+            | grep -E '^build-[0-9]+$' \
+            | sort -t- -k2 -nr \
+            | tail -n +11 \
+            | while read -r tag; do
+                gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag
+              done

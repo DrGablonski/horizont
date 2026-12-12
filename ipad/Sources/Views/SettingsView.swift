@@ -8,6 +8,8 @@ import SwiftUI
 struct SettingsView: View {
 	@Environment(AuthStore.self) private var auth
 	@State private var serverDraft = ""
+	/// Neuestes GitHub-Release, falls es neuer ist als dieser Build.
+	@State private var update: UpdateRelease?
 
 	private var trimmedDraft: String {
 		serverDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -64,6 +66,14 @@ struct SettingsView: View {
 
 						SettingsSectionCard(title: "Info") {
 							LabeledContent("Version", value: appVersion)
+							if let update {
+								Link(destination: update.pageURL) {
+									Label("\(update.title) verfügbar", systemImage: "arrow.down.circle.fill")
+								}
+								Text("Neue Versionen werden per AltStore, SideStore oder Sideloadly installiert.")
+									.font(.footnote)
+									.foregroundStyle(.secondary)
+							}
 						}
 
 						// Abmelden ohne Sektionstitel (wie bisher).
@@ -80,6 +90,13 @@ struct SettingsView: View {
 					}
 				}
 			}
+		// Einmaliger Update-Hinweis; kein Hintergrund-Polling.
+		.task {
+			if let r = await UpdateCheck.fetchNewest(),
+			   UpdateCheck.isNewer(r, than: UpdateCheck.currentBuild()) {
+				update = r
+			}
+		}
 		.onAppear { serverDraft = auth.serverURL }
 	}
 

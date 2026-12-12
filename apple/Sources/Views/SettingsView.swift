@@ -290,6 +290,18 @@ private struct AccountPage: View {
 		return "\(short) (\(build))"
 	}
 
+	/// Stand der letzten Update-Prüfung: Text neben dem Such-Button und
+	/// ob es eine Fehlermeldung ist.
+	private var updateStatus: (text: String, isError: Bool) {
+		switch MacUpdater.shared.phase {
+		case .checking: return ("Suche …", false)
+		case .upToDate: return ("Horizont ist aktuell.", false)
+		case .available(let release): return ("\(release.title) verfügbar", false)
+		case .failed(let message): return (message, true)
+		default: return ("", false)
+		}
+	}
+
 	var body: some View {
 		SettingsPage {
 			SettingsSectionCard(title: "Profil") {
@@ -318,6 +330,19 @@ private struct AccountPage: View {
 
 			SettingsSectionCard(title: "Info") {
 				LabeledContent("Version", value: appVersion)
+				Toggle("Automatisch nach Updates suchen", isOn: Binding(
+					get: { MacUpdater.shared.autoCheck },
+					set: { MacUpdater.shared.autoCheck = $0 }
+				))
+				HStack {
+					Button("Nach Updates suchen") {
+						Task { await MacUpdater.shared.check(userInitiated: true) }
+					}
+					Spacer()
+					Text(updateStatus.text)
+						.font(.caption)
+						.foregroundStyle(updateStatus.isError ? DS.danger : DS.textSecondary)
+				}
 			}
 
 			// Abmelden ohne Sektionstitel (wie bisher).
