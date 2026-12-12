@@ -9,6 +9,15 @@
 	<string>0.1.2</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<!-- Hintergrund-Updates: iOS darf die App per Background App Refresh wecken. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>de.hott.horizont.iphone.refresh</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

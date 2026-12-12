@@ -47,6 +47,12 @@ targets:
           NSAllowsArbitraryLoads: true
         # Live-Aktivitäten für Workflows („Fokus starten").
         NSSupportsLiveActivities: true
+        # Hintergrund-Updates: iOS darf die App per Background App Refresh
+        # wecken (siehe Sources/Support/BackgroundRefresh.swift).
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - de.hott.horizont.iphone.refresh
     entitlements:
       path: Support/HorizontiPhone.entitlements
       properties:

@@ -22,6 +22,7 @@
 		59FF85F80EFE2A4DF0F1AD26 /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB46063573315945CF16BA25 /* UITestSupport.swift */; };
 		5CDC6450CCFF73436AA1C140 /* AufgabenWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A324B0F6D8FCDF3CF5C043EC /* AufgabenWidget.swift */; };
 		69BCD5D5F4E8F8DA56845420 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C8C46F802406D114D4AEB61 /* SnapshotStore.swift */; };
+		080FE09EB380BB9DF21E2230 /* BackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 082CD78C66D642F4A9A1D96C /* BackgroundRefresh.swift */; };
 		6D3317CE54C71194982D26B1 /* ThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C974764B43AA6B5D3291BFD4 /* ThemeStore.swift */; };
 		6FD760C0490D5510F5A16B16 /* Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D4B5FF4D296A7362B6B882 /* Chrome.swift */; };
 		74555DF4D3E1F62BFA0570D6 /* HorizontWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F3DFB87F23FFCC74106C2869 /* HorizontWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -112,6 +113,7 @@
 		BE9EE4C57BB7E25C709E2E11 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		C641CD9B3A912E672A1C05F8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C8E98FED9F2A555655F4C88D /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		082CD78C66D642F4A9A1D96C /* BackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefresh.swift; sourceTree = "<group>"; };
 		C974764B43AA6B5D3291BFD4 /* ThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeStore.swift; sourceTree = "<group>"; };
 		DB46063573315945CF16BA25 /* UITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestSupport.swift; sourceTree = "<group>"; };
 		DDB94C3C3A0D909CFA04D129 /* WidgetStil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetStil.swift; sourceTree = "<group>"; };
@@ -172,6 +174,7 @@
 				797E285BF566EB10B736FE8B /* Gestures.swift */,
 				5C8C46F802406D114D4AEB61 /* SnapshotStore.swift */,
 				BE9EE4C57BB7E25C709E2E11 /* Theme.swift */,
+				082CD78C66D642F4A9A1D96C /* BackgroundRefresh.swift */,
 				C974764B43AA6B5D3291BFD4 /* ThemeStore.swift */,
 				DB46063573315945CF16BA25 /* UITestSupport.swift */,
 			);
@@ -437,6 +440,7 @@
 				97E77BF8F3ECAF4B352A168A /* SettingsView.swift in Sources */,
 				69BCD5D5F4E8F8DA56845420 /* SnapshotStore.swift in Sources */,
 				A0D5460BC5F82B04B8D58ED6 /* Theme.swift in Sources */,
+				080FE09EB380BB9DF21E2230 /* BackgroundRefresh.swift in Sources */,
 				6D3317CE54C71194982D26B1 /* ThemeStore.swift in Sources */,
 				59FF85F80EFE2A4DF0F1AD26 /* UITestSupport.swift in Sources */,
 				543F025CCEFE94AC405F9C6A /* WorkflowEditorView.swift in Sources */,
