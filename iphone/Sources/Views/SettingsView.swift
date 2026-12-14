@@ -359,7 +359,7 @@ private struct ConnectionsPage: View {
 			Button("Abbrechen", role: .cancel) {}
 		} message: {
 			if let conn = primaryTarget {
-				Text("„\(conn.name)“ wird Hauptverbindung – für neue Einträge und Workflows. Die bisherige wird Zusatzverbindung.")
+				Text("„\(conn.name)“ wird Hauptverbindung – Workflows und neue Einträge ohne Standardkalender kommen dann von dort. Die Workflows der bisherigen Hauptverbindung werden ausgeblendet, aber nicht gelöscht; rückgängig machst du es, indem du sie wieder als Hauptverbindung setzt.")
 			}
 		}
 		.alert(
@@ -723,14 +723,17 @@ private struct ConnectionEditSheet: View {
 		let u = url.trimmed
 		let user = username.trimmed
 		let pass = password
+		let provider = providerId.isEmpty ? nil : providerId
 		Task {
 			do {
 				if let conn = connection {
 					_ = try await client.updateConnection(
-						id: conn.id, name: n, url: u, username: user, password: pass)
+						id: conn.id, name: n, url: u, username: user, password: pass,
+						provider: provider)
 				} else {
 					_ = try await client.createConnection(
-						name: n, url: u, username: user, password: pass)
+						name: n, url: u, username: user, password: pass,
+						provider: provider)
 				}
 				await store.loadConnections()
 				await store.loadCalendars()
@@ -796,7 +799,7 @@ private struct CalendarsPage: View {
 				} header: {
 					HStack(spacing: DS.Space.xs) {
 						Text(group.title)
-						Chip(text: group.role == "primary" ? "Hauptverbindung" : "Zusatz",
+						Chip(text: group.role == "primary" ? "Hauptverbindung" : "Zusatzverbindung",
 						     color: group.role == "primary" ? DS.accent : DS.textSecondary)
 					}
 				}
@@ -847,7 +850,7 @@ private struct CalendarsPage: View {
 					.lineLimit(1)
 				HStack(spacing: DS.Space.xs) {
 					if cal.isDefault {
-						Chip(text: "Standard", color: DS.success, systemImage: "star.fill")
+						Chip(text: "Standardkalender", color: DS.success, systemImage: "star.fill")
 					}
 					if !cal.writable {
 						Chip(text: "schreibgeschützt", color: DS.textSecondary, systemImage: "lock.fill")
@@ -937,22 +940,49 @@ private struct CalendarSettingsPage: View {
 			Section {
 				Toggle("Sichtbar", isOn: Binding(
 					get: { !cal.hidden },
-					set: { _ in Task { await store.toggleCalendarVisibility(cal.id) } }))
+					set: { newValue in
+						Task {
+							// Wird der Standardkalender ausgeblendet, zuerst den Standard
+							// entfernen – der Server überspringt ausgeblendete Kalender.
+							if !newValue && cal.isDefault {
+								await store.clearDefaultCalendar(cal.id)
+							}
+							await store.toggleCalendarVisibility(cal.id)
+						}
+					}))
 				Toggle("Beschreibbar", isOn: Binding(
 					get: { cal.writable && !cal.writeDisabled },
 					set: { newValue in
-						Task { await store.updateCalendarEdit(cal.id, patch: ["writeDisabled": !newValue]) }
+						Task {
+							// Wird der Standardkalender nicht beschreibbar, zuerst den
+							// Standard entfernen – der Server überspringt ihn sonst stillschweigend.
+							if !newValue && cal.isDefault {
+								await store.clearDefaultCalendar(cal.id)
+							}
+							await store.updateCalendarEdit(cal.id, patch: ["writeDisabled": !newValue])
+						}
 					}))
-				.disabled(!cal.writable)
+				.disabled(!cal.writable && !cal.writeDisabled)
 
-				if !cal.isDefault {
+				if cal.isDefault {
+					Button("Standard entfernen") {
+						Task { await store.clearDefaultCalendar(calendarId) }
+					}
+				} else {
 					Button("Als Standard setzen") { confirmDefault = true }
+						.disabled(!cal.writable || cal.hidden)
 				}
 			} header: {
 				Text("Optionen")
 			} footer: {
-				if !cal.writable {
-					Text("Dieser Kalender ist serverseitig schreibgeschützt.")
+				if cal.isDefault {
+					Text("Ohne Standardkalender landen neue Einträge im ersten beschreibbaren Kalender der Hauptverbindung.")
+				} else if !cal.writable && !cal.writeDisabled {
+					Text("Dieser Kalender ist serverseitig schreibgeschützt und kann deshalb nicht Standardkalender werden.")
+				} else if cal.writeDisabled {
+					Text("Gesperrte Kalender können nicht Standardkalender werden – erst wieder beschreibbar machen.")
+				} else if cal.hidden {
+					Text("Ausgeblendete Kalender können nicht Standardkalender werden – erst wieder sichtbar machen.")
 				}
 			}
 
@@ -1208,7 +1238,7 @@ private struct CreateCalendarSheet: View {
 						ErrorBanner(message: error)
 					}
 				} footer: {
-					Text("Einige Anbieter (z. B. iCloud) lehnen das Anlegen neuer Kalender ab.")
+					Text("Legt einen Kalender in einer bestehenden Verbindung an – für ein neues Konto (iCloud, Fastmail …) unter „CalDAV-Verbindungen“ eine Verbindung anlegen. Einige Anbieter (z. B. iCloud) lehnen das Anlegen neuer Kalender ab.")
 				}
 			}
 			.formStyle(.grouped)

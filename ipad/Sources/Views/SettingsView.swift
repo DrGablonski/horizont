@@ -248,6 +248,8 @@ private struct ConnectionsSection: View {
 	@State private var errors: [String: String] = [:]
 	@State private var testing: Set<String> = []
 	@State private var settingPrimary: Set<String> = []
+	/// Ziel des Bestätigungsdialogs beim Hauptverbindung-Setzen.
+	@State private var primaryTarget: ConnectionView?
 
 	var body: some View {
 		SettingsSectionCard(title: "CalDAV-Verbindungen") {
@@ -271,6 +273,23 @@ private struct ConnectionsSection: View {
 		.task {
 			await store.loadConnections()
 			if store.providerPresets.isEmpty { await store.loadProviderPresets() }
+		}
+		// Rollenwechsel wirkt auf Workflows und Schreibziele – erst bestätigen lassen.
+		.alert(
+			"Hauptverbindung setzen?",
+			isPresented: Binding(
+				get: { primaryTarget != nil },
+				set: { if !$0 { primaryTarget = nil } }
+			)
+		) {
+			if let conn = primaryTarget {
+				Button("Als Hauptverbindung setzen") { setPrimary(conn) }
+			}
+			Button("Abbrechen", role: .cancel) {}
+		} message: {
+			if let conn = primaryTarget {
+				Text("Workflows und neue Einträge ohne Standardkalender kommen dann aus „\(conn.name)“. Die Workflows der bisherigen Hauptverbindung werden ausgeblendet, aber nicht gelöscht. Rückgängig: bei der alten Verbindung wieder „Als Hauptverbindung setzen“ wählen.")
+			}
 		}
 	}
 
@@ -314,7 +333,7 @@ private struct ConnectionsSection: View {
 				// Rollen-Umschalten: nur Zusatzverbindungen können Hauptverbindung werden.
 				if conn.role != "primary" {
 					HStack(spacing: DS.Space.sm) {
-						Button("Als Hauptverbindung setzen") { setPrimary(conn) }
+						Button("Als Hauptverbindung setzen") { primaryTarget = conn }
 							.buttonStyle(.bordered)
 							.controlSize(.small)
 							.disabled(settingPrimary.contains(conn.id))
@@ -510,7 +529,7 @@ private struct CalendarsSection: View {
 					.font(DS.Typo.rowTitle.weight(.semibold))
 					.foregroundStyle(DS.textPrimary)
 					.lineLimit(1)
-				Chip(text: group.role == "primary" ? "Hauptkalender" : "Zusatzkalender",
+				Chip(text: group.role == "primary" ? "Hauptverbindung" : "Zusatzverbindung",
 				     color: group.role == "primary" ? DS.accent : DS.textSecondary)
 				Spacer(minLength: DS.Space.sm)
 			}
@@ -533,18 +552,24 @@ private struct CalendarsSection: View {
 					.foregroundStyle(cal.hidden ? DS.textTertiary : DS.textPrimary)
 					.lineLimit(1)
 				if cal.isDefault {
-					Chip(text: "Standard", color: DS.success, systemImage: "star.fill")
+					Chip(text: "Standardkalender", color: DS.success, systemImage: "star.fill")
 				}
-				if !cal.writable {
+				if !cal.writable && !cal.writeDisabled {
 					Chip(text: "Server: schreibgeschützt", color: DS.textSecondary,
 					     systemImage: "lock.fill")
 				}
 				Spacer(minLength: DS.Space.sm)
 				Menu {
-					Button("Als Standard setzen") {
-						Task { await store.setDefaultCalendar(cal.id) }
+					if cal.isDefault {
+						Button("Standard entfernen") {
+							Task { await store.clearDefaultCalendar(cal.id) }
+						}
+					} else {
+						Button("Als Standard setzen") {
+							Task { await store.setDefaultCalendar(cal.id) }
+						}
+						.disabled(!cal.writable || cal.hidden)
 					}
-					.disabled(cal.isDefault)
 					Button("Umbenennen") { renameTarget = CalendarTarget(id: cal.id) }
 					Button("Farbe ändern") { colorTarget = CalendarTarget(id: cal.id) }
 					Button("Löschen", role: .destructive) { deleteTarget = CalendarTarget(id: cal.id) }
@@ -556,19 +581,35 @@ private struct CalendarsSection: View {
 			HStack(spacing: DS.Space.lg) {
 				Toggle("Sichtbar", isOn: Binding(
 					get: { !cal.hidden },
-					set: { _ in Task { await store.toggleCalendarVisibility(cal.id) } }))
+					set: { newValue in
+						Task {
+							// Wird der Standardkalender ausgeblendet, zuerst den Standard
+							// entfernen – der Server überspringt ausgeblendete Kalender.
+							if !newValue && cal.isDefault {
+								await store.clearDefaultCalendar(cal.id)
+							}
+							await store.toggleCalendarVisibility(cal.id)
+						}
+					}))
 					.font(DS.Typo.meta)
 					.toggleStyle(.switch)
 					.controlSize(.mini)
 				Toggle("Beschreibbar", isOn: Binding(
 					get: { cal.writable && !cal.writeDisabled },
 					set: { newValue in
-						Task { await store.updateCalendarEdit(cal.id, patch: ["writeDisabled": !newValue]) }
+						Task {
+							// Wird der Standardkalender nicht beschreibbar, zuerst den
+							// Standard entfernen – der Server überspringt ihn sonst stillschweigend.
+							if !newValue && cal.isDefault {
+								await store.clearDefaultCalendar(cal.id)
+							}
+							await store.updateCalendarEdit(cal.id, patch: ["writeDisabled": !newValue])
+						}
 					}))
 					.font(DS.Typo.meta)
 					.toggleStyle(.switch)
 					.controlSize(.mini)
-					.disabled(!cal.writable)
+					.disabled(!cal.writable && !cal.writeDisabled)
 				Spacer(minLength: DS.Space.sm)
 			}
 		}

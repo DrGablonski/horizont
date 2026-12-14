@@ -2,16 +2,16 @@ import HorizontKit
 import SwiftUI
 
 /// Einstellungen: Sidebar-Navigation wie die Systemeinstellungen –
-/// Darstellung, Konto, CalDAV, Kalender, Kategorien, Mitteilungen, API-Zugang
-/// (je eine Seite, kein Gesamt-Scroll). Volle Parität zur Server-API:
-/// CalDAV-CRUD inkl. Anbieter-Vorlagen und Rollen, Kalender-Verwaltung,
-/// Kategorien, Webhook inkl. Token, API-Token-Verwaltung.
+/// Darstellung, Konto, Verbindungen, Kalender, Kategorien, Mitteilungen,
+/// API-Zugang (je eine Seite, kein Gesamt-Scroll). Volle Parität zur
+/// Server-API: Verbindungs-CRUD inkl. Anbieter-Vorlagen und Haupt-/Zusatz-
+/// Rollen, Kalender-Verwaltung, Kategorien, Webhook inkl. Token, API-Token.
 struct SettingsView: View {
 	/// Bereiche der Einstellungs-Sidebar.
 	enum Area: String, CaseIterable, Identifiable {
 		case appearance = "Darstellung"
 		case account = "Konto"
-		case caldav = "CalDAV"
+		case caldav = "Verbindungen"
 		case kalender = "Kalender"
 		case kategorien = "Kategorien"
 		case notify = "Mitteilungen"
@@ -36,7 +36,7 @@ struct SettingsView: View {
 			switch self {
 			case .appearance: return "Feste Designs – Helligkeit & Akzent"
 			case .account: return "Profil, Server & Abmelden"
-			case .caldav: return "CalDAV-Verbindungen & Rollen"
+			case .caldav: return "CalDAV-Konten & Hauptverbindung"
 			case .kalender: return "Sichtbarkeit, Farben & Standardkalender"
 			case .kategorien: return "Namen & Farben für Aufgaben"
 			case .notify: return "Webhook für Aufgaben + Meldungen auf diesem Mac"
@@ -66,7 +66,7 @@ struct SettingsView: View {
 						case .appearance: AppearancePage()
 						case .account: AccountPage()
 						case .caldav: CalDAVPage(onOpenKalender: { select(.kalender) })
-					case .kalender: KalenderPage()
+						case .kalender: KalenderPage(onOpenVerbindungen: { select(.caldav) })
 						case .kategorien: CategoriesPage()
 						case .notify: NotifyPage()
 						case .token: ApiTokenPage()
@@ -371,18 +371,18 @@ private struct AccountPage: View {
 	}
 }
 
-// MARK: – Bereich „CalDAV“
+// MARK: – Bereich „Verbindungen“
 
-/// CalDAV-Verbindungen + kompakte Kalenderübersicht untereinander;
-/// die volle Kalenderverwaltung liegt im eigenen Bereich „Kalender“.
+/// CalDAV-Verbindungen (Haupt-/Zusatzverbindungen) mit voller Verwaltung
+/// (CRUD + Test); die Kalenderverwaltung liegt im eigenen Bereich
+/// „Kalender“ – verlinkt über „N Kalender · Verwalten…“ je Verbindung.
 private struct CalDAVPage: View {
 	/// Springt zum Bereich „Kalender“ (Schalter der Sidebar-Auswahl).
 	let onOpenKalender: () -> Void
 
 	var body: some View {
 		SettingsPage {
-			ConnectionsSection()
-			CalendarsSection(onOpenKalender: onOpenKalender)
+			ConnectionsSection(onOpenKalender: onOpenKalender)
 		}
 	}
 }
@@ -402,6 +402,9 @@ private struct CalendarGroup: Identifiable {
 /// Alle Kalender pro Verbindung: Farbe, Sichtbarkeit, Schreibschutz,
 /// Standard, Umbenennen, Löschen und Anlage (Parität zur Web-Seite).
 private struct KalenderPage: View {
+	/// Springt zum Bereich „Verbindungen“ (u. a. aus dem Kalender-Anlage-Sheet).
+	var onOpenVerbindungen: () -> Void = {}
+
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
 
@@ -418,7 +421,7 @@ private struct KalenderPage: View {
 				ErrorBanner(message: err, retry: { Task { await store.loadCalendars() } })
 			}
 
-			Text("Sichtbare Kalender erscheinen in allen Ansichten. Der Standardkalender ist Ziel für neue Termine und Aufgaben; ausgeblendete oder gesperrte Kalender werden nie beschrieben.")
+			Text("Sichtbare Kalender erscheinen in allen Ansichten. Neue Termine und Aufgaben landen im Standardkalender – ist keiner gesetzt, im ersten beschreibbaren Kalender der Hauptverbindung. Ausgeblendete oder schreibgeschützte Kalender werden nie beschrieben.")
 				.font(.callout)
 				.foregroundStyle(DS.textSecondary)
 
@@ -432,7 +435,7 @@ private struct KalenderPage: View {
 				.buttonStyle(.bordered)
 				.disabled(store.connections.isEmpty)
 				.help(store.connections.isEmpty
-				      ? "Zuerst eine CalDAV-Verbindung anlegen."
+				      ? "Zuerst unter „Verbindungen“ eine CalDAV-Verbindung anlegen."
 				      : "Kalender direkt auf dem Server anlegen (MKCALENDAR)")
 			}
 
@@ -441,7 +444,7 @@ private struct KalenderPage: View {
 					title: "Keine Kalender gefunden.",
 					systemImage: "rectangle.stack",
 					description: store.calendarsLoaded
-						? "Verbindungen prüfen oder eine neue Quelle anlegen."
+						? "Verbindungen prüfen oder unter „Verbindungen“ eine neue anlegen."
 						: nil
 				)
 				.frame(height: 170)
@@ -454,7 +457,9 @@ private struct KalenderPage: View {
 			await store.loadCalendars()
 		}
 		.onDisappear { colorSaves.values.forEach { $0.cancel() } }
-		.sheet(isPresented: $showNew) { NewCalendarSheet() }
+		.sheet(isPresented: $showNew) {
+			NewCalendarSheet(onOpenVerbindungen: onOpenVerbindungen)
+		}
 		.sheet(item: $renameCandidate) { cal in RenameCalendarSheet(calendar: cal) }
 		.sheet(item: $deleteCandidate) { cal in DeleteCalendarSheet(calendar: cal) }
 	}
@@ -488,7 +493,7 @@ private struct KalenderPage: View {
 					.font(DS.Typo.cardTitle)
 					.foregroundStyle(DS.textPrimary)
 					.lineLimit(1)
-				Chip(text: group.role == "primary" ? "Hauptkalender" : "Zusatzkalender",
+				Chip(text: group.role == "primary" ? "Hauptverbindung" : "Zusatzverbindung",
 				     color: group.role == "primary" ? DS.accent : DS.textSecondary,
 				     systemImage: group.role == "primary" ? "star.fill" : nil)
 				Spacer(minLength: DS.Space.sm)
@@ -536,16 +541,20 @@ private struct KalenderPage: View {
 			HStack(spacing: DS.Space.sm) {
 				if cal.isDefault {
 					Chip(text: "Standardkalender", color: DS.accent, systemImage: "star.fill")
+					Button("Standard entfernen") {
+						Task { await store.clearDefaultCalendar(cal.id) }
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+					.help("Ohne Standardkalender landen neue Einträge im ersten beschreibbaren Kalender der Hauptverbindung.")
 				} else {
 					Button("Als Standard") {
 						Task { await store.setDefaultCalendar(cal.id) }
 					}
 					.buttonStyle(.bordered)
 					.controlSize(.small)
-					.disabled(!cal.writable)
-					.help(cal.writable
-					      ? "Neue Termine und Aufgaben landen in diesem Kalender."
-					      : "Ein schreibgeschützter Kalender kann nicht Standard sein.")
+					.disabled(!cal.writable || cal.hidden)
+					.help(defaultHelp(for: cal))
 				}
 				Spacer(minLength: DS.Space.sm)
 				Button("Umbenennen") { renameCandidate = cal }
@@ -569,26 +578,50 @@ private struct KalenderPage: View {
 		)
 	}
 
+	/// Hilfe-Text für „Als Standard“ – je nach Grund, warum der Kalender
+	/// (noch) nicht Standard sein kann.
+	private func defaultHelp(for cal: CalendarView) -> String {
+		if !cal.writable {
+			return "Ein schreibgeschützter Kalender kann nicht Standard sein."
+		}
+		if cal.hidden {
+			return "Ein ausgeblendeter Kalender kann nicht Standard sein – zuerst einblenden."
+		}
+		return "Neue Termine und Aufgaben landen in diesem Kalender."
+	}
+
 	// MARK: Bindings & Aktionen
 
 	/// Schalter „Sichtbar“: umschalten ruft die Store-Aktion auf (PATCH hidden).
+	/// Wird der Standardkalender ausgeblendet, verliert er vorher die Rolle —
+	/// der Server würde ihn als Standard ohnehin stillschweigend übergangen.
 	private func visibilityBinding(_ cal: CalendarView) -> Binding<Bool> {
 		Binding(
 			get: { !cal.hidden },
 			set: { newValue in
 				guard newValue != !cal.hidden else { return }
-				Task { await store.toggleCalendarVisibility(cal.id) }
+				Task {
+					if cal.isDefault && !newValue {
+						await store.clearDefaultCalendar(cal.id)
+					}
+					await store.toggleCalendarVisibility(cal.id)
+				}
 			}
 		)
 	}
 
 	/// Schalter „Beschreibbar“: lokaler Schreibschutz (PATCH writeDisabled).
+	/// Wie beim Ausblenden: nicht mehr beschreibbare Standardkalender verlieren
+	/// vorher die Rolle (der Server würde sie stillschweigend übergangen).
 	private func writeBinding(_ cal: CalendarView) -> Binding<Bool> {
 		Binding(
 			get: { cal.writable },
 			set: { newValue in
 				guard let client = auth.client, newValue != cal.writable else { return }
 				Task {
+					if cal.isDefault && !newValue {
+						await store.clearDefaultCalendar(cal.id)
+					}
 					do {
 						_ = try await client.updateCalendar(
 							id: cal.id, patch: ["writeDisabled": !newValue])
@@ -630,34 +663,54 @@ private struct KalenderPage: View {
 
 // MARK: Kalender-Sheets (anlegen, umbenennen, löschen)
 
-/// Sheet: Kalender anlegen (Verbindung + Name + Farbe). Lehnt der Anbieter
-/// die Anlage ab (z. B. iCloud mit 403), erscheint der Fehler im Sheet.
+/// Sheet: Kalender anlegen (Verbindung + Name + Farbe). Verweist auf den
+/// Bereich „Verbindungen“, wenn eher ein neues Konto gemeint ist, und warnt,
+/// wenn der Anbieter des gewählten Kontos die Kalender-Anlage meist ablehnt.
+/// Lehnt der Anbieter die Anlage ab, erscheint der Fehler im Sheet.
 private struct NewCalendarSheet: View {
-	@Environment(\.dismiss) private var dismiss
+	/// Springt zum Bereich „Verbindungen“ (neues Konto statt neuem Kalender).
+	var onOpenVerbindungen: () -> Void = {}
+
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
+	@Environment(\.dismiss) private var dismiss
 
 	@State private var connectionId = ""
 	@State private var name = ""
 	@State private var color = Color(hex: "#4f7cff")
 	@State private var saving = false
 	@State private var errorText: String?
+	@State private var presets: [ProviderPreset] = []
+
+	/// Vorlage des Anbieters der gewählten Verbindung (nil, wenn unbekannt).
+	private var selectedPreset: ProviderPreset? {
+		guard let conn = store.connections.first(where: { $0.id == connectionId }) else { return nil }
+		return presets.first { $0.id == conn.provider }
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: DS.Space.md) {
 			Text("Neuer Kalender")
 				.font(DS.Typo.cardTitle)
+			VStack(alignment: .leading, spacing: DS.Space.xs) {
+				Text("Legt einen neuen Kalender in einer bestehenden Verbindung an. Für ein neues Konto (iCloud, Fastmail, Nextcloud …) stattdessen eine Verbindung anlegen.")
+					.font(.callout)
+					.foregroundStyle(DS.textSecondary)
+				Button("Zu den Verbindungen…") {
+					dismiss()
+					onOpenVerbindungen()
+				}
+				.buttonStyle(.link)
+			}
 			Picker("Verbindung", selection: $connectionId) {
 				ForEach(store.connections) { conn in
-					Text(conn.role == "primary" ? "\(conn.name) (Hauptkalender)" : conn.name)
+					Text(conn.role == "primary" ? "\(conn.name) (Hauptverbindung)" : conn.name)
 						.tag(conn.id)
 				}
 			}
 			settingsField("Name", text: $name, placeholder: "z. B. Projekte")
 			ColorPicker("Farbe", selection: $color)
-			Text("Der Kalender wird auf dem CalDAV-Server angelegt. Manche Anbieter (z. B. iCloud) erlauben das nicht — der Fehler wird hier angezeigt.")
-				.font(.caption)
-				.foregroundStyle(DS.textSecondary)
+			providerHint
 			if let err = errorText {
 				ErrorBanner(message: err)
 			}
@@ -686,7 +739,33 @@ private struct NewCalendarSheet: View {
 		.padding(DS.Space.xl)
 		.frame(width: 420)
 		.task {
-			if connectionId.isEmpty { connectionId = store.connections.first?.id ?? "" }
+			if let client = auth.client {
+				presets = (try? await client.providerPresets()) ?? []
+			}
+			if connectionId.isEmpty {
+				connectionId = store.connections.first { $0.role == "primary" }?.id
+					?? store.connections.first?.id ?? ""
+			}
+		}
+	}
+
+	/// Hinweis unter dem Formular: Warnung, wenn der Anbieter des gewählten
+	/// Kontos die Kalender-Anlage meist ablehnt (Anlegen bleibt möglich),
+	/// sonst der allgemeine Hinweis zum Anlege-Vorgang.
+	@ViewBuilder
+	private var providerHint: some View {
+		if let preset = selectedPreset, !preset.supportsCalendarCreation {
+			HStack(alignment: .top, spacing: DS.Space.xs) {
+				Image(systemName: "exclamationmark.triangle")
+					.foregroundStyle(DS.warning)
+				Text("\(preset.label) erlaubt das Anlegen neuer Kalender meist nicht – lege ihn dort direkt an oder wähle eine andere Verbindung.")
+					.font(.caption)
+					.foregroundStyle(DS.warning)
+			}
+		} else {
+			Text("Der Kalender wird direkt auf dem CalDAV-Server angelegt. Lehnt der Anbieter das ab, erscheint der Fehler hier.")
+				.font(.caption)
+				.foregroundStyle(DS.textSecondary)
 		}
 	}
 
@@ -902,8 +981,13 @@ private struct SettingsSectionCard<Content: View>: View {
 
 // MARK: – CalDAV-Verbindungen
 
-/// CalDAV-Verbindungen mit voller Verwaltung (CRUD + Test) wie in der Web-App.
+/// CalDAV-Verbindungen mit voller Verwaltung (CRUD + Test) wie in der Web-App:
+/// Haupt-/Zusatzverbindung, Anbieter-Vorlagen und „Kalender verwalten…“-Link
+/// je Verbindung (die Kalenderverwaltung selbst liegt im Bereich „Kalender“).
 private struct ConnectionsSection: View {
+	/// Springt zum Einstellungs-Bereich „Kalender“.
+	let onOpenKalender: () -> Void
+
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
 
@@ -922,9 +1006,11 @@ private struct ConnectionsSection: View {
 	@State private var editPassword = ""
 	@State private var editPresetId: String?
 	@State private var editUsernameLabel = ""
-	@State private var editRole = "secondary"
 	@State private var editSaving = false
 	@State private var editError: String?
+
+	// Hochstufen zur Hauptverbindung (mit Bestätigungsdialog).
+	@State private var primaryCandidate: ConnectionView?
 
 	// Löschen mit Bestätigung.
 	@State private var deleteCandidate: ConnectionView?
@@ -938,7 +1024,7 @@ private struct ConnectionsSection: View {
 	@State private var newPassword = ""
 	@State private var newPresetId: String?
 	@State private var newUsernameLabel = ""
-	@State private var newRole = "secondary"
+	@State private var newMakePrimary = false
 	@State private var newSaving = false
 	@State private var newTesting = false
 	@State private var newError: String?
@@ -962,6 +1048,9 @@ private struct ConnectionsSection: View {
 		.task {
 			await store.loadConnections()
 			await loadPresets()
+			// Der „N Kalender · Verwalten…“-Link je Verbindung braucht die
+			// Kalenderzahlen – einmal nachladen, falls noch nie geladen.
+			if !store.calendarsLoaded { await store.loadCalendars() }
 		}
 		.confirmationDialog(
 			"„\(deleteCandidate?.name ?? "")“ wirklich löschen?",
@@ -974,6 +1063,18 @@ private struct ConnectionsSection: View {
 			Button("Löschen", role: .destructive) { confirmDelete() }
 		} message: {
 			Text("Die Verbindung wird aus Horizont entfernt; in CalDAV bleiben die Daten unverändert.")
+		}
+		.confirmationDialog(
+			"„\(primaryCandidate?.name ?? "")“ zur Hauptverbindung machen?",
+			isPresented: Binding(
+				get: { primaryCandidate != nil },
+				set: { presenting in if !presenting { primaryCandidate = nil } }
+			),
+			titleVisibility: .visible
+		) {
+			Button("Zur Hauptverbindung machen") { confirmPrimary() }
+		} message: {
+			promoteMessage
 		}
 	}
 
@@ -1008,7 +1109,9 @@ private struct ConnectionsSection: View {
 					.truncationMode(.middle)
 				HStack(spacing: DS.Space.sm) {
 					if conn.role == "primary" {
-						Chip(text: "Hauptkalender", color: DS.accent, systemImage: "star.fill")
+						Chip(text: "Hauptverbindung", color: DS.accent, systemImage: "star.fill")
+					} else {
+						Chip(text: "Zusatzverbindung")
 					}
 					Chip(text: conn.username, systemImage: "person.fill")
 					if conn.hasPassword {
@@ -1018,6 +1121,24 @@ private struct ConnectionsSection: View {
 						let count = res.calendars?.count ?? 0
 						Chip(text: "Verbunden, \(count) Kalender",
 						     color: DS.success, systemImage: "checkmark.circle.fill")
+					}
+				}
+				// Kalenderverwaltung liegt im Bereich „Kalender“ – hier nur der Link.
+				HStack(spacing: DS.Space.sm) {
+					Button {
+						onOpenKalender()
+					} label: {
+						Text(calendarLinkTitle(conn))
+					}
+					.buttonStyle(.borderless)
+					.font(DS.Typo.meta)
+					.foregroundStyle(DS.accent)
+					.help("Kalender dieser Verbindung im Bereich „Kalender“ verwalten")
+					Spacer(minLength: DS.Space.sm)
+					if conn.role != "primary" && editingId != conn.id {
+						Button("Zur Hauptverbindung machen") { primaryCandidate = conn }
+							.buttonStyle(.bordered)
+							.controlSize(.small)
 					}
 				}
 
@@ -1035,6 +1156,12 @@ private struct ConnectionsSection: View {
 		}
 	}
 
+	/// Linktext „N Kalender · Verwalten…“ je Verbindung (bei 0 die Kurzfassung).
+	private func calendarLinkTitle(_ conn: ConnectionView) -> String {
+		let n = store.calendars.filter { $0.connectionId == conn.id }.count
+		return n == 0 ? "Kalender verwalten…" : "\(n) Kalender · Verwalten…"
+	}
+
 	// MARK: Inline-Bearbeitung
 
 	/// Bearbeitungsformular innerhalb der Karte (leeres Passwort = gespeichertes behalten).
@@ -1043,32 +1170,14 @@ private struct ConnectionsSection: View {
 		Divider()
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
 			ProviderChips(presets: presets, selection: $editPresetId,
-			              usernameLabel: $editUsernameLabel, url: $editUrl)
+			              usernameLabel: $editUsernameLabel, url: $editUrl,
+			              name: $editName)
 			settingsField("Name", text: $editName)
 			settingsField("URL", text: $editUrl, placeholder: "https://…")
 			settingsField(editUsernameLabel.isEmpty ? "Benutzername" : editUsernameLabel,
 			              text: $editUsername)
 			settingsField("Passwort", text: $editPassword, secure: true,
 			              placeholder: "●●●● (leer lassen = behalten)")
-			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				Text("Rolle")
-					.font(DS.Typo.metaStrong)
-					.foregroundStyle(DS.textSecondary)
-				Picker("Rolle", selection: $editRole) {
-					Text("Sekundär (nur anzeigen)").tag("secondary")
-					Text("Primär (Hauptkalender)").tag("primary")
-				}
-				.pickerStyle(.segmented)
-				.labelsHidden()
-				.onChange(of: editRole) { _, newValue in
-					// Herabstufen gibt es als API nicht: der Server setzt die alte
-					// Hauptverbindung erst um, wenn eine andere hochgestuft wird.
-					if newValue == "secondary" && conn.role == "primary" {
-						editRole = "primary"
-						editError = "Eine Hauptverbindung kann nicht abgestuft werden – stattdessen eine andere Verbindung zum Hauptkalender machen."
-					}
-				}
-			}
 			if let err = editError {
 				Text(err).font(.caption).foregroundStyle(DS.danger)
 			}
@@ -1092,7 +1201,6 @@ private struct ConnectionsSection: View {
 		editError = nil
 		editPresetId = conn.provider == "generic" ? nil : conn.provider
 		editUsernameLabel = presets.first(where: { $0.id == conn.provider })?.usernameLabel ?? ""
-		editRole = conn.role
 	}
 
 	private func cancelEdit() {
@@ -1100,6 +1208,8 @@ private struct ConnectionsSection: View {
 		editError = nil
 	}
 
+	/// Verbindung speichern; der Anbieter (ProviderChips-Wahl) wird mitgenommen,
+	/// ohne Wahl gilt "generic" (keine Vorlage).
 	private func saveEdit(_ conn: ConnectionView) {
 		guard !editSaving else { return }
 		editSaving = true
@@ -1108,26 +1218,17 @@ private struct ConnectionsSection: View {
 		let urlValue = editUrl.trimmed
 		let username = editUsername.trimmed
 		let password = editPassword
+		let provider = editPresetId ?? "generic"
 		Task {
 			let err = await store.updateConnection(
-				id: conn.id, name: name, url: urlValue, username: username, password: password)
+				id: conn.id, name: name, url: urlValue, username: username,
+				password: password, provider: provider)
 			editSaving = false
 			if let err {
 				editError = err
 			} else {
-				// Rollenwechsel: Hochstufen macht die eigene setPrimaryConnection-API.
-				if editRole == "primary" && conn.role != "primary", let client = auth.client {
-					do {
-						try await client.setPrimaryConnection(id: conn.id)
-					} catch {
-						editError = error.localizedDescription
-					}
-					await store.loadConnections()
-				}
-				if editError == nil {
-					editingId = nil
-					results.removeValue(forKey: conn.id)
-				}
+				editingId = nil
+				results.removeValue(forKey: conn.id)
 			}
 		}
 	}
@@ -1145,6 +1246,33 @@ private struct ConnectionsSection: View {
 			errors.removeValue(forKey: conn.id)
 			if let err {
 				errors[conn.id] = err
+			}
+		}
+	}
+
+	// MARK: Hauptverbindung
+
+	/// Bestätigungstext für den Rollenwechsel (alt = bisherige Hauptverbindung).
+	@ViewBuilder
+	private var promoteMessage: some View {
+		if let new = primaryCandidate {
+			if let alt = store.connections.first(where: { $0.role == "primary" })?.name {
+				Text("Workflows und neue Einträge ohne Standardkalender kommen dann aus „\(new.name)“. Die Workflows von „\(alt)“ werden ausgeblendet, aber nicht gelöscht. Rückgängig: bei „\(alt)“ wieder „Zur Hauptverbindung machen“ wählen.")
+			} else {
+				Text("Workflows und neue Einträge ohne Standardkalender kommen dann aus „\(new.name)“.")
+			}
+		}
+	}
+
+	/// Rollenwechsel bestätigen; ein Fehler landet unter der Verbindungskarte.
+	private func confirmPrimary() {
+		guard let conn = primaryCandidate else { return }
+		let id = conn.id
+		Task {
+			let err = await store.setPrimaryConnection(id)
+			primaryCandidate = nil
+			if let err {
+				errors[id] = err
 			}
 		}
 	}
@@ -1172,28 +1300,25 @@ private struct ConnectionsSection: View {
 					.help("Abbrechen")
 				}
 				ProviderChips(presets: presets, selection: $newPresetId,
-				              usernameLabel: $newUsernameLabel, url: $newUrl)
+				              usernameLabel: $newUsernameLabel, url: $newUrl,
+				              name: $newName)
 				settingsField("Name", text: $newName, placeholder: "z. B. iCloud")
-				settingsField("URL", text: $newUrl, placeholder: "https://caldav.icloud.com/")
+				settingsField("URL", text: $newUrl, placeholder: "https://…")
 				settingsField(newUsernameLabel.isEmpty ? "Benutzername" : newUsernameLabel,
 				              text: $newUsername, placeholder: "E-Mail")
 				settingsField("Passwort", text: $newPassword, secure: true,
 				              placeholder: "App-spezifisches Passwort")
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					Text("Rolle")
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.textSecondary)
-					Picker("Rolle", selection: $newRole) {
-						Text("Sekundär (nur anzeigen)").tag("secondary")
-						Text("Primär (Hauptkalender)").tag("primary")
-					}
-					.pickerStyle(.segmented)
-					.labelsHidden()
-					Text(store.connections.isEmpty
-					     ? "Die erste Verbindung wird automatisch Hauptkalender."
-					     : "Der bisherige Hauptkalender wird dabei abgestuft.")
+				if store.connections.isEmpty {
+					Text("Die erste Verbindung wird automatisch Hauptverbindung.")
 						.font(DS.Typo.meta)
 						.foregroundStyle(DS.textSecondary)
+				} else {
+					VStack(alignment: .leading, spacing: DS.Space.xs) {
+						Toggle("Als Hauptverbindung verwenden", isOn: $newMakePrimary)
+						Text("Workflows und neue Einträge ohne Standardkalender kommen dann aus dieser Verbindung. Die bisherige Hauptverbindung wird Zusatzverbindung.")
+							.font(DS.Typo.meta)
+							.foregroundStyle(DS.textSecondary)
+					}
 				}
 				if let res = newFormResult {
 					ResultBanner(
@@ -1245,6 +1370,8 @@ private struct ConnectionsSection: View {
 		}
 	}
 
+	/// Verbindung anlegen: Anbieter-Wahl (sonst "generic") und Hauptverbindung-
+	/// Wahl gehen direkt in den POST – kein nachträgliches Hochstufen mehr.
 	private func createConnection() {
 		guard !newSaving else { return }
 		newSaving = true
@@ -1254,39 +1381,25 @@ private struct ConnectionsSection: View {
 		let urlValue = newUrl.trimmed
 		let username = newUsername.trimmed
 		let password = newPassword
-		let role = newRole
+		let provider = newPresetId ?? "generic"
+		let makePrimary = newMakePrimary
 		Task {
 			let err = await store.createConnection(
-				name: name, url: urlValue, username: username, password: password)
+				name: name, url: urlValue, username: username, password: password,
+				provider: provider, makePrimary: makePrimary)
 			newSaving = false
 			if let err {
 				newError = err
 			} else {
-				// Gewünschte Rolle primary: hinterher hochstufen (erste Verbindung
-				// ist ohnehin automatisch Hauptverbindung).
-				if role == "primary" && store.connections.contains(where: { $0.role == "primary" }),
-				   let created = store.connections.first(where: {
-				       $0.url == urlValue && $0.username == username
-				   }),
-				   let client = auth.client {
-					do {
-						try await client.setPrimaryConnection(id: created.id)
-					} catch {
-						newError = error.localizedDescription
-					}
-					await store.loadConnections()
-				}
-				if newError == nil {
-					showNew = false
-					newName = ""
-					newUrl = ""
-					newUsername = ""
-					newPassword = ""
-					newPresetId = nil
-					newUsernameLabel = ""
-					newRole = "secondary"
-					newFormResult = nil
-				}
+				showNew = false
+				newName = ""
+				newUrl = ""
+				newUsername = ""
+				newPassword = ""
+				newPresetId = nil
+				newUsernameLabel = ""
+				newMakePrimary = false
+				newFormResult = nil
 			}
 		}
 	}
@@ -1350,13 +1463,16 @@ private struct ConnectionsSection: View {
 	}
 }
 
-/// Anbieter-Chips fürs Verbindungsformular: übernehmen URL und Feldbeschriftung.
+/// Anbieter-Chips fürs Verbindungsformular: übernehmen URL und Feldbeschriftung
+/// und füllen bei leerem Namensfeld die Provider-Beschriftung.
 /// Google ist nur ein Hinweis-Chip (kein Standard-CalDAV, nicht wählbar).
 private struct ProviderChips: View {
 	let presets: [ProviderPreset]
 	@Binding var selection: String?
 	@Binding var usernameLabel: String
 	@Binding var url: String
+	/// Optionales Namensfeld: wird bei leerem Feld mit der Provider-Beschriftung gefüllt.
+	var name: Binding<String>? = nil
 
 	private var selectable: [ProviderPreset] { presets.filter { $0.id != "google" } }
 	private var googleHint: ProviderPreset? { presets.first(where: { $0.id == "google" }) }
@@ -1375,10 +1491,16 @@ private struct ProviderChips: View {
 						.help(google.hint)
 				}
 			}
-			if let hint = presets.first(where: { $0.id == selection })?.hint {
-				Text(hint)
-					.font(DS.Typo.meta)
-					.foregroundStyle(DS.textSecondary)
+			if let selected = presets.first(where: { $0.id == selection }) {
+				HStack(spacing: DS.Space.xs) {
+					Text(selected.hint)
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
+					// Anbieter, der Kalender-Anlage typischerweise ablehnt (z. B. iCloud).
+					if !selected.supportsCalendarCreation {
+						Chip(text: "Keine Kalender-Anlage")
+					}
+				}
 			}
 		}
 	}
@@ -1392,6 +1514,10 @@ private struct ProviderChips: View {
 			selection = preset.id
 			url = preset.url
 			usernameLabel = preset.usernameLabel
+			// Leeres Namensfeld mit der Provider-Beschriftung füllen.
+			if let name, name.wrappedValue.trimmed.isEmpty {
+				name.wrappedValue = preset.label
+			}
 		}
 	}
 }
@@ -1410,80 +1536,6 @@ private func settingsField(_ label: String, text: Binding<String>,
 		} else {
 			TextField(placeholder, text: text)
 				.autocorrectionDisabled()
-		}
-	}
-}
-
-// MARK: – Kalender
-
-/// Kurzfassung der Kalenderliste: Farbpunkt, Name, Sichtbar-Schalter
-/// und Link zur vollen Verwaltung im Bereich „Kalender" (kein doppelter Zustand).
-private struct CalendarsSection: View {
-	/// Springt zum Einstellungs-Bereich „Kalender".
-	let onOpenKalender: () -> Void
-
-	@Environment(AppStore.self) private var store
-
-	var body: some View {
-		SettingsSectionCard(title: "Kalender") {
-			if let err = store.calendarsError {
-				ErrorBanner(message: err, retry: { Task { await store.loadCalendars() } })
-			}
-			if store.calendars.isEmpty {
-				EmptyStateView(
-					title: "Keine Kalender gefunden.",
-					systemImage: "calendar",
-					description: store.calendarsLoaded
-						? "Verbindungen prüfen oder eine neue Quelle anlegen."
-						: nil
-				)
-				.frame(height: 170)
-			} else {
-				VStack(spacing: DS.Space.sm) {
-					ForEach(store.calendars) { cal in
-						HStack(spacing: DS.Space.sm) {
-							Circle()
-								.fill(Color(hex: cal.colorOverride ?? cal.color))
-								.frame(width: 10, height: 10)
-							Text(cal.name)
-								.font(DS.Typo.rowTitle)
-								.foregroundStyle(cal.hidden ? DS.textTertiary : DS.textPrimary)
-								.lineLimit(1)
-							if cal.isDefault {
-								Image(systemName: "star.fill")
-									.font(.caption2)
-									.foregroundStyle(DS.accent)
-									.help("Standardkalender")
-							}
-							if let connName = cal.connectionName {
-								Chip(text: connName)
-							}
-							Spacer(minLength: DS.Space.sm)
-							Toggle(isOn: Binding(
-								get: { !cal.hidden },
-								set: { visible in
-									guard visible != !cal.hidden else { return }
-									Task { await store.toggleCalendarVisibility(cal.id) }
-								}
-							)) {
-								Text("Sichtbar")
-							}
-							.toggleStyle(.switch)
-							.labelsHidden()
-							.controlSize(.mini)
-						}
-					}
-				}
-				Button {
-					onOpenKalender()
-				} label: {
-					Label("Alle Kalender verwalten…", systemImage: "rectangle.stack")
-				}
-				.buttonStyle(.bordered)
-			}
-		}
-		.task {
-			if !store.calendarsLoaded { await store.loadCalendars() }
 		}
 	}
 }

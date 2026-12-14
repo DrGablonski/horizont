@@ -561,6 +561,16 @@ final class AppStore {
 		}
 	}
 
+	/// Standardkalender entfernen (PATCH isDefault: false); Kalenderliste neu laden.
+	func clearDefaultCalendar(_ id: String) async {
+		do {
+			_ = try await client.updateCalendar(id: id, patch: ["isDefault": false])
+			await loadCalendars()
+		} catch {
+			calendarsError = error.localizedDescription
+		}
+	}
+
 	/// Kalender patchen (Name/Farbe/Schreibschutz); Erfolg = nil, sonst Fehlertext.
 	func updateCalendarEdit(_ id: String, patch: [String: Any]) async -> String? {
 		do {

@@ -29,9 +29,9 @@ export type CalDavProvider =
 	| 'fastmail';
 
 /**
- * Rolle einer Verbindung: `primary` ist der Hauptkalender (Workflows, Standardziele),
- * `secondary` sind zusätzlich eingebundene Kalender (iCloud & Co.) — anzeigbar,
- * auf Wunsch schreibbar, aber nie Workflow-Ziel.
+ * Rolle einer Verbindung: `primary` ist die Hauptverbindung (Workflows,
+ * Fallback-Ziel ohne Standardkalender), `secondary` sind Zusatzverbindungen
+ * (iCloud & Co.) — normal les- und schreibbar, aber nie Workflow-Ziel.
  */
 export type ConnectionRole = 'primary' | 'secondary';
 

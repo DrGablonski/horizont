@@ -541,6 +541,18 @@ final class AppStore {
 		}
 	}
 
+	/// Standardkalender entfernen (PATCH { isDefault: false }); neue Einträge
+	/// ohne Standardkalender landen dann im Fallback-Ziel (Hauptverbindung).
+	func clearDefaultCalendar(_ id: String) async {
+		do {
+			_ = try await client.updateCalendar(id: id, patch: ["isDefault": false])
+			calendarsError = nil
+			await loadCalendars()
+		} catch {
+			calendarsError = error.localizedDescription
+		}
+	}
+
 	func loadCategories() async {
 		do {
 			categories = try await client.categories()
@@ -577,12 +589,17 @@ final class AppStore {
 	}
 
 	/// Verbindung anlegen; Erfolg = nil, sonst Fehlertext.
+	/// provider = Anbieter-Kennung (z. B. "icloud"); makePrimary = die neue
+	/// Verbindung wird sofort Hauptverbindung (bisherige wird Zusatzverbindung).
 	/// Lädt Kalender und Timeline nach (neue Quellen, Panel-Cache serverseitig verworfen).
 	func createConnection(name: String, url: String, username: String,
-	                      password: String) async -> String? {
+	                      password: String, provider: String? = nil,
+	                      makePrimary: Bool = false) async -> String? {
 		do {
 			connections = try await client.createConnection(
-				name: name, url: url, username: username, password: password).connections
+				name: name, url: url, username: username, password: password,
+				provider: provider,
+				role: makePrimary ? "primary" : nil).connections
 			await loadCalendars()
 			await loadHome()
 			return nil
@@ -593,11 +610,29 @@ final class AppStore {
 
 	/// Verbindung ändern; leeres Passwort = gespeichertes behalten. Erfolg = nil, sonst Fehlertext.
 	func updateConnection(id: String, name: String, url: String,
-	                      username: String, password: String) async -> String? {
+	                      username: String, password: String,
+	                      provider: String? = nil) async -> String? {
 		do {
 			connections = try await client.updateConnection(
 				id: id, name: name, url: url, username: username,
-				password: password.isEmpty ? nil : password).connections
+				password: password.isEmpty ? nil : password,
+				provider: provider).connections
+			await loadCalendars()
+			await loadHome()
+			return nil
+		} catch {
+			return error.localizedDescription
+		}
+	}
+
+	/// Verbindung zur Hauptverbindung machen (Rollenwechsel; die bisherige wird
+	/// Zusatzverbindung); Erfolg = nil, sonst Fehlertext. Workflows und der
+	/// Fallback-Ziel-Kalender hängen an der Rolle → Verbindungen, Kalender und
+	/// Timeline neu laden.
+	func setPrimaryConnection(_ id: String) async -> String? {
+		do {
+			_ = try await client.setPrimaryConnection(id: id)
+			await loadConnections()
 			await loadCalendars()
 			await loadHome()
 			return nil

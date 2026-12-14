@@ -303,20 +303,28 @@ public final class APIClient {
 	}
 
 	/// Verbindung anlegen (POST /api/settings); Antwort = aktualisierte Liste.
+	/// provider = Anbieter-Kennung (optional); role = "primary" ⇒ die neue
+	/// Verbindung wird sofort Hauptverbindung (bisherige wird Zusatzverbindung).
 	@discardableResult
 	public func createConnection(name: String, url: String, username: String,
-	                      password: String) async throws -> ConnectionsResponse {
-		try await send("/api/settings", method: "POST",
-		              body: ["name": name, "url": url,
-		                     "username": username, "password": password])
+	                      password: String, provider: String? = nil,
+	                      role: String? = nil) async throws -> ConnectionsResponse {
+		var body: [String: Any] = ["name": name, "url": url,
+		                       "username": username, "password": password]
+		if let provider { body["provider"] = provider }
+		if let role { body["role"] = role }
+		return try await send("/api/settings", method: "POST", body: body)
 	}
 
-	/// Verbindung ändern (PATCH /api/settings); leere Password = gespeichertes behalten.
+	/// Verbindung ändern (PATCH /api/settings); leere Password = gespeichertes
+	/// behalten. provider nur mitschicken, wenn nicht nil (sonst unverändert).
 	@discardableResult
 	public func updateConnection(id: String, name: String, url: String,
-	                      username: String, password: String?) async throws -> ConnectionsResponse {
+	                      username: String, password: String?,
+	                      provider: String? = nil) async throws -> ConnectionsResponse {
 		var body: [String: Any] = ["id": id, "name": name, "url": url, "username": username]
 		if let password, !password.isEmpty { body["password"] = password }
+		if let provider { body["provider"] = provider }
 		return try await send("/api/settings", method: "PATCH", body: body)
 	}
 
