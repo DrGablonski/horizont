@@ -959,7 +959,11 @@ private struct CalendarSettingsPage: View {
 							if !newValue && cal.isDefault {
 								await store.clearDefaultCalendar(cal.id)
 							}
-							await store.updateCalendarEdit(cal.id, patch: ["writeDisabled": !newValue])
+							let failure = await store.updateCalendarEdit(
+								cal.id, patch: ["writeDisabled": !newValue])
+							if let failure {
+								store.calendarsError = failure
+							}
 						}
 					}))
 				.disabled(!cal.writable && !cal.writeDisabled)
