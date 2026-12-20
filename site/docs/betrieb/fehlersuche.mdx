@@ -1,0 +1,45 @@
+---
+title: Fehlersuche
+description: Typische Probleme nach Symptom geordnet.
+sidebar:
+  order: 2
+---
+
+## Die App findet den Server nicht
+
+- Läuft der Container? `docker compose ps` zeigt ihn als „healthy“.
+- Stimmt der **Host-Port**? Von außen gilt `8917`, nicht `3000`.
+- Verwendest du im Gerät `localhost`? Das meint das Gerät selbst. Nimm die LAN-IP des Servers, die die Admin-Seite anzeigt.
+- Unterwegs brauchst du ein VPN ins Heimnetz oder einen Reverse Proxy.
+
+## Die Admin-Seite zeigt eine Docker-Adresse (`172.x`)
+
+Der Container sieht die LAN-IP des Hosts im Bridge-Modus nicht. Setze `HORIZONT_SERVER_URL=http://<Host-IP>:8917` in einer `.env` neben der `docker-compose.yml` und starte neu.
+
+## Nach dem Neustart bin ich abgemeldet
+
+Sessions liegen im Arbeitsspeicher. Ein Server-Neustart beendet alle. Die Apps melden sich mit den Daten aus der Keychain automatisch neu an.
+
+## Update läuft nicht durch, Container zeigt altes Verhalten
+
+Du hast das Image vermutlich unter falschem Namen gebaut. Nutze `docker compose up -d --build`, siehe [Updates](../../betrieb/updates/).
+
+## Google Calendar lässt sich nicht verbinden
+
+Google erlaubt CalDAV nur mit OAuth2, nicht mit Passwort. Horizont kann Google deshalb nicht direkt anbinden.
+
+## iCloud: Kalender anlegen scheitert (403)
+
+Apple verbietet das Anlegen häufig. Lege den Kalender in der Kalender-App an und verbinde ihn danach.
+
+## iCloud oder Fastmail: Anmeldung schlägt fehl
+
+Nimm ein **app-spezifisches Passwort** beziehungsweise **App-Passwort**, nicht dein normales.
+
+## Die selbst signierte iOS-App startet nicht mehr
+
+Mit kostenloser Apple-ID läuft sie sieben Tage. Signiere sie neu, siehe [iPhone und iPad](../../apps/ios/).
+
+## Serientermin ändert sich nicht wie erwartet
+
+Ein einzelnes Vorkommen ändert sich nur mit `occurrenceMs`. `delete_event` löscht immer die ganze Serie.

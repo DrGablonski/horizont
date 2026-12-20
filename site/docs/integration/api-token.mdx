@@ -1,0 +1,24 @@
+---
+title: API-Token
+description: Persönlichen Token für externe Zugriffe erzeugen.
+sidebar:
+  order: 2
+---
+
+Externe Programme greifen über einen persönlichen **API-Token** auf Horizont zu, vor allem der [MCP-Server](../../integration/mcp/).
+
+## Token erzeugen
+
+1. Öffne die Admin-Seite (oder die Einstellungen) und gehe zu **API-Token (für externe Zugriffe)**.
+2. Klicke **Erzeugen**.
+3. Kopiere den Token sofort. Er wird **einmalig im Klartext** angezeigt.
+
+Der Server speichert nur einen Hash. Du kannst den Token jederzeit ersetzen, der alte ist dann ungültig.
+
+:::caution[Token ersetzen bricht Integrationen]
+Ein neuer Token macht den alten ungültig. Trage ihn danach überall ein, wo der alte stand, zum Beispiel beim MCP-Server.
+:::
+
+## Verwendung
+
+Der Token wird als `Authorization: Bearer <token>` an die `/api`-Endpunkte geschickt. Diese Endpunkte sind ein internes Interface von Apps und MCP-Server und kein stabiler öffentlicher Vertrag. Für eigene Anbindungen nimmst du am besten den MCP-Server.

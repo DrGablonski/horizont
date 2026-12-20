@@ -1,0 +1,67 @@
+---
+title: MCP-Server
+description: Kalender, Aufgaben und Workflows für KI-Assistenten bereitstellen.
+sidebar:
+  order: 3
+---
+
+Der MCP-Server in `mcp-server/` ist ein kleiner Node.js-Server (stdio), der die Horizont-API mit deinem [API-Token](../../integration/api-token/) als MCP-Tools anbietet.
+
+## Einrichten
+
+```bash
+cd horizont/mcp-server
+bun install
+```
+
+**Token:** Der Server liest ihn in dieser Reihenfolge:
+
+1. Umgebungsvariable `HORIZONT_TOKEN`
+2. Datei `~/.config/horizont/token` (eine Zeile, `chmod 600`)
+
+`HORIZONT_TOKEN_FILE` überschreibt den Dateipfad. `HORIZONT_URL` zeigt auf deinen Server und steht standardmäßig auf `http://localhost:8917`.
+
+### Beispiel: OpenCode
+
+```bash
+opencode mcp add horizont --global \
+  --env HORIZONT_URL=http://HOST:8917 \
+  -- node /pfad/zu/horizont/mcp-server/index.mjs
+```
+
+Danach erscheinen die Tools als `horizont_calendars`, `horizont_create_event` und so weiter. Andere MCP-Clients tragen denselben Befehl in ihrer eigenen Konfiguration ein.
+
+## Verfügbare Tools
+
+| Tool | Wirkung |
+| --- | --- |
+| `check_connection` | URL und Token prüfen |
+| `calendars`, `connections` | Kalender und CalDAV-Verbindungen auflisten |
+| `events` | Termine lesen: Hauptansicht, Monat, Archiv, Volltextsuche |
+| `create_event`, `update_event`, `delete_event` | Termine verwalten, auch Serien (`recurrence`) |
+| `create_calendar`, `update_calendar`, `delete_calendar` | Kalender verwalten |
+| `tasks`, `create_task`, `update_task`, `complete_task`, `delete_task` | Aufgaben |
+| `categories` | Aufgaben-Kategorien |
+| `workflows` … `reset_workflow` | Checklisten-Workflows mit Einzelschritten |
+
+:::note[Löschen verlangt Bestätigung]
+`delete_event`, `delete_task`, `delete_calendar`, `delete_workflow` und `delete_workflow_step` lehnen ohne `confirm=true` ab. Der MCP-Client soll vorher nachfragen. `delete_calendar` verlangt zusätzlich den genauen Kalendernamen.
+:::
+
+## Serientermine
+
+`create_event` mit `recurrence=daily|weekly|monthly|yearly` legt eine Serie an. Ein einzelnes Vorkommen änderst du mit `update_event` und `occurrenceMs`. Ohne diesen Wert lehnt der Server mit 409 ab. `delete_event` auf einen Serientermin löscht die ganze Serie.
+
+## Aktualisieren
+
+```bash
+cd mcp-server
+bun install
+bun run smoke      # Test gegen die Mock-API
+```
+
+Starte danach den MCP-Client neu.
+
+## Benachrichtigungen per Webhook
+
+Unabhängig vom MCP-Server kann Horizont offene Aufgaben mit gewählten Kategorien per Webhook an eine Adresse deiner Wahl schicken, etwa an einen Chat-Bot. Der Versand läuft manuell, täglich, wöchentlich oder alle 1 bis 23 Stunden. „Jetzt senden“ funktioniert immer.

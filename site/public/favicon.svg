@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<clipPath id="s"><path d="M17.75,6.25C11.40,6.25 32.00,6.25 32.00,6.25C32.00,6.25 52.60,6.25 46.25,6.25C52.60,6.25 57.75,11.40 57.75,17.75C57.75,11.40 57.75,32.00 57.75,32.00C57.75,32.00 57.75,52.60 57.75,46.25C57.75,52.60 52.60,57.75 46.25,57.75C52.60,57.75 32.00,57.75 32.00,57.75C32.00,57.75 11.40,57.75 17.75,57.75C11.40,57.75 6.25,52.60 6.25,46.25C6.25,52.60 6.25,32.00 6.25,32.00C6.25,32.00 6.25,11.40 6.25,17.75C6.25,11.40 11.40,6.25 17.75,6.25Z"/></clipPath>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050a16"/><stop offset=".4" stop-color="#0a1424"/><stop offset=".68" stop-color="#1c2c48"/><stop offset=".86" stop-color="#4a5272"/><stop offset="1" stop-color="#b07a55"/></linearGradient>
+<radialGradient id="glow" cx=".441" cy=".689" r=".55"><stop offset="0" stop-color="#ffb066" stop-opacity=".6"/><stop offset=".45" stop-color="#d97a3a" stop-opacity=".28"/><stop offset="1" stop-color="#d97a3a" stop-opacity="0"/></radialGradient>
+<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4d8"/><stop offset=".5" stop-color="#ffdf9e"/><stop offset="1" stop-color="#ffb56a"/></linearGradient>
+<linearGradient id="mn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e1728"/><stop offset=".7" stop-color="#152036"/><stop offset="1" stop-color="#2c3c58"/></linearGradient>
+<linearGradient id="r1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d6285"/><stop offset="1" stop-color="#2a3c5c"/></linearGradient>
+<linearGradient id="r2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33486b"/><stop offset="1" stop-color="#1b2a45"/></linearGradient>
+<linearGradient id="r3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f3152"/><stop offset="1" stop-color="#0e1830"/></linearGradient>
+<linearGradient id="r4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1728"/><stop offset="1" stop-color="#050a13"/></linearGradient>
+</defs>
+<g clip-path="url(#s)">
+<path d="M17.75,6.25C11.40,6.25 32.00,6.25 32.00,6.25C32.00,6.25 52.60,6.25 46.25,6.25C52.60,6.25 57.75,11.40 57.75,17.75C57.75,11.40 57.75,32.00 57.75,32.00C57.75,32.00 57.75,52.60 57.75,46.25C57.75,52.60 52.60,57.75 46.25,57.75C52.60,57.75 32.00,57.75 32.00,57.75C32.00,57.75 11.40,57.75 17.75,57.75C11.40,57.75 6.25,52.60 6.25,46.25C6.25,52.60 6.25,32.00 6.25,32.00C6.25,32.00 6.25,11.40 6.25,17.75C6.25,11.40 11.40,6.25 17.75,6.25Z" fill="url(#sky)"/>
+<circle cx="28.25" cy="43.9" r="24" fill="url(#glow)"/>
+<path d="M28.25,29.12C20.10,29.12 43.00,35.73 43.00,43.88C43.00,52.02 36.40,58.62 28.25,58.62C20.10,58.62 13.50,52.02 13.50,43.88C13.50,35.73 20.10,29.12 28.25,29.12Z" fill="url(#sun)" fill-rule="evenodd"/><path d="M34.75,31.50C27.43,31.50 48.00,37.43 48.00,44.75C48.00,52.07 42.07,58.00 34.75,58.00C27.43,58.00 21.50,52.07 21.50,44.75C21.50,37.43 27.43,31.50 34.75,31.50Z" fill="url(#sun)" fill-rule="evenodd"/>
+<path d="M34.75,31.50C27.43,31.50 48.00,37.43 48.00,44.75C48.00,52.07 42.07,58.00 34.75,58.00C27.43,58.00 21.50,52.07 21.50,44.75C21.50,37.43 27.43,31.50 34.75,31.50Z" fill="url(#mn)"/>
+<path d="M0.0,44.1L10.0,41.4L20.6,43.2L31.2,40.0L40.6,42.6L49.4,40.9L57.5,43.6L64.0,42.0L64,64L0,64Z" fill="url(#r1)" opacity=".8"/>
+<path d="M0.0,45.9L9.4,43.9L18.1,45.3L28.8,41.8L38.1,44.2L47.5,42.5L56.2,45.1L64.0,43.4L64,64L0,64Z" fill="url(#r2)"/>
+<path d="M0.0,48.9L11.9,46.4L22.5,47.8L32.5,43.0L41.9,45.9L51.9,44.4L61.2,47.0L64.0,46.2L64,64L0,64Z" fill="url(#r3)"/>
+<path d="M0.0,53.1L13.1,50.4L28.1,52.6L43.8,49.4L56.2,51.9L64.0,50.8L64,64L0,64Z" fill="url(#r4)"/>
+</g></svg>

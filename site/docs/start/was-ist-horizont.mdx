@@ -1,0 +1,39 @@
+---
+title: Was ist Horizont?
+description: Ein selbst gehosteter Kalender für genau eine Person – mit Vergangenheit, Jetzt und Zukunft auf einen Blick.
+sidebar:
+  order: 1
+---
+
+Horizont ist ein minimalistischer, selbst hostbarer Kalender für **genau eine Person**. Deine Termine bleiben in deinen eigenen **CalDAV**-Kalendern (Radicale, Baïkal, Nextcloud, iCloud, Fastmail …). Horizont legt eine übersichtliche Oberfläche und eine API darüber.
+
+## Das Arbeitsmodell: drei Zeiträume
+
+| Zeitraum | Umfang |
+| --- | --- |
+| **Vergangenheit** | die letzten 14 Tage |
+| **Jetzt** | heute plus zwei Tage |
+| **Zukunft** | die nächsten 30 Tage |
+
+Jeder Abschnitt lässt sich zusammenklappen. Ältere Einträge (bis zu 365 Tage zurück) stehen im **Archiv** zur Verfügung.
+
+## Was dazugehört
+
+- **Server**: ein Docker-Container mit REST-API und einer kleinen Admin-Seite für Konto, CalDAV-Verbindungen und API-Token.
+- **Native Apple-Apps**: macOS, iPad und iPhone, inklusive Widgets für „Heute“, Aufgaben, Workflow und „Demnächst“.
+- **Workflows**: Checklisten mit einem Fokus-Modus, der nur den aktuellen Schritt zeigt.
+- **MCP-Server**: Kalender, Aufgaben und Workflows für KI-Assistenten nutzbar machen.
+
+:::note[Eine Person pro Instanz]
+Horizont kennt genau ein Konto. Für mehrere Personen betreibst du mehrere Instanzen.
+:::
+
+## Wie die Teile zusammenspielen
+
+Dein CalDAV-Anbieter hält die Kalendereinträge. Der Horizont-Server liest und schreibt sie und bietet allen Clients dieselbe API. Die Apple-Apps und der MCP-Server sprechen nur mit dem Horizont-Server, nie direkt mit dem CalDAV-Anbieter.
+
+## Wie geht es weiter?
+
+1. [Server mit Docker starten](../../server/docker/)
+2. [Eine App installieren](../../apps/macos/)
+3. [Kalender verbinden](../../integration/caldav/)

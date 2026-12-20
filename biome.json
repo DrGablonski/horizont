@@ -23,6 +23,7 @@
 			"!**/iphone",
 			"!**/design",
 			"!**/mcp-server",
+			"!**/site",
 			"!**/data",
 			"!**/app.html"
 		],

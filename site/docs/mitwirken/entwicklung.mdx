@@ -1,0 +1,63 @@
+---
+title: Lokale Entwicklung
+description: Horizont lokal bauen, testen und zum Projekt beitragen.
+sidebar:
+  order: 1
+---
+
+Pull Requests sind willkommen. Besonders für die nicht mehr gepflegte Web-Oberfläche gilt: Verbesserungen setzt du selbst um, sie werden angenommen.
+
+## Voraussetzungen
+
+[Bun](https://bun.sh) und Git. Für die Apple-Apps zusätzlich Xcode und XcodeGen.
+
+## Server lokal starten
+
+```bash
+git clone https://github.com/DrGablonski/horizont.git
+cd horizont
+bun install
+bun run dev        # http://localhost:5173
+```
+
+Daten landen in `./data`. `rm -rf data` setzt Konto, Workflows und Einstellungen zurück.
+
+## Prüfungen
+
+```bash
+bun run check      # svelte-check
+bun test           # Tests inklusive Architektur-Regeln
+bun run lint       # Biome
+bun run build      # produktiver Build nach ./build
+```
+
+Führe vor einem Pull Request alle drei Prüfungen aus.
+
+## Projektaufbau
+
+| Ordner | Inhalt |
+| --- | --- |
+| `src/` | Server, API und Web-Oberfläche (SvelteKit, Bun) |
+| `apple/`, `ipad/`, `iphone/` | Native Apps (SwiftUI, XcodeGen) |
+| `Packages/HorizontKit` | gemeinsame API-Modelle und Client der Apple-Apps |
+| `mcp-server/` | MCP-Server |
+| `site/` | diese Website |
+
+## Wichtig bei API-Änderungen
+
+Die API unter `/api/*` ist das gemeinsame Interface von Web-App, Apple-Apps und MCP-Server. Ändert sich ein Vertrag in `src/lib/types.ts`, ziehe die Swift-Modelle, den Mock-Server in `tests/apple/` und die betroffenen MCP-Tools im selben Zug mit.
+
+## Diese Website
+
+```bash
+cd site
+bun install
+bun run dev
+bun run build
+```
+
+Die Website ist ein eigenes Paket mit dem Doku-Framework [Blume](https://useblume.dev). Die Texte stehen in `site/docs/`, die Startseite in `site/pages/`.
+
+## Sprache
+
+Kommentare, UI-Texte, Fehlermeldungen und Commit-Messages sind deutsch. Commits folgen dem Muster `typ(bereich): Zusammenfassung`.

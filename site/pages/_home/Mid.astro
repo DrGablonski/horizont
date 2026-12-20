@@ -1,0 +1,250 @@
+---
+// Zeitband (Vergangenheit – Jetzt – Zukunft) und Funktionsliste
+const zeiten = [
+	{ id: "past", titel: "Vergangenheit", sub: "letzte 14 Tage", balken: [64, 42, 76, 52] },
+	{ id: "now", titel: "Jetzt", sub: "heute + 2 Tage", balken: [88, 58, 72, 46, 80] },
+	{ id: "future", titel: "Zukunft", sub: "nächste 30 Tage", balken: [56, 82, 40, 68] },
+];
+
+const funktionen = [
+	{
+		titel: "CalDAV-Anbindung",
+		text: "Radicale, Baïkal, Nextcloud, iCloud oder Fastmail: Deine Termine bleiben bei deinem Anbieter. Mehrere Konten, Kalender anlegen, färben, ausblenden.",
+	},
+	{
+		titel: "Workflows und Fokus",
+		text: "Aufgabenlisten, die du Schritt für Schritt abarbeitest. Der Fokus-Modus zeigt nur den aktuellen Schritt.",
+	},
+	{
+		titel: "Native Apps",
+		text: "SwiftUI-Apps für macOS, iPad und iPhone, mit Widgets für Heute, Aufgaben, Workflow und Demnächst.",
+	},
+	{
+		titel: "API und MCP",
+		text: "Eine API für alle Clients und ein MCP-Server, mit dem KI-Assistenten Kalender, Aufgaben und Workflows nutzen können.",
+	},
+	{
+		titel: "Selbst gehostet",
+		text: "Ein Docker-Container, eine Person, ein Volume. Updates und Backups liegen in deiner Hand.",
+	},
+];
+---
+
+<section class="mid-zeit" aria-labelledby="mid-zeit">
+	<div class="mid-wrap">
+		<h2 id="mid-zeit" class="mid-h2">Drei Zeiträume</h2>
+		<p class="mid-intro">
+			Horizont ordnet deine Termine in drei Zeiträume – jeden kannst du zusammenklappen.
+		</p>
+
+		<div class="mid-band" role="list">
+			{
+				zeiten.map((z) => (
+					<div class={`mid-field mid-${z.id}`} role="listitem">
+						<div class="mid-field-head">
+							<div>
+								<h3 class="mid-field-title">{z.titel}</h3>
+								<p class="mid-field-sub">{z.sub}</p>
+							</div>
+							{z.id !== "now" && <span class="mid-chevron" aria-hidden="true" />}
+						</div>
+						<ul class="mid-bars" aria-hidden="true">
+							{z.balken.map((b, i) => (
+								<li class={`mid-bar${z.id === "now" && i === 1 ? " mid-bar-accent" : ""}`} style={`width:${b}%`} />
+							))}
+						</ul>
+					</div>
+				))
+			}
+		</div>
+	</div>
+</section>
+
+<section class="mid-funk" aria-labelledby="mid-funk">
+	<div class="mid-wrap">
+		<h2 id="mid-funk" class="mid-h2">Was Horizont kann</h2>
+		<ol class="mid-list">
+			{
+				funktionen.map((f, i) => (
+					<li class="mid-item">
+						<span class="mid-num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+						<div>
+							<h3 class="mid-item-title">{f.titel}</h3>
+							<p class="mid-item-text">{f.text}</p>
+						</div>
+					</li>
+				))
+			}
+		</ol>
+	</div>
+</section>
+
+<style>
+	.mid-wrap {
+		box-sizing: border-box;
+		max-width: 72rem;
+		margin-inline: auto;
+		padding-inline: clamp(1rem, 5vw, 2rem);
+		font-family: var(--blume-font-body, "Inter", system-ui, sans-serif);
+		color: var(--blume-foreground, #1b1d22);
+	}
+	.mid-zeit {
+		padding-block: clamp(3rem, 7vw, 5rem) clamp(2.5rem, 5vw, 4rem);
+	}
+	.mid-funk {
+		padding-block: clamp(2.5rem, 5vw, 4rem) clamp(3rem, 6vw, 5rem);
+	}
+	.mid-h2 {
+		margin: 0;
+		font-size: clamp(1.9rem, 4.2vw, 3rem);
+		line-height: 1.08;
+		letter-spacing: -0.03em;
+		font-weight: 700;
+	}
+	.mid-intro {
+		margin: 1rem 0 0;
+		max-width: 38rem;
+		font-size: 1.1rem;
+		line-height: 1.6;
+		color: var(--blume-muted-foreground, #5d6675);
+	}
+
+	/* Zeitband: drei Felder, verbunden durch die Horizont-Linie */
+	.mid-band {
+		position: relative;
+		display: grid;
+		grid-template-columns: 1fr 1.6fr 1fr;
+		gap: clamp(0.5rem, 1.5vw, 1rem);
+		margin-top: clamp(2rem, 5vw, 3.5rem);
+		padding-top: 1.75rem;
+	}
+	.mid-band::before {
+		content: "";
+		position: absolute;
+		inset: 0.5rem 0 auto;
+		height: 1px;
+		background: var(--blume-border, #dfe2e8);
+	}
+	.mid-field {
+		box-sizing: border-box;
+		padding: clamp(1rem, 2.4vw, 1.5rem);
+		border-radius: var(--blume-radius, 0.625rem);
+		background: var(--blume-muted, #e7eaf0);
+		opacity: 0.78;
+	}
+	.mid-now {
+		opacity: 1;
+		background: var(--hz-surface-raised, #fffefc);
+		border: 2px solid var(--blume-accent, #b4551d);
+	}
+	html[data-theme="dark"] .mid-now {
+		background: var(--hz-surface-raised, #24272f);
+	}
+	.mid-field-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-start;
+		gap: 0.5rem;
+	}
+	.mid-field-title {
+		margin: 0;
+		font-size: clamp(1.05rem, 2vw, 1.4rem);
+		letter-spacing: -0.02em;
+		font-weight: 650;
+	}
+	.mid-field-sub {
+		margin: 0.2rem 0 0;
+		font-size: 0.9rem;
+		color: var(--blume-muted-foreground, #5d6675);
+	}
+	.mid-chevron {
+		flex: none;
+		width: 0.55rem;
+		height: 0.55rem;
+		margin-top: 0.45rem;
+		border-right: 2px solid var(--blume-muted-foreground, #5d6675);
+		border-bottom: 2px solid var(--blume-muted-foreground, #5d6675);
+		transform: rotate(45deg);
+	}
+	.mid-bars {
+		display: grid;
+		gap: 0.6rem;
+		margin: 1.4rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.mid-bar {
+		height: 0.7rem;
+		border-radius: 999px;
+		background: var(--blume-border, #dfe2e8);
+	}
+	html[data-theme="dark"] .mid-bar {
+		background: rgba(255, 255, 255, 0.14);
+	}
+	.mid-bar-accent {
+		background: var(--blume-accent, #b4551d) !important;
+	}
+
+	/* Funktionen: typografische Liste in zwei Spalten */
+	.mid-list {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0 clamp(2rem, 6vw, 5rem);
+		margin: clamp(2rem, 5vw, 3.5rem) 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.mid-item {
+		display: grid;
+		grid-template-columns: 2.6rem 1fr;
+		gap: 0.5rem;
+		padding-block: 1.6rem;
+		border-top: 1px solid var(--blume-border, #dfe2e8);
+	}
+	.mid-num {
+		font-size: 0.9rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--blume-accent, #b4551d);
+		padding-top: 0.25rem;
+	}
+	.mid-item-title {
+		margin: 0;
+		font-size: 1.25rem;
+		letter-spacing: -0.02em;
+		font-weight: 650;
+	}
+	.mid-item-text {
+		margin: 0.5rem 0 0;
+		line-height: 1.6;
+		color: var(--blume-muted-foreground, #5d6675);
+	}
+
+	@media (max-width: 40rem) {
+		.mid-band {
+			grid-template-columns: 1fr;
+		}
+		.mid-list {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	/* Sanftes Einblenden beim Laden */
+	@media (prefers-reduced-motion: no-preference) {
+		.mid-field {
+			animation: mid-in 0.7s ease-out both;
+		}
+		.mid-now {
+			animation-delay: 0.1s;
+		}
+		.mid-future {
+			animation-delay: 0.2s;
+		}
+		@keyframes mid-in {
+			from {
+				opacity: 0;
+				transform: translateY(0.75rem);
+			}
+		}
+	}
+</style>

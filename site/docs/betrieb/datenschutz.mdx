@@ -1,0 +1,34 @@
+---
+title: Datenschutz und Grenzen
+description: Wo deine Daten liegen und was Horizont bewusst nicht tut.
+sidebar:
+  order: 3
+---
+
+## Wo deine Daten liegen
+
+| Was | Wo |
+| --- | --- |
+| Termine und Aufgaben | auf deinem CalDAV-Server |
+| Konto, CalDAV-Zugangsdaten, API-Token, Einstellungen, Workflows | im Docker-Volume deines Servers |
+| Anmeldedaten in den Apple-Apps | in der Keychain des Geräts |
+
+Passwörter werden mit scrypt gehasht, der API-Token wird nur als Hash gespeichert.
+
+## Was Horizont nicht tut
+
+- keine Cloud und kein zentraler Dienst des Projekts
+- keine Analyse und keine Tracker in Server und Apps
+- keine Weitergabe an Dritte, außer an die CalDAV-Anbieter und Webhooks, die du selbst einrichtest
+
+:::note[Fehlermeldung ist optional]
+„Fehler melden“ sendet nur etwas, wenn auf deinem Server ein entsprechender Zugangsschlüssel gesetzt ist. Ohne ihn ist die Funktion aus.
+:::
+
+## Grenzen
+
+- **Eine Person pro Instanz.** Mehrere Konten gibt es nicht.
+- **Kein HTTPS im Lieferumfang.** Für den Zugriff aus dem Internet gehört ein Reverse Proxy mit TLS davor.
+- **Sessions im Arbeitsspeicher.** Ein Neustart meldet ab.
+- **Keine App für Linux, Windows und Android.** Dort bleibt nur die [Web-Oberfläche](../../apps/web/), die nicht mehr gepflegt wird.
+- **Kein App Store.** Die iOS-Apps musst du selbst signieren.

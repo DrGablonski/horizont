@@ -1,0 +1,31 @@
+---
+title: Updates
+description: Server, Apps und MCP-Server aktuell halten.
+sidebar:
+  order: 1
+---
+
+## Server
+
+```bash
+cd horizont
+git pull
+docker compose up -d --build
+```
+
+Die Daten im Volume bleiben erhalten. Sichere sie vorher mit [`scripts/backup.sh`](../../server/backup/).
+
+:::caution[Image-Name beachten]
+`docker compose` baut das Image `horizont-headless`. Ein manuelles `docker build -t horizont .` erzeugt zwar denselben Inhalt, aber unter einem Namen, den Compose nie benutzt. Der Container liefe mit dem alten Image weiter.
+:::
+
+Laufen die Stacks bei dir in Dockge, baue mit `docker compose build` und klicke danach in Dockge auf **Deploy**.
+
+## Apps
+
+- **macOS:** prüft alle 6 Stunden selbst und aktualisiert sich nach Bestätigung.
+- **iPhone und iPad:** zeigen einen Hinweis mit Link zur Release-Seite. Installiere die neue IPA wie beim ersten Mal.
+
+## MCP-Server
+
+Nach `git pull` in `mcp-server/` ein `bun install` und danach den MCP-Client neu starten.

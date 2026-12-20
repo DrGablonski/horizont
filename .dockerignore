@@ -12,3 +12,4 @@ design
 Dockerfile
 docker-compose*.yml
 .dockerignore
+site

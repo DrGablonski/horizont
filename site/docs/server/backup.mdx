@@ -1,0 +1,36 @@
+---
+title: Backup und Restore
+description: Daten des Servers sichern und wiederherstellen.
+sidebar:
+  order: 3
+---
+
+Das Volume enthält dein Konto, die CalDAV-Zugangsdaten, den API-Token und deine Einstellungen. Ein regelmäßiges Backup genügt, die Kalendereinträge sichert dein CalDAV-Anbieter.
+
+## Sichern
+
+```bash
+scripts/backup.sh
+```
+
+Das Skript schreibt `backups/horizont-data-<Datum-Uhrzeit>.tar.gz`. Als Argument gibst du ein anderes Zielverzeichnis an.
+
+## Wiederherstellen
+
+```bash
+scripts/restore.sh backups/horizont-data-<Datum-Uhrzeit>.tar.gz
+```
+
+Der Restore ist absichtlich mehrstufig:
+
+1. Container stoppen
+2. **Sicherheits-Backup** des aktuellen Stands anlegen (`<Archiv>.pre-restore-…`)
+3. Volume leeren
+4. Backup einspielen
+5. Container neu starten
+
+Vor dem Leeren fragt das Skript nach. Mit `HORIZONT_RESTORE_YES=1` entfällt die Rückfrage.
+
+:::note[Warum die Skripte das Volume suchen]
+Docker Compose stellt dem Volume-Namen den Projektnamen voran, der vom Ordnernamen abhängt. Die Skripte lesen das tatsächliche Volume deshalb vom laufenden Container `horizont`. Heißt dein Container anders, setze `HORIZONT_CONTAINER`.
+:::

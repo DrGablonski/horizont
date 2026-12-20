@@ -1,0 +1,30 @@
+---
+import PageLayout from "blume/components/layout/PageLayout.astro";
+import data from "blume:data";
+import Hero from "./_home/Hero.astro";
+import Mid from "./_home/Mid.astro";
+import Closing from "./_home/Closing.astro";
+import Footer from "./_home/Footer.astro";
+
+const { config } = data;
+const base = import.meta.env.BASE_URL; // "/horizont", ohne Schrägstrich am Ende
+---
+
+<PageLayout
+	site={{ title: config.title, description: config.description }}
+	logo={config.logo}
+	navigation={data.navigation}
+	favicon={config.favicon}
+	fontCssVars={data.fontCssVars}
+	themeMode={config.theme.mode}
+	searchEnabled={config.search.enabled}
+	siteUrl={config.site}
+	ogEnabled={config.og.enabled}
+	transparentHeader
+	page={{ title: "Horizont – Dein Kalender, dein Server", description: config.description, route: "/" }}
+>
+	<Hero base={base} />
+	<Mid base={base} />
+	<Closing base={base} />
+	<Footer slot="footer" base={base} />
+</PageLayout>

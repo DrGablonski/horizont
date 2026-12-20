@@ -1,0 +1,73 @@
+---
+title: Server mit Docker
+description: Horizont auf Linux, macOS oder Windows mit Docker Compose betreiben.
+sidebar:
+  order: 1
+---
+
+Horizont wird als Docker-Image aus dem Quellcode gebaut. Das läuft auf Linux, macOS und Windows mit Docker Desktop oder Docker Engine.
+
+## Voraussetzungen
+
+- Docker mit Docker Compose
+- Git
+- Ein Rechner, der dauerhaft läuft und von deinen Geräten erreichbar ist (LAN oder VPN)
+
+## Schritte
+
+```bash
+git clone https://github.com/DrGablonski/horizont.git
+cd horizont
+docker compose up -d --build
+```
+
+Der Standard ist die **Headless-Variante**: REST-API plus Admin-Seite. Die Apple-Apps und MCP brauchen genau das.
+
+### Mit Web-Oberfläche (nicht mehr gepflegt)
+
+```bash
+docker compose -f docker-compose.web.yml up -d --build
+```
+
+Diese Variante enthält zusätzlich die komplette Kalender-Oberfläche im Browser (Timeline, Archiv, Fokus). Sie wird nicht weiterentwickelt. Mehr dazu: [Web-Oberfläche](../../apps/web/).
+
+## Ports und Daten
+
+| | Wert |
+| --- | --- |
+| Port auf dem Host | **8917** (im Container lauscht die App auf 3000) |
+| Daten | Volume `horizont-data` unter `/app/data` |
+| Neustart | `unless-stopped` |
+
+Den Host-Port änderst du in der `docker-compose.yml` unter `ports`, zum Beispiel `"8080:3000"`.
+
+## Prüfung
+
+```bash
+docker compose ps          # Container „horizont“ ist „healthy“
+curl http://localhost:8917/api/health
+```
+
+## Zugriff von anderen Geräten
+
+Die Apps brauchen eine Adresse, die dein Server im Netz hat, zum Beispiel `http://192.168.1.10:8917`. Die Admin-Seite zeigt sie mit QR-Code, sobald `HORIZONT_SERVER_URL` stimmt. Unterwegs brauchst du ein VPN ins Heimnetz oder einen Reverse Proxy.
+
+:::caution[HTTP und HTTPS]
+Die Apple-Apps akzeptieren HTTP, praktisch für das eigene Netz. Gibst du den Server ins Internet frei, setze einen Reverse Proxy mit gültigem TLS davor. Horizont liefert das nicht selbst mit.
+:::
+
+## Update
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Die Daten im Volume bleiben erhalten. Mehr dazu: [Updates](../../betrieb/updates/).
+
+## Entfernen
+
+```bash
+docker compose down        # Container entfernen, Daten bleiben
+docker compose down -v     # auch das Volume löschen (Daten weg!)
+```

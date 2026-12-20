@@ -1,0 +1,67 @@
+---
+title: iPhone und iPad
+description: Die Horizont-Apps für iPhone und iPad per Sideloading installieren.
+sidebar:
+  order: 2
+---
+
+Es gibt je eine native App für **iPhone** und **iPad** (iOS und iPadOS 17 oder neuer), jeweils mit Widgets. Beide laufen parallel auf demselben Gerät, wenn nötig.
+
+:::caution[Kein App Store]
+Die Apps sind nicht im App Store. Du installierst sie selbst, entweder mit einer fertigen IPA über einen Sideloading-Dienst oder mit Xcode aus dem Quellcode.
+:::
+
+## Voraussetzungen
+
+- iPhone oder iPad mit iOS beziehungsweise iPadOS 17 oder neuer
+- Ein laufender [Horizont-Server](../../server/docker/), der vom Gerät erreichbar ist (LAN oder VPN)
+- Eine Apple-ID für das Signieren
+
+## Variante A: fertige IPA
+
+Jeder erfolgreiche Build auf `main` erscheint als [Release](https://github.com/DrGablonski/horizont/releases) mit:
+
+- `HorizontiPhone-<Version>-<Build>.ipa`
+- `HorizontiPad-<Version>-<Build>.ipa`
+
+Die IPAs sind **unsigniert**. Installiere sie mit AltStore, SideStore oder Sideloadly, die sie mit deiner Apple-ID signieren.
+
+:::note[Sieben Tage]
+Mit einer kostenlosen Apple-ID läuft eine selbst signierte App sieben Tage. Danach muss sie neu signiert werden. AltStore und SideStore erneuern automatisch, solange sie erreichbar sind.
+:::
+
+## Variante B: mit Xcode bauen
+
+Voraussetzungen: Mac mit Xcode 15 oder neuer, [XcodeGen](https://github.com/yonaskolb/XcodeGen) und eine Apple-ID mit Personal Team unter Xcode → Settings → Accounts.
+
+**iPhone**
+
+```bash
+cd horizont/iphone
+xcodegen generate
+open HorizontiPhone.xcodeproj
+```
+
+**iPad**
+
+```bash
+cd horizont/ipad
+xcodegen generate
+open HorizontiPad.xcodeproj
+```
+
+Wähle dein Gerät, trage unter *Signing & Capabilities* dein Team ein (für App **und** Widget-Target) und starte mit ⌘R.
+
+Beim ersten Start auf dem Gerät: **Einstellungen → Allgemein → VPN & Geräteverwaltung** → Entwicklungsteam vertrauen.
+
+## Verbinden
+
+Öffne die App, trage die Server-Adresse und deine Zugangsdaten ein. Die Adresse samt QR-Code zeigt die Admin-Seite deines Servers.
+
+## Widgets
+
+Die Apps bringen die Widgets „Heute“, „Aufgaben“, „Workflow“ und „Demnächst“ mit. Auf dem iPhone kommt eine Live-Aktivität für Workflows dazu (Sperrbildschirm und Dynamic Island).
+
+## Updates
+
+Die Apps zeigen in den Einstellungen einen Hinweis mit Link zur Release-Seite, sobald eine neuere Version vorliegt. Die Installation läuft wie oben.

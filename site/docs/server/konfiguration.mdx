@@ -1,0 +1,25 @@
+---
+title: Konfiguration
+description: Umgebungsvariablen des Horizont-Servers.
+sidebar:
+  order: 2
+---
+
+Setze Variablen in der `docker-compose.yml` oder in einer `.env`-Datei neben ihr.
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `DATA_DIR` | `./data` (Docker: `/app/data`) | Verzeichnis für persistierte Daten |
+| `PORT` | `3000` | Port der App im Container |
+| `HOST` | `0.0.0.0` | Bind-Adresse |
+| `TZ` | System (Docker: `Europe/Berlin`) | Zeitzone |
+| `HORIZONT_SERVER_URL` | leer, dann LAN-IP-Erkennung | Geräte-Adresse für die Admin-Seite und den QR-Code. Im Docker-Bridge-Modus auf `http://<Host-IP>:8917` setzen |
+
+## Was in den Daten liegt
+
+Das Volume enthält:
+
+- `users.json` – dein Konto (das Passwort liegt gehasht vor)
+- `users/<id>/` – CalDAV-Verbindungen, Workflows und Einstellungen
+
+Die **Kalendereinträge selbst** liegen auf deinem CalDAV-Server, nicht im Volume.

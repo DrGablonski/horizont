@@ -15,3 +15,5 @@ DerivedData/
 .build/
 .swiftpm/
 iphone/xtool/
+site/dist/
+site/.blume/

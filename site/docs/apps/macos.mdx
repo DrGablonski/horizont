@@ -1,0 +1,41 @@
+---
+title: macOS
+description: Die native Horizont-App für den Mac installieren und mit dem Server verbinden.
+sidebar:
+  order: 1
+---
+
+Die macOS-App ist ein SwiftUI-Client auf Apple Silicon (macOS Sonoma oder neuer). Sie nutzt nur die REST-API deines Horizont-Servers.
+
+## Voraussetzungen
+
+- Mac mit Apple Silicon, macOS Sonoma oder neuer
+- Ein laufender [Horizont-Server](../../server/docker/)
+
+## Installation
+
+1. Öffne die [Releases](https://github.com/DrGablonski/horizont/releases) und lade aus dem neuesten Eintrag `Horizont-macOS-<Version>-<Build>.dmg` oder `.zip`.
+2. Entpacke die Zip beziehungsweise öffne das Disk-Image und ziehe **Horizont** nach `/Applications`.
+3. Starte die App mit **Rechtsklick → Öffnen**. Die App ist ad-hoc signiert, nicht notarisiert, deshalb fragt macOS beim ersten Start nach.
+4. Trage die Server-Adresse und deine Zugangsdaten ein.
+
+## Updates
+
+Die App prüft alle 6 Stunden auf neue Versionen (abschaltbar unter Einstellungen → Konto → Info). Nach Bestätigung lädt sie die Zip, ersetzt sich selbst und startet neu. Dafür muss der App-Ordner schreibbar sein, zum Beispiel `/Applications`.
+
+## Selbst bauen
+
+Mit Xcode 15 oder neuer und [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```bash
+brew install xcodegen
+cd horizont/apple
+xcodegen generate
+open Horizont.xcodeproj
+```
+
+Wähle das Ziel **Horizont** mit der Destination **My Mac**, trage unter *Signing & Capabilities* dein persönliches Team ein und starte mit ⌘R.
+
+## Anmeldung
+
+Benutzername und Passwort liegen in der Keychain. Nach einem Server-Neustart meldet sich die App selbst wieder an.

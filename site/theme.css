@@ -1,0 +1,68 @@
+/* Horizont-Doku: kühles Papier im Hellmodus, Graphit im Dunkelmodus. */
+
+:root {
+	--blume-background: #F4F5F7;
+	--blume-foreground: #1B1D22;
+	--blume-muted: #E7EAF0;
+	--blume-muted-foreground: #5D6675;
+	--blume-border: #DFE2E8;
+	--blume-accent: #B4551D;
+	--blume-accent-foreground: #FCFAF7;
+	--blume-action: #B4551D;
+	--blume-action-foreground: #FCFAF7;
+	--blume-code-background: #ECEEF3;
+	--blume-radius: 0.625rem;
+
+	/* Startseite (hell) */
+	--hz-surface: #FCFCFD;
+	--hz-surface-raised: #FFFEFC;
+	--hz-hero-top: #0A1424;
+	--hz-hero-mid: #1C2C48;
+	--hz-hero-glow: #D97A3A;
+	--hz-sun: #FFDF9E;
+}
+
+:root[data-theme="dark"] {
+	--blume-background: #14151A;
+	--blume-foreground: #EEF0F4;
+	--blume-muted: #23262D;
+	--blume-muted-foreground: #9BA3B2;
+	--blume-border: rgba(255, 255, 255, .10);
+	--blume-accent: #E8975A;
+	--blume-accent-foreground: #16181D;
+	--blume-action: #E8975A;
+	--blume-action-foreground: #16181D;
+	--blume-code-background: #1C1E25;
+	--blume-radius: 0.625rem;
+
+	/* Startseite (dunkel) */
+	--hz-surface: #1C1E25;
+	--hz-surface-raised: #24272F;
+	--hz-hero-top: #0A1424;
+	--hz-hero-mid: #1C2C48;
+	--hz-hero-glow: #D97A3A;
+	--hz-sun: #FFDF9E;
+}
+
+/* Tastaturfokus gut sichtbar */
+:focus-visible {
+	outline: 2px solid var(--blume-accent);
+	outline-offset: 2px;
+}
+
+/* Textauswahl im Akzentton, 25 % Deckkraft */
+::selection {
+	background-color: rgba(180, 85, 29, .25);
+	color: var(--blume-foreground);
+}
+
+:root[data-theme="dark"] ::selection {
+	background-color: rgba(232, 151, 90, .25);
+}
+
+/* Sanftes Scrollen abschalten, wenn Bewegung reduziert gewünscht ist */
+@media (prefers-reduced-motion: reduce) {
+	* {
+		scroll-behavior: auto !important;
+	}
+}

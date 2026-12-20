@@ -1,0 +1,24 @@
+---
+title: Web-Oberfläche
+description: Für Linux, Windows und Android – eingeschränkt, nicht mehr gepflegt.
+sidebar:
+  order: 3
+---
+
+Für **Linux, Windows und Android** gibt es keine native App. Die Alternative ist die Web-Oberfläche im Browser.
+
+:::caution[Nicht mehr gepflegt]
+Die Kalender-Oberfläche (Timeline, Archiv, Fokus, Einstellungen) bekommt weder neue Funktionen noch Bugfixes. Pull Requests sind willkommen. Gepflegt werden weiterhin die API und die Admin-Seite des Standard-Servers.
+:::
+
+## Starten
+
+```bash
+docker compose -f docker-compose.web.yml up -d --build
+```
+
+Dann ist die Oberfläche unter [http://localhost:8917](http://localhost:8917) erreichbar. Konto und CalDAV-Verbindungen richtest du wie beim Standard-Server ein.
+
+## Standard-Server mit Admin-Seite
+
+Auch die Standard-Variante liefert im Browser Ersteinrichtung, Anmeldung, CalDAV-Verwaltung und API-Token. Sie zeigt aber keine Termine. Die API ist in beiden Varianten identisch, deshalb verbindest du Apps und MCP mit beiden.

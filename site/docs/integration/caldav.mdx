@@ -1,0 +1,47 @@
+---
+title: CalDAV-Kalender verbinden
+description: Radicale, Baïkal, Nextcloud, iCloud und Fastmail anbinden.
+sidebar:
+  order: 1
+---
+
+Horizont liest und schreibt deine Termine über CalDAV. Du kannst beliebig viele Verbindungen anlegen.
+
+## Verbindung anlegen
+
+1. Öffne die Admin-Seite deines Servers (oder in der App: Einstellungen → CalDAV).
+2. Trage URL, Benutzername und Passwort ein.
+3. Klicke **Verbindung testen**. Du siehst die gefundenen Kalender, bevor du speicherst.
+4. Speichere.
+
+Ein leeres Passwortfeld beim späteren Bearbeiten heißt „Passwort beibehalten“.
+
+## Anbieter
+
+| Anbieter | Hinweis |
+| --- | --- |
+| **iCloud** | Apple-ID plus **app-spezifisches Passwort** (appleid.apple.com). Das Anlegen von Kalendern verweigert Apple oft (403). |
+| **Fastmail** | **App-Passwort** statt des normalen Passworts. Das Anlegen von Kalendern funktioniert. |
+| **Nextcloud, Radicale, Baïkal** | Normale CalDAV-Server, Kalender anlegen funktioniert. |
+| **Google Calendar** | **Nicht direkt verbindbar.** Google erlaubt CalDAV nur mit OAuth2, nicht mit Passwort. |
+
+In den Mac- und iPad-Apps füllen Vorlagen die URL und das Benutzerfeld vor.
+
+## Haupt- und Zusatzverbindungen
+
+- Die **Hauptverbindung** (`primary`) ist Ziel für Workflows und Standardtermine. Die erste Verbindung wird automatisch zur Hauptverbindung.
+- **Zusatzverbindungen** (`secondary`) erscheinen in Timeline und Archiv. Sie sind anzeigbar und optional beschreibbar, aber nie Workflow-Ziel.
+
+## Kalender verwalten
+
+In den Mac- und iPad-Apps unter Einstellungen → Kalender, per API und über MCP:
+
+- neue Kalender anlegen (`MKCALENDAR`), umbenennen, löschen
+- Farbe setzen, ausblenden, Schreibschutz setzen
+- einen Kalender als **Standard** markieren
+
+Geschützt sind der interne Workflow-Kalender und der letzte beschreibbare Kalender der Hauptverbindung.
+
+:::note[Was Horizont selbst speichert]
+Farbe, Sichtbarkeit, Schreibschutz, Standard und lokale Namen speichert Horizont, nicht der CalDAV-Server. Andere Kalender-Programme sehen sie nicht.
+:::

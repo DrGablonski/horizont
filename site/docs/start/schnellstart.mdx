@@ -1,0 +1,36 @@
+---
+title: Schnellstart
+description: In wenigen Minuten vom Klon zum laufenden Server.
+sidebar:
+  order: 2
+---
+
+**Voraussetzungen:** Docker mit Docker Compose und Git.
+
+```bash
+git clone https://github.com/DrGablonski/horizont.git
+cd horizont
+docker compose up -d --build
+```
+
+Danach läuft Horizont unter [http://localhost:8917](http://localhost:8917).
+
+## Ersteinrichtung
+
+1. Öffne `http://localhost:8917` im Browser. Die Seite `/setup` legt dein Konto an.
+2. Die geführte Einrichtung fragt der Reihe nach:
+   - **Server-Adresse für Geräte** – die Adresse, die du später in die Apps einträgst, mit QR-Code.
+   - **Kalender verbinden** – deine CalDAV-Verbindung, mit Verbindungstest.
+   - **API-Token erzeugen** – für Apps und MCP.
+3. Installiere eine [App](../../apps/macos/) und trage die Server-Adresse ein.
+
+## Prüfen, ob alles läuft
+
+```bash
+curl http://localhost:8917/api/health
+docker compose ps
+```
+
+:::tip[Docker im Bridge-Modus]
+Der Container sieht die LAN-IP deines Rechners nicht. Setze in einer `.env` neben der `docker-compose.yml` `HORIZONT_SERVER_URL=http://<Host-IP>:8917`, damit die Admin-Seite die richtige Geräte-Adresse und den richtigen QR-Code zeigt.
+:::

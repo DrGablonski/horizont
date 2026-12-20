@@ -1,0 +1,227 @@
+---
+const { base } = Astro.props;
+---
+
+<!-- Abschnitt 1: ruhiges Statement-Band zur Datenhaltung -->
+<section class="closing-daten" aria-labelledby="closing-daten">
+  <div class="closing-inner">
+    <div class="closing-daten-text">
+      <h2 class="closing-daten-heading" id="closing-daten">Deine Daten bleiben bei dir</h2>
+      <p class="closing-daten-claim">
+        Keine Cloud, keine Analyse, keine Tracker. Horizont kennt nur deinen Server
+        und die CalDAV-Anbieter, die du selbst verbindest.
+      </p>
+      <p class="closing-daten-note">
+        Termine liegen bei deinem Kalenderanbieter, Konto und Einstellungen in einem
+        Docker-Volume auf deinem Server.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- Abschnitt 2: Installation als drei gleichwertige Kacheln -->
+<section class="closing-install" aria-labelledby="closing-install">
+  <div class="closing-inner">
+    <h2 class="closing-install-heading" id="closing-install">Installieren</h2>
+    <p class="closing-install-lead">Zuerst der Server, dann die App für dein Gerät.</p>
+
+    <div class="closing-install-grid">
+      <a class="closing-tile" href={`${base}/docs/server/docker`}>
+        <span class="closing-tile-title">Server mit Docker</span>
+        <span class="closing-tile-sub">Linux, macOS und Windows</span>
+        <span class="closing-tile-arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a class="closing-tile" href={`${base}/docs/apps/macos`}>
+        <span class="closing-tile-title">macOS-App</span>
+        <span class="closing-tile-sub">Apple Silicon, macOS Sonoma oder neuer</span>
+        <span class="closing-tile-arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a class="closing-tile" href={`${base}/docs/apps/ios`}>
+        <span class="closing-tile-title">iPhone und iPad</span>
+        <span class="closing-tile-sub">iOS und iPadOS 17 oder neuer</span>
+        <span class="closing-tile-arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
+
+    <p class="closing-install-note">
+      Für Linux, Windows und Android gibt es keine native App – dort bleibt die
+      eingeschränkt gepflegte <a href={`${base}/docs/apps/web`}>Web-Oberfläche</a>.
+    </p>
+  </div>
+</section>
+
+<style>
+  /* Statement-Band und Installations-Abschnitt teilen Typografie und Raster */
+  .closing-daten,
+  .closing-install {
+    font-family: var(--blume-font-body, "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    color: var(--blume-foreground, #1B1D22);
+  }
+
+  .closing-daten,
+  .closing-install {
+    padding-block: clamp(2.5rem, 6vw, 4.5rem);
+  }
+
+  .closing-inner {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding-inline: clamp(1rem, 5vw, 2rem);
+  }
+
+  /* Vertikaler Akzentstrich links vor der Aussage */
+  .closing-daten-text {
+    border-left: 3px solid var(--blume-accent, #B4551D);
+    padding-left: clamp(1.15rem, 2.4vw, 2rem);
+  }
+
+  .closing-daten-heading,
+  .closing-install-heading {
+    margin: 0;
+    font-size: clamp(1.5rem, 3.4vw, 2.5rem);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: var(--blume-foreground, #1B1D22);
+    text-wrap: balance;
+  }
+
+  .closing-daten-claim {
+    margin: clamp(1rem, 2vw, 1.5rem) 0 0;
+    max-width: 60ch;
+    font-size: clamp(1.05rem, 1.7vw, 1.35rem);
+    line-height: 1.45;
+    color: var(--blume-foreground, #1B1D22);
+    text-wrap: pretty;
+  }
+
+  .closing-daten-note {
+    margin: clamp(0.9rem, 1.8vw, 1.15rem) 0 0;
+    max-width: 66ch;
+    font-size: clamp(0.875rem, 1.3vw, 0.95rem);
+    line-height: 1.6;
+    color: var(--blume-muted-foreground, #5D6675);
+  }
+
+  .closing-install-lead {
+    margin: clamp(0.75rem, 1.5vw, 1rem) 0 0;
+    max-width: 42ch;
+    font-size: clamp(1.05rem, 1.7vw, 1.3rem);
+    line-height: 1.45;
+    color: var(--blume-foreground, #1B1D22);
+  }
+
+  /* Drei gleich große Kacheln nebeneinander, mobil gestapelt */
+  .closing-install-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(0.75rem, 2vw, 1.25rem);
+    margin-top: clamp(2rem, 4vw, 3rem);
+  }
+
+  .closing-tile {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(0.35rem, 0.8vw, 0.5rem);
+    min-height: clamp(7.5rem, 12vw, 9.5rem);
+    padding: clamp(1.25rem, 2.6vw, 1.75rem);
+    background-color: var(--hz-surface, #FCFCFD);
+    border: 1px solid var(--blume-border, #DFE2E8);
+    border-radius: var(--blume-radius, 0.875rem);
+    color: var(--blume-foreground, #1B1D22);
+    text-decoration: none;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+
+  .closing-tile:hover,
+  .closing-tile:focus-visible {
+    border-color: var(--blume-accent, #B4551D);
+    background-color: var(--hz-surface-raised, #FFFEFC);
+  }
+
+  .closing-tile:focus-visible {
+    outline: 2px solid var(--blume-accent, #B4551D);
+    outline-offset: 3px;
+  }
+
+  .closing-tile-title {
+    font-size: clamp(1.075rem, 1.5vw, 1.25rem);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--blume-foreground, #1B1D22);
+  }
+
+  .closing-tile-sub {
+    font-size: clamp(0.875rem, 1.3vw, 0.95rem);
+    line-height: 1.45;
+    color: var(--blume-muted-foreground, #5D6675);
+  }
+
+  /* Pfeil rechts unten; Hover verschiebt ihn dezent */
+  .closing-tile-arrow {
+    margin-top: auto;
+    align-self: flex-end;
+    font-size: clamp(1rem, 1.5vw, 1.2rem);
+    line-height: 1;
+    color: var(--blume-muted-foreground, #5D6675);
+    transition: color 0.2s ease, transform 0.2s ease;
+  }
+
+  .closing-tile:hover .closing-tile-arrow,
+  .closing-tile:focus-visible .closing-tile-arrow {
+    color: var(--blume-accent, #B4551D);
+    transform: translateX(0.125rem);
+  }
+
+  .closing-install-note {
+    margin: clamp(1.5rem, 3vw, 2rem) 0 0;
+    max-width: 60ch;
+    font-size: clamp(0.875rem, 1.3vw, 0.95rem);
+    line-height: 1.6;
+    color: var(--blume-muted-foreground, #5D6675);
+  }
+
+  .closing-install-note a {
+    color: var(--blume-accent, #B4551D);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+    border-radius: 2px;
+    transition: color 0.2s ease;
+  }
+
+  .closing-install-note a:hover {
+    color: var(--blume-foreground, #1B1D22);
+    text-decoration-thickness: 2px;
+  }
+
+  .closing-install-note a:focus-visible {
+    outline: 2px solid var(--blume-accent, #B4551D);
+    outline-offset: 3px;
+  }
+
+  @media (max-width: 640px) {
+    .closing-install-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .closing-tile,
+    .closing-tile-arrow,
+    .closing-install-note a {
+      transition: none;
+    }
+
+    .closing-tile:hover .closing-tile-arrow,
+    .closing-tile:focus-visible .closing-tile-arrow {
+      transform: none;
+    }
+  }
+</style>
