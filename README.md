@@ -1,6 +1,6 @@
 # Horizont
 
-**Website & Doku:** [horizont.lab.ga-hott.de](https://horizont.lab.ga-hott.de)
+**Website & Doku:** [ga-hott.de](https://ga-hott.de)
 
 Minimalistischer, selbst hostbarer Kalender für **genau einen Benutzer** — mit
 drei zusammenklappbaren Zeiträumen — **Vergangenheit**, **Jetzt** und

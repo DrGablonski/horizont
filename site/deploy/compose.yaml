@@ -1,12 +1,12 @@
 # Horizont-Website: baut main automatisch neu und liefert sie per nginx aus.
 # Läuft als Dockge-Stack auf CT 100 (/opt/stacks/horizont-website).
-# Öffentlich über den NetBird-Reverse-Proxy: https://horizont.lab.ga-hott.de → 192.168.1.104:8940
+# Öffentlich über den NetBird-Reverse-Proxy: https://ga-hott.de → 192.168.1.104:8940
 services:
   builder:
     build: .
     restart: unless-stopped
     environment:
-      - HORIZONT_SITE_URL=${HORIZONT_SITE_URL:-https://horizont.lab.ga-hott.de}
+      - HORIZONT_SITE_URL=${HORIZONT_SITE_URL:-https://ga-hott.de}
       - INTERVALL=${INTERVALL:-300}
     volumes:
       - site:/srv

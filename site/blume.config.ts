@@ -2,7 +2,7 @@ import { defineConfig } from "blume";
 
 // Öffentliche Adresse der Website (NetBird-Reverse-Proxy → Docker-Stack auf CT 100).
 // Per Umgebungsvariable überschreibbar, z. B. für eine andere Domain.
-const site = process.env.HORIZONT_SITE_URL ?? "https://horizont.lab.ga-hott.de";
+const site = process.env.HORIZONT_SITE_URL ?? "https://ga-hott.de";
 
 export default defineConfig({
 	title: "Horizont",
