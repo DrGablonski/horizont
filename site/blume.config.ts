@@ -15,8 +15,9 @@ export default defineConfig({
 	},
 	github: { owner: "DrGablonski", repo: "horizont", branch: "main" },
 	theme: {
+		mode: "dark",
 		accent: { light: "#B4551D", dark: "#E8975A" },
 		radius: "md",
-		fonts: { display: "inter", body: "inter" },
+		fonts: { display: "manrope", body: "inter" },
 	},
 });

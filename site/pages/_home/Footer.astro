@@ -1,89 +1,65 @@
 ---
+// Schlichte Fußzeile der Startseite.
 const { base } = Astro.props;
 ---
 
 <footer class="foot">
-  <div class="foot-inner">
-    <p class="foot-sentence">Horizont – Selbst gehostet. Open Source.</p>
-
-    <nav class="foot-nav" aria-label="Fußnavigation">
-      <a class="foot-link" href={`${base}/docs/start/was-ist-horizont`}>Dokumentation</a>
-      <a class="foot-link" href="https://github.com/DrGablonski/horizont">GitHub</a>
-      <a class="foot-link" href="https://github.com/DrGablonski/horizont/blob/main/LICENSE">Lizenz</a>
-    </nav>
-  </div>
+	<div class="wrap">
+		<a class="brand" href={`${base}/`}>
+			<img src={`${base}/favicon.svg`} width="28" height="28" alt="" />
+			Horizont
+		</a>
+		<nav aria-label="Fußzeile">
+			<a href={`${base}/docs`}>Dokumentation</a>
+			<a href="https://github.com/DrGablonski/horizont">GitHub <span aria-hidden="true">↗</span></a>
+			<a href="https://github.com/DrGablonski/horizont/blob/main/LICENSE">Lizenz</a>
+		</nav>
+	</div>
 </footer>
 
 <style>
-  .foot {
-    border-top: 1px solid var(--blume-border, #DFE2E8);
-    font-family: var(--blume-font-body, "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
-    color: var(--blume-foreground, #1B1D22);
-  }
-
-  .foot-inner {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: 72rem;
-    margin-inline: auto;
-    padding-inline: clamp(1rem, 5vw, 2rem);
-    padding-block: clamp(1.75rem, 4vw, 3rem);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: clamp(0.75rem, 2vw, 1.25rem) clamp(1.25rem, 3vw, 2.5rem);
-  }
-
-  .foot-sentence {
-    margin: 0;
-    font-size: clamp(0.875rem, 1.3vw, 0.95rem);
-    font-weight: 500;
-    line-height: 1.5;
-    color: var(--blume-foreground, #1B1D22);
-  }
-
-  .foot-nav {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: clamp(0.75rem, 2vw, 1rem) clamp(1rem, 2.5vw, 1.75rem);
-  }
-
-  .foot-link {
-    color: var(--blume-muted-foreground, #5D6675);
-    font-size: clamp(0.875rem, 1.3vw, 0.95rem);
-    line-height: 1.5;
-    text-decoration: none;
-    text-underline-offset: 0.24em;
-    border-radius: 2px;
-    transition: color 0.2s ease;
-  }
-
-  .foot-link:hover,
-  .foot-link:focus-visible {
-    color: var(--blume-accent, #B4551D);
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-  }
-
-  .foot-link:focus-visible {
-    outline: 2px solid var(--blume-accent, #B4551D);
-    outline-offset: 4px;
-  }
-
-  /* Mobil stapelt der Seitenabschluss untereinander */
-  @media (max-width: 560px) {
-    .foot-inner {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 1rem;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .foot-link {
-      transition: none;
-    }
-  }
+	.foot {
+		background: #07080c;
+		color: #f4f1ec;
+	}
+	.wrap {
+		width: min(100% - 2.5rem, 67rem);
+		margin-inline: auto;
+		padding-block: 2.5rem;
+		border-top: 1px solid rgb(255 255 255 / 0.1);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1.5rem;
+		flex-wrap: wrap;
+	}
+	.brand {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.6rem;
+		color: #f4f1ec;
+		text-decoration: none;
+		font-family: var(--blume-font-display);
+		font-weight: 700;
+		font-size: 1.2rem;
+		letter-spacing: -0.03em;
+	}
+	nav {
+		display: flex;
+		gap: 1.75rem;
+		flex-wrap: wrap;
+	}
+	nav a {
+		color: rgb(244 241 236 / 0.62);
+		text-decoration: none;
+		font-weight: 500;
+	}
+	nav a:hover {
+		color: #f4f1ec;
+	}
+	a:focus-visible {
+		outline: 2px solid #e8975a;
+		outline-offset: 3px;
+		border-radius: 0.25rem;
+	}
 </style>

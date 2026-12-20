@@ -1,373 +1,201 @@
 ---
+// Vollbild-Hero: Pixel-Art-Dämmerung als Hintergrund, Text links darüber.
+// Immer dunkel – liegt unter dem transparenten Blume-Header (4rem).
 const { base } = Astro.props;
 ---
-<section class="hero">
-  <div class="hero-inner">
-    <p class="hero-kicker">Ein Kalender für eine Person</p>
-    <h1 class="hero-title">Dein Kalender.<br />Auf deinem Server.</h1>
-    <p class="hero-lead">
-      Horizont zeigt Vergangenheit, Jetzt und Zukunft auf einen Blick – für genau eine Person,
-      mit deinen eigenen CalDAV-Kalendern.
-    </p>
-    <div class="hero-actions">
-      <a class="hero-btn hero-btn-primary" href={`${base}/docs/server/docker`}>Server starten</a>
-      <a class="hero-btn hero-btn-secondary" href={`${base}/docs/start/was-ist-horizont`}>Dokumentation lesen</a>
-    </div>
-    <div class="hero-term">
-      <code class="hero-term-code">docker compose up -d --build</code>
-      <button class="hero-copy" type="button" data-copy aria-label="Befehl kopieren">Kopieren</button>
-    </div>
-    <p class="hero-hint">Danach <span class="hero-hint-url">http://localhost:8917</span> öffnen.</p>
-  </div>
 
-  <svg class="hero-scene" viewBox="0 0 1600 280" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="hz-hero-sunfill" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#FFDF9E" />
-        <stop offset="0.55" stop-color="#FFC878" />
-        <stop offset="1" stop-color="#FFB56A" />
-      </linearGradient>
-      <radialGradient id="hz-hero-sunglow" cx="0.5" cy="0.5" r="0.5">
-        <stop offset="0" stop-color="#FFDF9E" stop-opacity="0.28" />
-        <stop offset="0.55" stop-color="#FFB56A" stop-opacity="0.10" />
-        <stop offset="1" stop-color="#FFB56A" stop-opacity="0" />
-      </radialGradient>
-    </defs>
-    <!-- Sonne hinter der Linie, die Linie liegt vorn -->
-    <ellipse class="hero-glow" cx="800" cy="160" rx="210" ry="170" fill="url(#hz-hero-sunglow)" />
-    <circle class="hero-sun" cx="800" cy="160" r="56" fill="url(#hz-hero-sunfill)" />
-    <!-- Horizont: feine helle Linie -->
-    <line class="hero-line" x1="0" y1="160" x2="1600" y2="160" />
-    <!-- Drei gestaffelte Berge, hinterste Ebene am hellsten -->
-    <path fill="#2A3C5C" d="M0 160 L0 210 C 160 195 260 170 340 178 C 420 187 500 205 600 196 C 720 185 860 160 980 176 C 1100 190 1180 210 1300 200 C 1400 192 1500 175 1600 190 L1600 280 L0 280 Z" />
-    <path fill="#1B2A45" d="M0 160 L0 235 C 190 220 380 205 520 212 C 650 220 760 235 900 222 C 1040 210 1180 228 1300 240 C 1400 230 1500 220 1600 235 L1600 280 L0 280 Z" />
-    <path fill="#0E1830" d="M0 160 L0 230 C 180 218 300 236 420 240 C 560 246 680 230 820 238 C 980 247 1120 252 1260 238 C 1390 226 1500 236 1600 240 L1600 280 L0 280 Z" />
-    <rect x="0" y="262" width="1600" height="18" fill="#0E1830" />
-  </svg>
+<section class="hero">
+	<img class="hero-scene" src={`${base}/hero-scene.svg`} alt="" width="320" height="180" decoding="async" fetchpriority="high" />
+	<div class="hero-shade" aria-hidden="true"></div>
+
+	<div class="hero-inner">
+		<h1 class="hero-title">Dein Kalender,<br />dein Horizont.</h1>
+		<p class="hero-lead">
+			Horizont ist ein Open-Source-Kalender für eine Person – selbst gehostet, mit Apps für macOS, iPhone und iPad.
+		</p>
+		<div class="hero-actions">
+			<a class="btn btn-primary" href={`${base}/docs/server/docker`}>
+				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14" /></svg>
+				Installieren
+			</a>
+			<a class="btn btn-secondary" href="https://github.com/DrGablonski/horizont">
+				<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" /></svg>
+				GitHub
+				<span class="ext" aria-hidden="true">↗</span>
+			</a>
+		</div>
+		<div class="hero-term">
+			<span class="prompt" aria-hidden="true">$</span>
+			<code>docker compose up -d --build</code>
+			<button type="button" data-copy aria-label="Befehl kopieren">Kopieren</button>
+		</div>
+	</div>
 </section>
 
-<!-- Übergang in die Seitenfarbe -->
-<div class="hero-fade" aria-hidden="true"></div>
-
 <style>
-  .hero {
-    position: relative;
-    /* Sticky Kopfzeile unter der Sektion */
-    margin-top: -4rem;
-    padding-top: calc(4rem + clamp(3rem, 8vw, 6rem));
-    overflow: hidden;
-    color: #EAF1FA;
-    background-color: var(--hz-hero-top, #0A1424);
-    background-image: linear-gradient(
-      180deg,
-      var(--hz-hero-top, #0A1424) 0%,
-      var(--hz-hero-mid, #1C2C48) 52%,
-      color-mix(in srgb, var(--hz-hero-glow, #D97A3A) 42%, var(--hz-hero-mid, #1C2C48)) 80%,
-      var(--hz-hero-glow, #D97A3A) 100%
-    );
-  }
+	.hero {
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+		margin-top: -4rem;
+		padding-top: 4rem;
+		min-height: min(100svh, 56rem);
+		display: flex;
+		align-items: center;
+		background: #07080c;
+		color: #f4f1ec;
+	}
 
-  .hero-inner {
-    max-width: 72rem;
-    margin-inline: auto;
-    padding-inline: clamp(1rem, 5vw, 2rem);
-    padding-bottom: clamp(0.5rem, 2vw, 1.5rem);
-    position: relative;
-    z-index: 1;
-  }
+	/* Pixel-Art bleibt scharf; rechter Rand (Hütte) bleibt auch mobil sichtbar */
+	.hero-scene {
+		position: absolute;
+		inset: 0;
+		z-index: -2;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		object-position: right bottom;
+		image-rendering: pixelated;
+	}
 
-  .hero-kicker {
-    margin: 0 0 0.9rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    color: #CBB89B; /* warmes, helles Sand – Kontrast auf allen Blau-Nuancen */
-  }
+	/* Abdunklung links für Lesbarkeit, unten weicher Übergang */
+	.hero-shade {
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background:
+			linear-gradient(90deg, rgb(7 8 12 / 0.72) 0%, rgb(7 8 12 / 0.35) 38%, rgb(7 8 12 / 0) 62%),
+			linear-gradient(180deg, rgb(7 8 12 / 0) 70%, #07080c 100%);
+	}
 
-  .hero-title {
-    margin: 0;
-    font-size: clamp(2.5rem, 7vw, 5.5rem);
-    line-height: 1.02;
-    letter-spacing: -0.03em;
-    font-weight: 700;
-    color: #FFFFFF;
-    text-wrap: balance;
-    max-width: 16ch;
-  }
+	.hero-inner {
+		width: min(100% - 2.5rem, 67rem);
+		margin-inline: auto;
+		padding-block: clamp(3rem, 8vh, 6rem) clamp(6rem, 16vh, 10rem);
+	}
 
-  .hero-lead {
-    margin: 1.25rem 0 0;
-    max-width: 40rem;
-    font-size: clamp(1.05rem, 1.3vw + 1rem, 1.3rem);
-    line-height: 1.6;
-    color: #CDD9EC;
-  }
+	.hero-title {
+		margin: 0;
+		font-family: var(--blume-font-display);
+		font-weight: 700;
+		font-size: clamp(3rem, 8vw, 5.75rem);
+		line-height: 1;
+		letter-spacing: -0.055em;
+		color: #f4f1ec;
+		text-wrap: balance;
+	}
 
-  .hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    margin-top: clamp(1.75rem, 4vw, 2.5rem);
-  }
+	.hero-lead {
+		margin: 1.75rem 0 0;
+		max-width: 28rem;
+		font-size: 1.125rem;
+		line-height: 1.6;
+		color: rgb(244 241 236 / 0.78);
+	}
 
-  .hero-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 3rem;
-    padding: 0.7rem 1.35rem;
-    border-radius: var(--blume-radius, 0.625rem);
-    font-weight: 600;
-    font-size: 1rem;
-    text-decoration: none;
-    line-height: 1.2;
-    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
-  }
+	.hero-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.875rem;
+		margin-top: 2.25rem;
+	}
 
-  .hero-btn-primary {
-    background-color: #E8975A; /* Hero ist immer dunkel: helle Akzentvariante für AA-Kontrast */
-    color: #16181D;
-    border: 1px solid transparent;
-  }
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.6rem;
+		height: 3.25rem;
+		padding: 0 1.5rem;
+		border-radius: 0.9rem;
+		font-weight: 600;
+		font-size: 1rem;
+		text-decoration: none;
+		transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+	}
+	.btn:active {
+		transform: translateY(1px);
+	}
+	.btn:focus-visible {
+		outline: 2px solid #e8975a;
+		outline-offset: 3px;
+	}
+	.btn-primary {
+		background: #e8975a;
+		color: #16181d;
+	}
+	.btn-primary:hover {
+		background: #f0a872;
+	}
+	.btn-secondary {
+		background: rgb(21 23 29 / 0.85);
+		border: 1px solid rgb(255 255 255 / 0.12);
+		color: #f4f1ec;
+	}
+	.btn-secondary:hover {
+		border-color: rgb(255 255 255 / 0.28);
+	}
+	.ext {
+		font-size: 0.85em;
+		opacity: 0.7;
+	}
 
-  .hero-btn-primary:hover {
-    background-color: color-mix(in srgb, #E8975A 84%, #FFF);
-    color: #16181D;
-  }
+	.hero-term {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.75rem;
+		max-width: 100%;
+		margin-top: 1.75rem;
+		padding: 0.45rem 0.45rem 0.45rem 1rem;
+		border-radius: 0.75rem;
+		background: rgb(10 11 16 / 0.7);
+		border: 1px solid rgb(255 255 255 / 0.08);
+		font-family: var(--blume-font-mono, ui-monospace, monospace);
+		font-size: 0.875rem;
+	}
+	.hero-term .prompt {
+		color: #e8975a;
+	}
+	.hero-term code {
+		color: rgb(244 241 236 / 0.85);
+		background: none;
+		padding: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+	}
+	.hero-term button {
+		flex: none;
+		padding: 0.4rem 0.75rem;
+		border: 0;
+		border-radius: 0.5rem;
+		background: rgb(255 255 255 / 0.08);
+		color: #f4f1ec;
+		font: 500 0.8125rem/1 var(--blume-font-body, system-ui);
+		cursor: pointer;
+	}
+	.hero-term button:hover {
+		background: rgb(255 255 255 / 0.14);
+	}
+	.hero-term button:focus-visible {
+		outline: 2px solid #e8975a;
+		outline-offset: 2px;
+	}
+	.hero-term button[data-state="done"] {
+		color: #e8975a;
+	}
 
-  .hero-btn-secondary {
-    background: transparent;
-    color: #FFFFFF;
-    border: 1px solid rgba(255, 255, 255, 0.45);
-  }
-
-  .hero-btn-secondary:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.8);
-    color: #FFFFFF;
-  }
-
-  .hero-btn:focus-visible,
-  .hero-copy:focus-visible {
-    outline: 2px solid #FFDF9E;
-    outline-offset: 3px;
-  }
-
-  /* Auf heller Akzentfläche: dunkler Ring plus heller Halos für genug Kontrast */
-  .hero-btn-primary:focus-visible {
-    outline-color: #16181D;
-    box-shadow: 0 0 0 4px #FFFFFF;
-  }
-
-  .hero-term {
-    display: inline-flex;
-    align-items: stretch;
-    max-width: 100%;
-    margin-top: 1rem;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: var(--blume-radius, 0.625rem);
-    overflow: hidden;
-    backdrop-filter: blur(4px);
-  }
-
-  .hero-term-code {
-    padding: 0.9rem 1rem;
-    font-family: var(--blume-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: clamp(0.82rem, 2.4vw, 0.95rem);
-    line-height: 1.4;
-    color: #F2F6FF;
-    white-space: nowrap;
-    overflow-x: auto;
-    max-width: 100%;
-    scrollbar-width: none;
-  }
-
-  .hero-term-code::-webkit-scrollbar {
-    display: none;
-  }
-
-  .hero-copy {
-    flex: none;
-    padding: 0 1rem;
-    min-height: 2.75rem;
-    background: transparent;
-    color: #FFE3B0;
-    border: 0;
-    border-left: 1px solid rgba(255, 255, 255, 0.16);
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease;
-  }
-
-  .hero-copy:hover {
-    background: rgba(255, 255, 255, 0.1);
-  }
-
-  .hero-copy[data-state="done"] {
-    color: #F7D69A;
-  }
-
-  .hero-hint {
-    margin: 0.65rem 0 0;
-    font-size: 0.9rem;
-    color: #D6C6B0;
-  }
-
-  .hero-hint-url {
-    font-family: var(--blume-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: 0.85em;
-    color: #FFFFFF;
-  }
-
-  /* Horizont-Szene */
-  .hero-scene {
-    display: block;
-    width: 100%;
-    height: clamp(10rem, 22vw, 18rem);
-    margin-top: clamp(-1rem, -1vw, -0.25rem);
-    pointer-events: none;
-  }
-
-  .hero-line {
-    stroke: rgba(255, 255, 255, 0.72);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
-    opacity: 0;
-    animation: hero-rise 0.8s ease-out 0.5s forwards;
-  }
-
-  .hero-glow {
-    opacity: 0;
-    animation: hero-glow-in 1.6s ease-out 0.4s forwards;
-  }
-
-  .hero-sun {
-    opacity: 0;
-    transform-origin: 800px 160px;
-    animation: hero-sun-rise 1.4s ease-out 0.35s forwards;
-  }
-
-  /* Textblöcke blenden gestaffelt ein */
-  .hero-kicker,
-  .hero-title,
-  .hero-lead,
-  .hero-actions,
-  .hero-term,
-  .hero-hint {
-    animation: hero-enter 0.6s ease-out both;
-  }
-
-  .hero-kicker { animation-delay: 0.05s; }
-  .hero-title { animation-delay: 0.14s; }
-  .hero-lead { animation-delay: 0.24s; }
-  .hero-actions { animation-delay: 0.34s; }
-  .hero-term { animation-delay: 0.44s; }
-  .hero-hint { animation-delay: 0.52s; }
-
-  @keyframes hero-enter {
-    from {
-      opacity: 0;
-      transform: translateY(0.75rem);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes hero-rise {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  @keyframes hero-glow-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  /* Sonne steigt aus der Linie auf: von 30 % Tiefe auf 0 */
-  @keyframes hero-sun-rise {
-    from {
-      opacity: 0;
-      transform: translateY(16.8px); /* ≈ 30 % des Radius */
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  /* Sauberer Übergang in die Seitenfarbe */
-  .hero-fade {
-    position: relative;
-    height: 6rem;
-    margin-top: -6rem;
-    background: linear-gradient(to bottom, transparent, var(--blume-background, #FCFAF7));
-    pointer-events: none;
-  }
-
-  @media (max-width: 640px) {
-    .hero-term {
-      display: flex;
-      width: 100%;
-    }
-
-    .hero-term-code {
-      flex: 1;
-      min-width: 0;
-      font-size: 0.8rem;
-    }
-
-    .hero-btn {
-      flex: 1 1 auto;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hero-kicker,
-    .hero-title,
-    .hero-lead,
-    .hero-actions,
-    .hero-term,
-    .hero-hint,
-    .hero-line,
-    .hero-glow,
-    .hero-sun {
-      animation: none;
-      opacity: 1;
-      transform: none;
-    }
-
-    .hero-btn,
-    .hero-copy {
-      transition: none;
-    }
-  }
+	@media (max-width: 40rem) {
+		.hero {
+			align-items: flex-start;
+		}
+		.hero-shade {
+			background:
+				linear-gradient(180deg, rgb(7 8 12 / 0.55) 0%, rgb(7 8 12 / 0.2) 55%, rgb(7 8 12 / 0) 75%),
+				linear-gradient(180deg, rgb(7 8 12 / 0) 80%, #07080c 100%);
+		}
+		.hero-inner {
+			padding-block: 2.5rem 14rem;
+		}
+	}
 </style>
-
-<script>
-  // Kopierknopf: Beschriftung 2 s auf „Kopiert“, danach zurück.
-  const buttons = document.querySelectorAll<HTMLButtonElement>("[data-copy]");
-  for (const button of Array.from(buttons)) {
-    let timer: number | undefined;
-    button.addEventListener("click", async () => {
-      const code = button.parentElement?.querySelector("code")?.textContent?.trim();
-      if (!code) return;
-      try {
-        await navigator.clipboard.writeText(code);
-      } catch {
-        return; // Kopieren abgelehnt – dann Beschriftung unverändert lassen
-      }
-      button.textContent = "Kopiert";
-      button.dataset.state = "done";
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        button.textContent = "Kopieren";
-        delete button.dataset.state;
-      }, 2000);
-    });
-  }
-</script>

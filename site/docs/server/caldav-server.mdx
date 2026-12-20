@@ -1,0 +1,126 @@
+---
+title: Eigenen CalDAV-Server hosten
+description: Radicale oder Baïkal neben Horizont betreiben, damit deine Termine komplett bei dir liegen.
+sidebar:
+  order: 2
+---
+
+Horizont speichert deine Termine nicht selbst, sondern in einem CalDAV-Kalender. Wenn alles bei dir bleiben soll, betreibst du den CalDAV-Server einfach mit im selben Docker-Compose-Projekt. Zwei bewährte Optionen:
+
+- **Radicale**: klein, schnell, Konfiguration per Datei. Empfehlung für die meisten.
+- **Baïkal**: mit Web-Oberfläche zum Einrichten und zur Benutzerverwaltung.
+
+:::note[Der CalDAV-Server muss nicht ins Internet]
+Nur der Horizont-Server spricht mit dem CalDAV-Server. Deine Apps reden ausschließlich mit Horizont. Laufen beide im selben Compose-Projekt, brauchst du für den CalDAV-Server also keinen offenen Port und keine Portfreigabe.
+:::
+
+## Variante A: Radicale
+
+### 1. Konfiguration anlegen
+
+Lege neben deiner `docker-compose.yml` einen Ordner `radicale/config` an und darin die Datei `config`:
+
+```ini
+[server]
+hosts = 0.0.0.0:5232
+
+[auth]
+type = htpasswd
+htpasswd_filename = /etc/radicale/users
+htpasswd_encryption = autodetect
+
+[storage]
+filesystem_folder = /var/lib/radicale/collections
+```
+
+### 2. Benutzer anlegen
+
+Erzeuge die Benutzerdatei `radicale/config/users` mit einem gehashten Passwort:
+
+```bash
+echo "ich:$(openssl passwd -6 'dein-passwort')" > radicale/config/users
+```
+
+### 3. Dienst ergänzen
+
+Füge in der `docker-compose.yml` unter `services:` den Dienst hinzu:
+
+```yaml
+  radicale:
+    image: ghcr.io/kozea/radicale:stable
+    container_name: radicale
+    restart: unless-stopped
+    volumes:
+      - ./radicale/config:/etc/radicale
+      - ./radicale/data:/var/lib/radicale
+    # Nur nötig, wenn du Radicale zusätzlich direkt erreichen willst:
+    # ports:
+    #   - "5232:5232"
+```
+
+Dann starten:
+
+```bash
+docker compose up -d
+```
+
+### 4. In Horizont verbinden
+
+Lege in der Admin-Seite eine CalDAV-Verbindung an (Vorlage **Radicale**):
+
+| Feld | Wert |
+| --- | --- |
+| URL | `http://radicale:5232/` |
+| Benutzername | `ich` |
+| Passwort | dein Passwort aus Schritt 2 |
+
+Ein frischer Radicale-Benutzer hat noch keinen Kalender. Lege ihn direkt in Horizont an (Einstellungen → Kalender → Neuer Kalender), Radicale unterstützt das.
+
+## Variante B: Baïkal
+
+### 1. Dienst ergänzen
+
+```yaml
+  baikal:
+    image: ckulka/baikal:nginx
+    container_name: baikal
+    restart: unless-stopped
+    ports:
+      - "8080:80"   # nur für die Ersteinrichtung im Browser
+    volumes:
+      - ./baikal/config:/var/www/baikal/config
+      - ./baikal/specific:/var/www/baikal/Specific
+```
+
+```bash
+docker compose up -d
+```
+
+### 2. Einrichten
+
+1. Öffne `http://<dein-server>:8080` und folge dem Einrichtungsassistenten (Admin-Passwort setzen, als Datenbank SQLite wählen).
+2. Lege in der Baïkal-Administration unter **Users and resources** einen Benutzer an. Baïkal erstellt dabei automatisch einen Standardkalender.
+3. Danach kannst du die Portfreigabe `8080:80` wieder entfernen, wenn du die Oberfläche nicht mehr brauchst.
+
+### 3. In Horizont verbinden
+
+Vorlage **Baïkal**:
+
+| Feld | Wert |
+| --- | --- |
+| URL | `http://baikal/dav.php` |
+| Benutzername | dein Baïkal-Benutzer |
+| Passwort | sein Passwort |
+
+## Wichtig zur Adresse
+
+- **Nicht `localhost` verwenden.** Im Horizont-Container zeigt `localhost` auf den Container selbst, und Horizont blockiert Loopback-Adressen ohnehin aus Sicherheitsgründen.
+- Im selben Compose-Projekt nimmst du den **Dienstnamen** (`radicale`, `baikal`) als Hostnamen.
+- Läuft der CalDAV-Server woanders im Heimnetz, nimm dessen LAN-Adresse, zum Beispiel `http://192.168.1.20:5232/`. Private Netze sind ausdrücklich erlaubt.
+- Liegt der Server im Internet, nutze unbedingt **HTTPS** hinter einem Reverse Proxy.
+
+## Backup nicht vergessen
+
+Deine Termine liegen jetzt im Ordner `radicale/data` bzw. `baikal/specific`. Sichere ihn zusätzlich zum [Horizont-Backup](../../server/backup/).
+
+Wie du weitere Anbieter wie iCloud oder Nextcloud verbindest, steht unter [CalDAV-Kalender verbinden](../../integration/caldav/).
