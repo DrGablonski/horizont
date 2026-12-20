@@ -7,7 +7,31 @@ import Closing from "./_home/Closing.astro";
 import Footer from "./_home/Footer.astro";
 
 const { config } = data;
-const base = import.meta.env.BASE_URL; // "/horizont", ohne Schrägstrich am Ende
+// BASE_URL ist "/" bei eigener Domain; ohne abschließenden Schrägstrich weiterreichen.
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// Strukturierte Daten für Suchmaschinen (schema.org)
+const jsonLd = JSON.stringify({
+	"@context": "https://schema.org",
+	"@graph": [
+		{
+			"@type": "SoftwareApplication",
+			name: "Horizont",
+			alternateName: "Horizont Kalender",
+			description: config.description,
+			url: config.site,
+			applicationCategory: "ProductivityApplication",
+			applicationSubCategory: "Kalender",
+			operatingSystem: "macOS, iOS, iPadOS, Linux (Docker)",
+			license: "https://opensource.org/licenses/MIT",
+			isAccessibleForFree: true,
+			offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
+			codeRepository: "https://github.com/DrGablonski/horizont",
+			inLanguage: "de",
+		},
+		{ "@type": "WebSite", name: "Horizont", url: config.site, inLanguage: "de" },
+	],
+});
 ---
 
 <PageLayout
@@ -21,8 +45,9 @@ const base = import.meta.env.BASE_URL; // "/horizont", ohne Schrägstrich am End
 	siteUrl={config.site}
 	ogEnabled={config.og.enabled}
 	transparentHeader
-	page={{ title: "Horizont – Dein Kalender, dein Server", description: config.description, route: "/" }}
+	page={{ title: "Horizont – intuitiver Kalender, selbst gehostet | macOS, iPhone & iPad", description: config.description, route: "/" }}
 >
+	<script type="application/ld+json" set:html={jsonLd} />
 	<Hero base={base} />
 	<Mid base={base} />
 	<Closing base={base} />

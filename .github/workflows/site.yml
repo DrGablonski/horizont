@@ -1,5 +1,6 @@
-# Website (site/): bei jedem Push prüfen und bauen, auf main nach GitHub Pages veröffentlichen.
-# Einmalig: Repository-Einstellungen → Pages → Quelle „GitHub Actions“.
+# Website (site/): bei jedem Push prüfen und bauen.
+# Veröffentlicht wird nicht von hier: Der Stack site/deploy auf CT 100 holt main
+# selbst, baut neu und ist über den NetBird-Reverse-Proxy öffentlich erreichbar.
 name: Website
 
 on:
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: site-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,21 +37,3 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Typen und Links prüfen
         run: bun run check && bun run build && bun run validate
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site/dist
-
-  deploy:
-    name: Veröffentlichen
-    needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
