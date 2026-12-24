@@ -1,4 +1,5 @@
 import AppKit
+import HorizontKit
 import Foundation
 import Observation
 import UserNotifications
@@ -8,7 +9,14 @@ import UserNotifications
 enum AppLaunch {
 	/// QA-Screenshot-Durchlauf (`-HZShot`): kein Nutzer weit, also keine
 	/// Berechtigungsdialoge und keine Meldungen.
-	static let isQARun: Bool = CommandLine.arguments.contains("-HZShot")
+	#if DEBUG
+	static let isQARun = CommandLine.arguments.contains("-HZShot")
+	static let usesMock = CommandLine.arguments.contains(UITestSupport.resetArgument)
+		|| (isQARun && CommandLine.arguments.contains("-HZMock"))
+	#else
+	static let isQARun = false
+	static let usesMock = false
+	#endif
 }
 
 // MARK: – Einstellungen (nur dieser Mac)
@@ -32,15 +40,27 @@ struct MacNotifySettings: Equatable {
 	var overdueTime = "08:00"
 	/// Ton zur Meldung (aus = nur Banner).
 	var sound = false
-	/// Kalender-Filter nach Namen; leer = alle Kalender.
+	/// Kalender-Filter nach ID; leer = alle Kalender.
 	var calendars: [String] = []
 	/// Kategorie-Filter für Aufgaben; leer = alle Kategorien.
 	var categories: [String] = []
 
 	/// Darf dieser Kalender melden? (leere Auswahl = keine Einschränkung)
-	func allows(calendar name: String) -> Bool {
-		calendars.isEmpty || calendars.contains(name)
+	func allows(calendar id: String) -> Bool {
+		calendars.isEmpty || calendars.contains(id)
 	}
+
+	/// Alte Filter nach Anzeigename einmalig auf die damals gemeinten Kalender abbilden.
+	mutating func migrateCalendars(_ available: [CalendarView]) {
+		guard !available.isEmpty, legacyNames else { return }
+		calendars = calendars.flatMap { name -> [String] in
+			let ids = available.filter { $0.name == name }.map(\.id)
+			return ids.isEmpty ? [name] : ids
+		}
+		legacyNames = false
+	}
+
+	var legacyNames = false
 
 	/// Darf diese Aufgabe melden? Kategorienlose Aufgaben passen nur ungefiltert.
 	func allows(category: String?) -> Bool {
@@ -64,6 +84,7 @@ enum MacNotifyStore {
 		s.overdueTime = d.string(forKey: p + "overdueTime") ?? s.overdueTime
 		s.sound = d.object(forKey: p + "sound") as? Bool ?? s.sound
 		s.calendars = d.stringArray(forKey: p + "calendars") ?? []
+		s.legacyNames = !s.calendars.isEmpty && !d.bool(forKey: p + "calendarIDs")
 		s.categories = d.stringArray(forKey: p + "categories") ?? []
 		return s
 	}
@@ -78,6 +99,7 @@ enum MacNotifyStore {
 		d.set(s.overdueOn, forKey: p + "overdueOn")
 		d.set(s.overdueTime, forKey: p + "overdueTime")
 		d.set(s.sound, forKey: p + "sound")
+		d.set(!s.legacyNames, forKey: p + "calendarIDs")
 		d.set(s.calendars, forKey: p + "calendars")
 		d.set(s.categories, forKey: p + "categories")
 	}
@@ -194,7 +216,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
 	/// Eine Meldung sofort senden (nil = rausgeschickt, sonst Grund als Text).
 	/// Gleiche `identifier` = Dedup; Vorschau-Knöpfe nutzen eigene, frische IDs.
-	func send(identifier: String, title: String, body: String, sound: Bool) -> String? {
+	func send(identifier: String, title: String, body: String, sound: Bool, eventID: String? = nil) -> String? {
 		guard canSend else {
 			return "Mac erlaubt Horizont keine Meldungen – Mac → Einstellungen → Mitteilungen."
 		}
@@ -203,6 +225,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 		content.body = body
 		content.sound = sound ? .default : nil
 		content.categoryIdentifier = Self.categoryID
+		if let eventID { content.userInfo = ["eventID": eventID] }
 		let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
 		UNUserNotificationCenter.current().add(request) { [weak self] err in
 			guard let err else { return }
@@ -236,16 +259,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 		didReceive response: UNNotificationResponse,
 		withCompletionHandler completionHandler: @escaping () -> Void
 	) {
-		Task { @MainActor in Notifier.openMainWindow() }
-		completionHandler()
+		let eventID = response.notification.request.content.userInfo["eventID"] as? String
+		Task { @MainActor in
+			Notifier.shared.openEntry(eventID)
+			completionHandler()
+		}
 	}
 
-	/// Meldung angeklickt: Fenster nach vorn, Bereich „Horizont" zeigen.
-	private static func openMainWindow() {
-		NSApp.activate(ignoringOtherApps: true)
-		if let win = NSApp.windows.first(where: { $0.styleMask.contains(.titled) }) {
-			win.makeKeyAndOrderFront(nil)
-		}
-		NotificationCenter.default.post(name: NavCmd.select, object: 0)
-	}
+	/// Wird auch nach dem Schließen des letzten Fensters durch die App bereitgestellt.
+	var openEntry: (String?) -> Void = { _ in }
 }

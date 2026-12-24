@@ -31,7 +31,7 @@ struct HorizontApp: App {
 	}
 
 	var body: some Scene {
-		WindowGroup("Horizont") {
+		WindowGroup("Horizont", id: "main") {
 			RootView()
 				.environment(auth)
 				.environment(theme)
@@ -39,11 +39,11 @@ struct HorizontApp: App {
 				.frame(minWidth: 860, minHeight: 560)
 				.task { theme.apply() }
 				// Update-Prüfung: sofort fällig (wenn alt) und alle 6 Stunden.
-				.task { await updater.checkIfDue() }
+				.task { if !AppLaunch.isQARun && !AppLaunch.usesMock { updater.checkIfDue() } }
 				.task {
-					while !Task.isCancelled {
-						try? await Task.sleep(for: .seconds(21600)) // 6 Stunden
-						await updater.checkIfDue()
+					while !Task.isCancelled && !AppLaunch.isQARun && !AppLaunch.usesMock {
+						do { try await Task.sleep(for: .seconds(21600)) } catch { return } // 6 Stunden
+						updater.checkIfDue()
 					}
 				}
 				.sheet(isPresented: Binding(
@@ -58,30 +58,31 @@ struct HorizontApp: App {
 				.task(id: auth.status) { await runNotifySelfTestIfNeeded() }
 				#endif
 		}
+		.windowToolbarStyle(.unified(showsTitle: false))
 		.defaultSize(width: 1100, height: 720)
 		.commands {
-			// Bereichswechsel + Reload: State gehört MacMainView → Commands
-			// posten nur NavCmd-Notifications (siehe RootView.swift).
-			CommandMenu("Navigation") {
-				ForEach(MacMainView.Section.allCases, id: \.self) { s in
-					Button(s.rawValue) {
-						NotificationCenter.default.post(
-							name: NavCmd.select, object: s.navIndex)
-					}
-					.keyboardShortcut(s.shortcutKey, modifiers: .command)
-				}
-				Divider()
-				Button("Aktualisieren") {
-					NotificationCenter.default.post(name: NavCmd.reload, object: nil)
-				}
-				.keyboardShortcut("r", modifiers: .command)
-			}
+			MacCommands()
 			// Updates: manuelle Prüfung neben „Über Horizont“.
 			CommandGroup(after: .appInfo) {
 				Button("Nach Updates suchen …") {
 					Task { await MacUpdater.shared.check(userInitiated: true) }
 				}
 			}
+		}
+
+		Settings {
+			Group {
+				if let store = auth.store {
+					SettingsView().environment(store).id(ObjectIdentifier(store))
+				} else {
+					EmptyStateView(title: "Bitte zuerst anmelden", systemImage: "person.crop.circle")
+				}
+			}
+			.frame(minWidth: 820, idealWidth: 940, minHeight: 520, idealHeight: 680)
+			.background(DS.background)
+			.environment(auth)
+			.environment(theme)
+			.environment(updater)
 		}
 
 		// Menuleiste: Schnellzugriff (offene Tasks + Termine heute).
@@ -91,7 +92,6 @@ struct HorizontApp: App {
 			MenuBarRootView()
 				.environment(auth)
 				.environment(theme)
-				.id(theme.revision)
 		}
 		.menuBarExtraStyle(.window)
 	}

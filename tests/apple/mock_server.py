@@ -29,6 +29,7 @@ import json
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +41,8 @@ FUTURE_DAYS = 30
 PAST_DAYS = 14
 ARCHIVE_GAP_DAYS = 15
 ARCHIVE_TOTAL_DAYS = 365
+SEARCH_DAYS = 365
+SEARCH_LIMIT = 200
 
 WEEKDAYS_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]  # date.weekday()
 MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
@@ -129,8 +132,10 @@ def initial_state() -> dict:
         event("ev-meeting", "cal-arbeit", "Team-Meeting", t + timedelta(days=1), hour=9, minutes=30),
         event("ev-oma", "cal-privat", "Geburtstag Oma", t + timedelta(days=6)),
         event("ev-kino", "cal-privat", "Kino mit Lea", t - timedelta(days=2), hour=20, minutes=120),
-        # Liegt genau am Archiv-Rand → immer im neuesten Archiv-Monat.
-        event("ev-alt", "cal-arbeit", "Altes Projekttreffen", t - timedelta(days=ARCHIVE_GAP_DAYS), hour=14),
+        # Liegt genau am Archiv-Rand (neuester Archiv-Tag, wie archiveWindow) →
+        # immer im neuesten Archiv-Monat.
+        event("ev-alt", "cal-arbeit", "Altes Projekttreffen",
+              t - timedelta(days=ARCHIVE_GAP_DAYS - 1), hour=14),
         task("task-steuer", "cal-privat", "Steuererklärung abgeben", due=t, category="Hoch"),
         task("task-milch", "cal-privat", "Milch kaufen"),
     ]
@@ -189,13 +194,17 @@ def category_color(name: str | None) -> str | None:
     return "#64748b"
 
 
-def anchor_date(item: dict) -> date:
-    if item["kind"] == "task":
-        return key_to_date(item["dueKey"]) if item.get("dueKey") else today()
-    return date_of_ms(item["startMs"])
+def task_due_start_ms(item: dict) -> int | None:
+    """Fälligkeit einer Aufgabe als Epoch ms (dueMs vor dueKey)."""
+    if item.get("dueMs") is not None:
+        return int(item["dueMs"])
+    if item.get("dueKey"):
+        return ms_of(key_to_date(item["dueKey"]))
+    return None
 
 
-def item_view(item: dict) -> dict:
+def item_view(item: dict, *, anchor_completion: bool = False,
+              overdue_override: bool | None = None) -> dict:
     cal = cal_by_id(item["calendarId"]) or {"name": "?", "color": "#64748b"}
     color = cal.get("colorOverride") or cal["color"]
     base = {
@@ -206,12 +215,28 @@ def item_view(item: dict) -> dict:
         "kind": item["kind"],
     }
     if item["kind"] == "task":
-        d = anchor_date(item)
-        start = ms_of(d)
-        overdue = bool(item.get("dueKey")) and d < today() and not item["completed"]
+        due_key = item.get("dueKey")
+        due_ms = item.get("dueMs")
+        completed = bool(item.get("completed"))
+        completed_at = item.get("completedAt")
+        # Erledigte Aufgaben stehen in Monats-/Archivansichten am Tag des
+        # Abhakens; offene an ihrer Fälligkeit, undatierte gar nicht.
+        if anchor_completion and completed and completed_at is not None:
+            due_key = day_key(date_of_ms(completed_at))
+            due_ms = None
+        anchor_ms = task_due_start_ms({"dueKey": due_key, "dueMs": due_ms})
+        start = anchor_ms if anchor_ms is not None else 0
+        overdue = bool(
+            not completed
+            and anchor_ms is not None
+            and anchor_ms < ms_of(today())
+        )
+        if overdue_override is not None:
+            overdue = overdue_override
         base.update({
             "startMs": start, "endMs": start + 1, "allDay": True,
-            "completed": item["completed"], "dueKey": item.get("dueKey"),
+            "completed": completed, "completedAt": completed_at,
+            "dueKey": due_key, "dueMs": due_ms,
             "category": item.get("category"),
             "categoryColor": category_color(item.get("category")),
             "overdue": overdue,
@@ -231,22 +256,74 @@ def visible_items() -> list[dict]:
     return [i for i in STATE["items"] if i["calendarId"] not in hidden]
 
 
-def day_groups(first: date, last_excl: date) -> list[dict]:
+def task_matches_day(task: dict, day_start: int, day_end: int,
+                     anchor_completion: bool) -> bool:
+    if anchor_completion and task.get("completed") and task.get("completedAt") is not None:
+        return day_start == ms_of(date_of_ms(task["completedAt"]))
+    due_ms = task.get("dueMs")
+    if due_ms is not None:
+        return day_start <= int(due_ms) < day_end
+    if task.get("dueKey"):
+        return ms_of(key_to_date(task["dueKey"])) == day_start
+    return False
+
+
+def task_sort_key(task: dict) -> tuple:
+    due_ms = task.get("dueMs")
+    return (
+        1 if task.get("completed") else 0,
+        due_ms if due_ms is not None else float("inf"),
+        str(task.get("summary", "")).casefold(),
+    )
+
+
+def event_sort_key(event: dict) -> tuple:
+    return (event["startMs"], str(event.get("summary", "")).casefold())
+
+
+def bucket_days_between(first: date, last_excl: date, events: list[dict],
+                        tasks: list[dict], *, anchor_completion: bool) -> list[dict]:
+    """Gruppiert Termine und Aufgaben pro Tag.
+
+    Termine erscheinen an jedem Tag, den [startMs, endMs) berührt; Aufgaben
+    stehen an ihrer Fälligkeit (Monatsansicht: erledigt am Abhak-Tag).
+    """
     t = today()
     groups = []
     d = first
     while d < last_excl:
-        evs = [i for i in visible_items() if anchor_date(i) == d]
-        if evs:
-            evs.sort(key=lambda i: (i["kind"] == "task", i.get("startMs", 0), i["summary"]))
-            groups.append({"dayKey": day_key(d), "label": day_label(d), "isToday": d == t,
-                           "events": [item_view(i) for i in evs]})
+        day_start, day_end = ms_of(d), ms_of(d + timedelta(days=1))
+        evs = [
+            e for e in events
+            if e["startMs"] < day_end and e["endMs"] > day_start
+        ]
+        evs.sort(key=event_sort_key)
+        tks = [
+            i for i in tasks
+            if task_matches_day(i, day_start, day_end, anchor_completion)
+        ]
+        tks.sort(key=task_sort_key)
+        if evs or tks:
+            groups.append({
+                "dayKey": day_key(d), "label": day_label(d), "isToday": d == t,
+                "events": [item_view(e) for e in evs]
+                + [item_view(i, anchor_completion=anchor_completion) for i in tks],
+            })
         d += timedelta(days=1)
     return groups
 
 
+def day_groups(first: date, last_excl: date, *, anchor_completion: bool = True) -> list[dict]:
+    vis = visible_items()
+    events = [i for i in vis if i["kind"] == "event"]
+    tasks = [i for i in vis if i["kind"] == "task"]
+    return bucket_days_between(first, last_excl, events, tasks,
+                               anchor_completion=anchor_completion)
+
+
 def main_response() -> dict:
     t = today()
+    today_start = ms_of(t)
     ranges = {
         "past": (t - timedelta(days=PAST_DAYS), t),
         "now": (t, t + timedelta(days=NOW_EXTRA_DAYS + 1)),
@@ -258,11 +335,48 @@ def main_response() -> dict:
         "now": ("Jetzt", "Heute und die kommenden Tage"),
         "future": ("Zukunft", f"Die nächsten {FUTURE_DAYS} Tage"),
     }
+    vis = visible_items()
+    events = [i for i in vis if i["kind"] == "event"]
+    # Erledigte Aufgaben bleiben draußen; sie stehen nur in den
+    # Monats-/Archivansichten.
+    open_tasks = [i for i in vis if i["kind"] == "task" and not i.get("completed")]
+
+    # Überfällige offene Aufgaben wandern nach „Heute“ (mit overdue=true),
+    # undatierte ebenso ans Ende des heutigen Tages.
+    overdue = [
+        i for i in open_tasks
+        if task_due_start_ms(i) is not None and task_due_start_ms(i) < today_start
+    ]
+    overdue.sort(key=lambda i: task_due_start_ms(i))
+    overdue_ids = {id(i) for i in overdue}
+    day_tasks = [i for i in open_tasks if id(i) not in overdue_ids]
+    unscheduled = [
+        i for i in open_tasks
+        if i.get("dueKey") is None and i.get("dueMs") is None
+    ]
+    unscheduled.sort(key=lambda i: 1 if i.get("completed") else 0)
+
     panels = []
     for pid in ("past", "now", "future"):
-        days = day_groups(*ranges[pid])
+        days = bucket_days_between(
+            ranges[pid][0], ranges[pid][1], events, day_tasks,
+            anchor_completion=False,
+        )
         if pid == "past":
             days.reverse()
+        if pid == "now":
+            today_group = next((g for g in days if g["dayKey"] == day_key(t)), None)
+            if today_group is None:
+                today_group = {
+                    "dayKey": day_key(t), "label": day_label(t),
+                    "isToday": True, "events": [],
+                }
+                days.insert(0, today_group)
+            today_group["events"] = (
+                today_group["events"]
+                + [item_view(i, overdue_override=True) for i in overdue]
+                + [item_view(i) for i in unscheduled]
+            )
         panels.append({
             "id": pid, "title": titles[pid][0], "subtitle": titles[pid][1],
             "days": days, "eventCount": sum(len(g["events"]) for g in days),
@@ -275,6 +389,15 @@ def month_key(d: date) -> str:
     return f"{d.year:04d}-{d.month:02d}"
 
 
+def is_valid_month_key(key: str | None) -> bool:
+    if not isinstance(key, str) or len(key) != 7 or key[4] != "-":
+        return False
+    if not (key[:4].isdigit() and key[5:].isdigit()):
+        return False
+    month = int(key[5:])
+    return 1 <= month <= 12
+
+
 def shift_month(key: str, delta: int) -> str:
     y, m = map(int, key.split("-"))
     idx = y * 12 + (m - 1) + delta
@@ -283,33 +406,43 @@ def shift_month(key: str, delta: int) -> str:
 
 def archive_response(monat: str | None) -> dict:
     t = today()
-    range_end = t - timedelta(days=ARCHIVE_GAP_DAYS)
+    # wie archiveWindow in panels.ts: neuester Archiv-Tag ist heute−14
+    range_end = t - timedelta(days=ARCHIVE_GAP_DAYS - 1)
     range_start = t - timedelta(days=ARCHIVE_TOTAL_DAYS)
-    newest, oldest = month_key(range_end), month_key(range_start)
-    key = monat if monat and oldest <= monat <= newest else newest
+    newest, oldest = day_key(range_end), day_key(range_start)
+    latest_month = month_key(range_end)
+    key = latest_month
+    if is_valid_month_key(monat):
+        key = monat
+        if key + "-01" > newest:
+            key = latest_month
+        elif shift_month(key, 1) + "-01" <= oldest:
+            key = month_key(range_start)
     y, m = map(int, key.split("-"))
     first = date(y, m, 1)
     nxt = date(y + (m == 12), m % 12 + 1, 1)
     lo, hi = max(first, range_start), min(nxt, range_end + timedelta(days=1))
-    days = day_groups(lo, hi) if lo < hi else []
+    days = day_groups(lo, hi, anchor_completion=True) if lo < hi else []
     return {
         "monthKey": key, "days": days, "eventCount": sum(len(g["events"]) for g in days),
-        "rangeStart": day_key(range_start), "rangeEnd": day_key(range_end),
-        "canPrev": key > oldest, "canNext": key < newest, "configured": True, "error": None,
+        "rangeStart": oldest, "rangeEnd": newest,
+        "canPrev": key + "-01" > oldest,
+        "canNext": shift_month(key, 1) + "-01" <= newest,
+        "configured": True, "error": None,
     }
 
 
 def calendar_month_response(monat: str | None) -> dict:
     """GET /api/events?scope=month – frei navigierbar, Format wie archive."""
     t = today()
-    key = monat if monat and len(monat) == 7 and monat[4] == "-" else month_key(t)
+    key = monat if is_valid_month_key(monat) else month_key(t)
     y, m = map(int, key.split("-"))
     first = date(y, m, 1)
     grid_start = first - timedelta(days=first.weekday())  # Montag
     nxt = date(y + (m == 12), m % 12 + 1, 1)
     last = nxt - timedelta(days=1)
     grid_end = last + timedelta(days=6 - last.weekday())
-    days = day_groups(grid_start, grid_end + timedelta(days=1))
+    days = day_groups(grid_start, grid_end + timedelta(days=1), anchor_completion=True)
     return {
         "monthKey": key, "days": days,
         "eventCount": sum(len(g["events"]) for g in days if g["dayKey"].startswith(key)),
@@ -318,22 +451,69 @@ def calendar_month_response(monat: str | None) -> dict:
     }
 
 
+def search_normalize(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", str(text))
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
+
+
+def search_terms(query: str) -> list[str]:
+    return [w for w in search_normalize(query).split() if w]
+
+
 def search_response(q: str) -> dict:
     """GET /api/events?scope=search&q=… – Termine, Aufgaben, Workflows."""
-    terms = [w for w in q.lower().split() if w]
-    if len(q.strip()) < 2 or not terms:
+    query = (q or "").strip()
+    if len(query) < 2:
+        return {"events": [], "workflows": []}
+    if len(query) > 200:
+        raise ApiError(400, "Suchbegriff ist zu lang.")
+    terms = search_terms(query)
+    if not terms:
         return {"events": [], "workflows": []}
 
     def hit(*texts) -> bool:
-        hay = " ".join(str(x) for x in texts if x).lower()
-        return all(w in hay for w in terms)
+        hay = search_normalize(" \n ".join(str(x) for x in texts if x))
+        return all(term in hay for term in terms)
 
-    events = [item_view(i) for i in visible_items()
-              if hit(i["summary"], i.get("location"), i.get("description"))]
-    events.sort(key=lambda e: (e["kind"] == "task", e["startMs"]))
-    workflows = [w for w in STATE["workflows"]
-                 if hit(w["title"], w.get("notes"), *(st["title"] for st in w["steps"]))]
-    return {"events": events, "workflows": workflows}
+    def cal_name(item: dict) -> str:
+        cal = cal_by_id(item["calendarId"])
+        return cal["name"] if cal else ""
+
+    visible = visible_items()
+    workflows = [
+        w for w in STATE["workflows"]
+        if hit(w["title"], w.get("notes"), *(st["title"] for st in w.get("steps", [])))
+    ]
+
+    t = today()
+    window_start = ms_of(t - timedelta(days=SEARCH_DAYS))
+    window_end = ms_of(t + timedelta(days=SEARCH_DAYS + 1))
+    events = [
+        i for i in visible
+        if i["kind"] == "event"
+        and i["startMs"] < window_end and i["endMs"] > window_start
+        and hit(i["summary"], i.get("location"), i.get("description"), cal_name(i))
+    ]
+    now = now_ms()
+    upcoming = [i for i in events if i["endMs"] >= now]
+    upcoming.sort(key=lambda i: i["startMs"])
+    past = [i for i in events if i["endMs"] < now]
+    past.sort(key=lambda i: i["startMs"], reverse=True)
+    event_views = [item_view(i) for i in upcoming + past]
+
+    tasks = [
+        i for i in visible
+        if i["kind"] == "task"
+        and hit(i["summary"], i.get("description"), i.get("category"), cal_name(i))
+    ]
+    task_views = [item_view(i) for i in tasks]
+    task_views.sort(key=lambda e: (1 if e.get("completed") else 0, e["startMs"]))
+
+    all_events = event_views + task_views
+    result = {"events": all_events[:SEARCH_LIMIT], "workflows": workflows}
+    if len(all_events) > SEARCH_LIMIT:
+        result["truncated"] = True
+    return result
 
 
 def calendars_response() -> dict:
@@ -509,6 +689,7 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
         if method == "PATCH":
             if item.get("recurrence") and b.get("occurrenceMs") is None:
                 raise ApiError(409, "Wiederholungstermin: occurrenceMs mitsenden.")
+            old_all_day = bool(item["allDay"])
             if "summary" in b:
                 item["summary"] = str(b["summary"]).strip()
             for key in ("location", "description"):
@@ -516,23 +697,58 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
                     item[key] = b[key]
             if "allDay" in b:
                 item["allDay"] = bool(b["allDay"])
-            if b.get("dayKey") and (item["allDay"] or b.get("startMs") is None):
-                d = key_to_date(b["dayKey"])
-                item["startMs"], item["endMs"] = ms_of(d), ms_of(d + timedelta(days=1))
-            elif b.get("startMs") is not None:
-                duration = max(item["endMs"] - item["startMs"], 60_000)
-                item["startMs"] = int(b["startMs"])
-                item["endMs"] = int(b.get("endMs") or item["startMs"] + duration)
+            all_day = bool(item["allDay"])
+            if all_day:
+                # Ganztägig: dayKey/endDateKey inclusive; fehlendes endDateKey
+                # behält die bisherige Spanne (withPreservedEnd in icswriter.ts).
+                if b.get("dayKey"):
+                    start_date = key_to_date(b["dayKey"])
+                    if b.get("endDateKey"):
+                        end_excl = key_to_date(b["endDateKey"]) + timedelta(days=1)
+                    elif old_all_day:
+                        old_start = date_of_ms(item["startMs"])
+                        old_end_excl = date_of_ms(item["endMs"])
+                        span = max(1, (old_end_excl - old_start).days)
+                        end_excl = start_date + timedelta(days=span)
+                    else:
+                        end_excl = start_date + timedelta(days=1)
+                    item["startMs"], item["endMs"] = ms_of(start_date), ms_of(end_excl)
+                elif b.get("endDateKey"):
+                    start_date = date_of_ms(item["startMs"])
+                    end_excl = key_to_date(b["endDateKey"]) + timedelta(days=1)
+                    item["startMs"], item["endMs"] = ms_of(start_date), ms_of(end_excl)
+            else:
+                if b.get("startMs") is not None:
+                    start_ms = int(b["startMs"])
+                    if b.get("endMs") is not None:
+                        end_ms = int(b["endMs"])
+                    else:
+                        old_duration = item["endMs"] - item["startMs"]
+                        duration = old_duration if old_duration > 0 else 3_600_000
+                        end_ms = start_ms + duration
+                    item["startMs"], item["endMs"] = start_ms, end_ms
+                elif b.get("endMs") is not None:
+                    item["endMs"] = int(b["endMs"])
             return 200, item_view(item)
 
     # Tasks
     if p == ["tasks"] and method == "POST":
         if not str(b.get("summary", "")).strip():
-            raise ApiError(400, "Titel fehlt.")
-        due = b.get("due") or {}
+            raise ApiError(400, "Aufgabentitel darf nicht leer sein.")
+        # wie createTask in write.ts: ohne Fälligkeit/wie „none“ gilt heute.
+        due = b.get("due")
+        if not isinstance(due, dict) or due.get("kind") in (None, "none"):
+            due_key, due_ms = day_key(today()), None
+        elif due.get("kind") == "date":
+            due_key, due_ms = due.get("key"), None
+        elif due.get("kind") == "time":
+            due_key = None
+            due_ms = int(due["ms"]) if due.get("ms") is not None else None
+        else:
+            due_key, due_ms = None, None
         item = {"kind": "task", "uid": f"task-{uuid.uuid4().hex[:8]}",
                 "calendarId": write_target(b.get("calendarId")), "summary": b["summary"].strip(),
-                "dueKey": due.get("key") if due.get("kind") == "date" else None,
+                "dueKey": due_key, "dueMs": due_ms,
                 "category": b.get("category"), "completed": False, "completedAt": None,
                 "description": b.get("description")}
         STATE["items"].append(item)
@@ -542,7 +758,8 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
             "id": v["id"], "uid": item["uid"], "calendarId": item["calendarId"],
             "calendarName": cal["name"], "calendarColor": cal["color"],
             "summary": item["summary"], "description": item["description"],
-            "completed": False, "completedAt": None, "dueKey": item["dueKey"], "dueMs": None,
+            "completed": False, "completedAt": None, "dueKey": item["dueKey"],
+            "dueMs": item["dueMs"],
             "category": item["category"], "categoryColor": category_color(item["category"]),
             "overdue": False, "priority": None,
         }
@@ -563,9 +780,18 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
                 item["description"] = b["description"]
             if "category" in b:
                 item["category"] = b["category"]
-            if "due" in b:
-                due = b["due"] or {}
-                item["dueKey"] = due.get("key") if due.get("kind") == "date" else None
+            if "due" in b and isinstance(b["due"], dict):
+                due = b["due"]
+                kind = due.get("kind")
+                if kind == "none":
+                    item["dueKey"] = None
+                    item["dueMs"] = None
+                elif kind == "date":
+                    item["dueKey"] = due.get("key")
+                    item["dueMs"] = None
+                elif kind == "time":
+                    item["dueKey"] = None
+                    item["dueMs"] = int(due["ms"]) if due.get("ms") is not None else None
             return 200, {"ok": True}
 
     # Workflows

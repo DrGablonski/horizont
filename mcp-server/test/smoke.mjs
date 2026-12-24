@@ -58,13 +58,14 @@ const mock = http.createServer((req, res) => {
         return res.end(JSON.stringify({
           monthKey: u.searchParams.get("monat") ?? "2026-10", eventCount: 1, canPrev: true, canNext: true,
           rangeStart: "2026-10-01", rangeEnd: "2026-10-31",
-          days: [{ dayKey: "2026-10-30", label: "30.10.", isToday: true, events: [event("uid-m", "Monats-Termin", true)] }],
+          days: [{ dayKey: "2026-10-30", label: "30.10.", isToday: true, events: [event("uid-m", "Monats-Termin", true), overdueTask()] }],
         }));
       }
       if (u.searchParams.get("scope") === "search") {
         return res.end(JSON.stringify({
           events: [
             event("uid-2", "Mathe-Klausur", true),
+            overdueTask(),
             { id: "t1", uid: "task-1", kind: "task", calendarId: "cal-schule", calendarName: "Schule", calendarColor: "#dc2626", summary: "Mathe lernen", allDay: true, startMs: 1794219000000, endMs: 1794305400000, completed: false, dueKey: "2026-11-10", category: "Schule" },
           ],
           workflows: [workflow("w1", "Tägliche Routine", [
@@ -78,7 +79,7 @@ const mock = http.createServer((req, res) => {
         return res.end(JSON.stringify({
           monthKey: "2026-09", eventCount: 1, canPrev: false, canNext: true,
           rangeStart: "2026-09-10", rangeEnd: "2026-09-25",
-          days: [{ dayKey: "2026-09-15", label: "15.09.", isToday: false, events: [event("uid-old", "Alt-Termin")] }],
+          days: [{ dayKey: "2026-09-15", label: "15.09.", isToday: false, events: [event("uid-old", "Alt-Termin"), overdueTask()] }],
         }));
       }
       return res.end(JSON.stringify({
@@ -86,7 +87,7 @@ const mock = http.createServer((req, res) => {
         panels: [
           { id: "past", title: "Vergangenheit", subtitle: "x", eventCount: 0, defaultOpen: false, days: [] },
           { id: "now", title: "Jetzt", subtitle: "x", eventCount: 1, defaultOpen: true, days: [
-            { dayKey: "2026-10-30", label: "Heute", isToday: true, events: [event("uid-1", "Standup", true)] },
+            { dayKey: "2026-10-30", label: "Heute", isToday: true, events: [event("uid-1", "Standup", true), overdueTask({ overdue: true })] },
           ] },
           { id: "future", title: "Zukunft", subtitle: "x", eventCount: 1, defaultOpen: true, days: [
             { dayKey: "2026-11-10", label: "10.11.", isToday: false, events: [event("uid-2", "Mathe-Klausur", true)] },
@@ -216,6 +217,15 @@ function event(uid, summary, timed = false) {
     summary, allDay: !timed, startMs: start, endMs: start + 3600000,
   };
 }
+/** Überfällige Aufgabe als Timeline-Eintrag; overdue setzt das Backend nur in scope=main. */
+function overdueTask(extra = {}) {
+  const due = new Date("2026-10-20T00:00:00").getTime();
+  return {
+    id: "task:cal-schule:task-alt", uid: "task-alt", kind: "task", calendarId: "cal-schule", calendarName: "Schule",
+    calendarColor: "#dc2626", summary: "Referat abgeben", allDay: true, startMs: due, endMs: due + 1,
+    completed: false, completedAt: null, dueKey: "2026-10-20", category: "Schule", ...extra,
+  };
+}
 function workflow(id, title, steps) {
   const done = steps.filter((s) => s.done).length;
   return {
@@ -341,7 +351,20 @@ try {
 
   const ev = toolText((await mcp.request("tools/call", { name: "events", arguments: { scope: "main" } })).result);
   const evs = ev?.days?.flatMap((d) => d.events) ?? [];
-  check("events main", ev?.todayKey === "2026-10-30" && evs.length === 2 && evs.some((e) => e.summary === "Mathe-Klausur"), JSON.stringify(ev));
+  check("events main", ev?.todayKey === "2026-10-30" && evs.length === 3 && evs.some((e) => e.summary === "Mathe-Klausur"), JSON.stringify(ev));
+
+  // Regression: Aufgaben dürfen in keiner events-Ansicht wie Termine aussehen.
+  const isTask = (e, overdue) =>
+    e?.kind === "task" && e.completed === false && e.due === "2026-10-20" && e.category === "Schule" &&
+    e.overdue === overdue;
+  const mainTask = evs.find((e) => e.uid === "task-alt");
+  check("events main: überfällige Aufgabe erkennbar", isTask(mainTask, true), JSON.stringify(mainTask));
+  check(
+    "events main: Termine ohne Aufgabenfelder",
+    evs.filter((e) => e.uid !== "task-alt").every((e) =>
+      ["kind", "completed", "due", "overdue", "category"].every((k) => !(k in e)) && e.start && e.end),
+    JSON.stringify(evs)
+  );
 
   const arch = toolText((await mcp.request("tools/call", { name: "events", arguments: { scope: "archive", monat: "2026-09" } })).result);
   check("events archive", arch?.monthKey === "2026-09" && arch?.days?.length === 1);
@@ -358,11 +381,19 @@ try {
   const srch = toolText((await mcp.request("tools/call", { name: "events", arguments: { scope: "search", q: "Mathe" } })).result);
   check(
     "events search (Termine + Tasks + Workflows)",
-    srch?.events?.length === 2 &&
+    srch?.events?.length === 3 &&
       srch.events.some((e) => e.kind === "task" && e.completed === false && e.category === "Schule") &&
       srch.workflows?.[0]?.title === "Tägliche Routine",
     JSON.stringify(srch)
   );
+  for (const [scope, list] of [
+    ["archive", arch?.days?.[0]?.events],
+    ["month", mon?.days?.[0]?.events],
+    ["search", srch?.events],
+  ]) {
+    const task = list?.find((e) => e.uid === "task-alt");
+    check(`events ${scope}: Aufgabenfelder`, isTask(task, undefined), JSON.stringify(task));
+  }
   const srchReq = requests.find((r) => r.method === "GET" && r.url.includes("scope=search"));
   check("events search → q-Parameter", srchReq?.url?.includes("q=Mathe"), srchReq?.url);
   const srchShort = toolText((await mcp.request("tools/call", { name: "events", arguments: { scope: "search", q: "M" } })).result);

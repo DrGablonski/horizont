@@ -2,21 +2,15 @@ import HorizontKit
 import SwiftUI
 import AppKit
 
-/// Inhalt des MenuBarExtra-Panels (Schnellzugriff auf offene Tasks + Termine
-/// heute; oben der in der Menüleiste angepinnte Workflow, siehe
-/// WorkflowEditorView.focusMenuKey).
-///
-/// Der Panel-Store ist ein eigener AppStore, unabhängig vom Store im Fenster:
-/// er wird aus `auth.client` gebaut und bei Server-/Client-Wechsel (Key =
-/// baseURL) über `.task(id:)` neu erzeugt und alle 5 Minuten neu geladen
-/// (Home + Workflows).
+/// Die Menüleiste teilt den Datenstand mit allen Fenstern dieser Anmeldung.
 struct MenuBarRootView: View {
 	@Environment(AuthStore.self) private var auth
 
 	/// ID des angepinnten Workflows (gleicher Schlüssel wie im Editor).
 	@AppStorage(WorkflowEditorView.focusMenuKey) private var focusWorkflowId: String = ""
 
-	@State private var store: AppStore?
+	@Environment(\.openWindow) private var openWindow
+	private var store: AppStore? { auth.store }
 
 	private let panelWidth: CGFloat = 340
 
@@ -24,8 +18,8 @@ struct MenuBarRootView: View {
 		content
 			.frame(width: panelWidth)
 			.padding(DS.Space.md)
-			.task(id: auth.client?.baseURL.absoluteString) {
-				await syncStore()
+			.task(id: auth.client?.sessionID) {
+				await store?.prefetchIfNeeded()
 			}
 	}
 
@@ -79,7 +73,7 @@ struct MenuBarRootView: View {
 			focusSection
 
 			HStack(spacing: DS.Space.xs) {
-				Text("Heute")
+				Text("Horizont")
 					.font(DS.Typo.cardTitle)
 				Spacer()
 				if store?.homeBusy == true {
@@ -87,7 +81,7 @@ struct MenuBarRootView: View {
 						.controlSize(.small)
 				}
 				Button {
-					Task { await store?.loadHome() }
+					Task { await store?.refresh() }
 				} label: {
 					Image(systemName: "arrow.clockwise")
 						.font(.system(size: 11, weight: .semibold))
@@ -115,7 +109,14 @@ struct MenuBarRootView: View {
 					.padding(.vertical, DS.Space.md)
 			}
 
-			if let err = store?.homeError {
+			if let item = store?.lastCompleted {
+				HStack {
+					Text("„\(item.summary)“ erledigt").lineLimit(1)
+					Spacer()
+					Button("Rückgängig") { store?.undo() }
+				}
+			}
+			if let err = store?.actionError ?? store?.homeError ?? store?.workflowsError {
 				Text(err)
 					.font(DS.Typo.meta)
 					.foregroundStyle(DS.danger)
@@ -205,89 +206,60 @@ struct MenuBarRootView: View {
 		}
 	}
 
-	/// Offene Tasks + Termine des heutigen Tages, scrollbar begrenzt.
-	@ViewBuilder
 	private func listSection(_ store: AppStore) -> some View {
-		let tasks = openTasks(in: store)
-		let events = todaysEvents(in: store)
-
-		if tasks.isEmpty && events.isEmpty {
-			Text("Nichts offen 🎉")
-				.font(DS.Typo.meta)
-				.foregroundStyle(DS.textSecondary)
-				.frame(maxWidth: .infinity, alignment: .center)
-				.padding(.vertical, DS.Space.lg)
-		} else {
-			ScrollView {
-				VStack(alignment: .leading, spacing: 0) {
-					ForEach(tasks) { event in
-						MenuBarTaskRow(event: event) {
-							await store.toggleTask(event)
+		let all = store.home?.panels.flatMap(\.days) ?? []
+		let tasks = all.flatMap(\.events).filter { $0.kind == "task" && $0.completed != true }
+		let today = store.home?.todayKey
+		let events = all.filter { $0.dayKey == today }.flatMap(\.events).filter { $0.kind != "task" }
+		let due = tasks.filter { $0.overdue != true && $0.startMs != 0 }
+		let todayTasks = due.filter { task in all.contains { $0.dayKey == today && $0.events.contains { $0.id == task.id } } }
+		let later = due.filter { task in !todayTasks.contains { $0.id == task.id } }
+		return Group {
+			if tasks.isEmpty && events.isEmpty {
+				if store.homeError == nil {
+					Text(store.home?.configured == false ? "Kein Kalender verbunden." : "Heute steht nichts an.")
+						.foregroundStyle(DS.textSecondary)
+				}
+			} else {
+				ScrollView {
+					VStack(alignment: .leading, spacing: DS.Space.xs) {
+						if !events.isEmpty {
+							heading("Termine heute")
+							ForEach(events) { event in
+								Button { MainWindowMarker.present(using: openWindow, destination: event.id) } label: {
+									MenuBarEventRow(event: event)
+								}.buttonStyle(.plain)
+							}
 						}
+						taskGroup("Überfällig", tasks.filter { $0.overdue == true }, store)
+						taskGroup("Heute fällig", todayTasks, store)
+						taskGroup("Später", later, store)
+						taskGroup("Ohne Datum", tasks.filter { $0.startMs == 0 && $0.dueKey == nil }, store)
 					}
+				}.frame(maxHeight: 360)
+			}
+		}
+	}
 
-					if !tasks.isEmpty && !events.isEmpty {
-						Text("Termine heute")
-							.font(DS.Typo.metaStrong)
-							.foregroundStyle(DS.textTertiary)
-							.padding(.top, DS.Space.sm)
-							.padding(.bottom, DS.Space.xxs)
-					}
+	private func heading(_ title: String) -> some View {
+		Text(title).font(DS.Typo.metaStrong).foregroundStyle(DS.textSecondary)
+			.padding(.top, DS.Space.sm).accessibilityAddTraits(.isHeader)
+	}
 
-					ForEach(events) { event in
-						MenuBarEventRow(event: event)
-					}
+	@ViewBuilder private func taskGroup(_ title: String, _ tasks: [EventItem], _ store: AppStore) -> some View {
+		if !tasks.isEmpty {
+			heading(title)
+			ForEach(tasks) { task in
+				MenuBarTaskRow(event: task, writable: task.itemWriteRestriction(in: store.calendars) == nil,
+				               onSelect: { MainWindowMarker.present(using: openWindow, destination: task.id) }) {
+					await store.toggleTask(task)
 				}
 			}
-			.frame(maxHeight: 340)
 		}
 	}
 
-	// MARK: – Daten
-
-	/// Alle offenen Tasks aus allen Panels/Tagen.
-	private func openTasks(in store: AppStore) -> [EventItem] {
-		guard let panels = store.home?.panels else { return [] }
-		return panels
-			.flatMap { $0.days.flatMap(\.events) }
-			.filter { $0.kind == "task" && $0.completed != true }
-	}
-
-	/// Nicht-Task-Termine des heutigen Tages (Tag = home.todayKey).
-	private func todaysEvents(in store: AppStore) -> [EventItem] {
-		guard let home = store.home else { return [] }
-		return home.panels
-			.flatMap(\.days)
-			.filter { $0.dayKey == home.todayKey }
-			.flatMap { $0.events }
-			.filter { $0.kind != "task" }
-	}
-
-	// MARK: – Store-Lebensdauer
-
-	/// Baut den Panel-Store aus auth.client und lädt Home + Workflows sofort
-	/// (beim Öffnen des Panels bzw. beim Client-Wechsel) und danach alle
-	/// 5 Minuten nach. Start/Neustart über `.task(id:)`.
-	private func syncStore() async {
-		guard let client = auth.client else {
-			store = nil
-			return
-		}
-		let local = AppStore(client: client)
-		store = local
-		while !Task.isCancelled {
-			// Workflows im selben Rhythmus wie der Rest – der Fokus-Abschnitt
-			// oben braucht den aktuellen Stand.
-			await local.loadWorkflows()
-			await local.loadHome()
-			try? await Task.sleep(for: .seconds(300))
-		}
-	}
-
-	/// Hauptfenster in den Vordergrund holen (Login bzw. App-Inhalt).
 	private func openMainWindow() {
-		NSApp.activate(ignoringOtherApps: true)
-		NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+		MainWindowMarker.present(using: openWindow)
 	}
 }
 
@@ -296,6 +268,8 @@ struct MenuBarRootView: View {
 /// Kompakte Task-Zeile mit Kreis-Schalter zum Abhaken.
 private struct MenuBarTaskRow: View {
 	let event: EventItem
+	let writable: Bool
+	let onSelect: () -> Void
 	let onToggle: () async -> Void
 
 	@State private var toggling = false
@@ -314,19 +288,25 @@ private struct MenuBarTaskRow: View {
 			} label: {
 				Image(systemName: (event.completed ?? false) ? "checkmark.circle.fill" : "circle")
 					.font(.system(size: 14, weight: .regular))
-					.foregroundStyle(isOverdue ? DS.danger : Color(hex: event.calendarColor))
+					.foregroundStyle(isOverdue ? DS.danger : DS.textSecondary)
 					.scaleEffect(toggling ? 0.8 : 1)
 			}
 			.buttonStyle(.plain)
-			.disabled(toggling)
+			.disabled(toggling || !writable)
+			.accessibilityLabel(writable ? "Abhaken: \(event.summary)" : "Schreibgeschützt")
 
-			Text(event.summary)
+			Button(event.summary, action: onSelect)
+				.buttonStyle(.plain)
 				.font(.callout)
 				.strikethrough(event.completed ?? false)
 				.foregroundStyle(isOverdue ? DS.danger : (event.completed ?? false) ? DS.textSecondary : DS.textPrimary)
 				.lineLimit(1)
 
 			Spacer(minLength: DS.Space.xs)
+			if event.startMs > 0 {
+				Text(Date(timeIntervalSince1970: Double(event.startMs) / 1000), format: .dateTime.day().month())
+					.font(DS.Typo.meta).foregroundStyle(DS.textSecondary)
+			}
 		}
 		.padding(.vertical, DS.Space.xs)
 	}

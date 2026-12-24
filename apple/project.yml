@@ -3,6 +3,7 @@
 name: Horizont
 options:
   bundleIdPrefix: de.hott
+  developmentLanguage: de
   deploymentTarget:
     macOS: "14.0"
 settings:
@@ -31,6 +32,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: "14.0"
+        # Deutsche Systemmenüs und Datumsangaben, auch auf englischem macOS.
+        CFBundleLocalizations: [de]
+        # Überschriftenschrift der Startseite (Resources/Fonts, SIL OFL).
+        ATSApplicationFontsPath: "."
         NSHumanReadableCopyright: "MIT-Lizenz — Gabriel Hott"
         # Selbst gehosteter Server läuft oft über HTTP (LAN/NetBird-IP).
         # Für produktiven Einsatz: Reverse Proxy mit gültigem TLS-Zertifikat.

@@ -3,10 +3,9 @@ import SwiftUI
 /// Zentrale Design-Tokens der Mac-App.
 ///
 /// Grundregeln:
-/// • Alle Flächen-/Textfarben sind dynamisch (Semantik-Farben oder Hell/Dunkel-Paare)
-///   → Light- und Dark-Mode folgen automatisch dem System.
-/// • 4-Pixel-Raster, Radius 12 für Karten – angelehnt ans Web-UI (shadcn, --radius 10px).
-/// • Interaktion: Hover-Zustände, sanfte Animationen, deutliche Fokusringe.
+/// • Alle Farben sind Hell/Dunkel-Paare und folgen der Erscheinung von selbst.
+/// • 4-Pixel-Raster, Radius 12 für Karten.
+/// • Flächen bleiben flach, die Landschaft der Startseite ist der einzige Schmuck.
 enum DS {
 
 	// MARK: – Raster
@@ -31,54 +30,52 @@ enum DS {
 
 	// MARK: – Farben (eigene Palette, nicht Systemfarben)
 
+	// Nachtblau und Papier der Website, Pfirsich als einziger Akzent.
+
 	/// Karten-/Popover-Fläche.
-	static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x1C1E25)
-	/// Erhöhte Fläche (Popover, Sheet-inhalt).
-	static let cardElevated = Color.dynamic(light: 0xFFFFFF, dark: 0x24272F)
-	/// Fensterhintergrund (Graphite-Dark / Paper-Light).
-	static let background = Color.dynamic(light: 0xF4F5F7, dark: 0x14151A)
-	/// Sidebar-Fläche (eigenständig getönt, wie im Diddy-Look).
-	static let sidebar = Color.dynamic(light: 0xFAFAFC, dark: 0x0E0F13)
-	/// Standard-Trennlinie (Hell: Schwarz 10 %, Dunkel: Weiß 9 %).
-	static let border = Color.dynamicAlpha(light: (0x000000, 0.10), dark: (0xFFFFFF, 0.09))
+	static let card = Color.dynamic(light: 0xFFFDFA, dark: 0x111C37)
+	/// Erhöhte Fläche (Popover, Sheet-Inhalt).
+	static let cardElevated = Color.dynamic(light: 0xFFFFFF, dark: 0x18244A)
+	/// Fensterhintergrund.
+	static let background = Color.dynamic(light: 0xFFF8F0, dark: 0x0A1329)
+	/// Seitenspalten.
+	static let sidebar = Color.dynamic(light: 0xFAF0E5, dark: 0x080F21)
+	/// Standard-Trennlinie.
+	static let border = Color.dynamicAlpha(light: (0x152341, 0.13), dark: (0xFFFFFF, 0.11))
 	/// Kräftigere Kontur (Fokus, aktive Elemente).
-	static let borderStrong = Color.dynamicAlpha(light: (0x000000, 0.16), dark: (0xFFFFFF, 0.16))
-	/// Primaertext.
-	static let textPrimary = Color.dynamic(light: 0x1B1D22, dark: 0xEEF0F4)
+	static let borderStrong = Color.dynamicAlpha(light: (0x152341, 0.24), dark: (0xFFFFFF, 0.20))
+	/// Primärtext.
+	static let textPrimary = Color.dynamic(light: 0x152341, dark: 0xF4F6FB)
 	/// Sekundärtext.
-	static let textSecondary = Color.dynamic(light: 0x5B606B, dark: 0xA8ACB8)
+	static let textSecondary = Color.dynamic(light: 0x46526A, dark: 0xB9C3D8)
 	/// Gedämpfter Text (Platzhalter, Meta).
-	static let textTertiary = Color.dynamic(light: 0x8A8F9B, dark: 0x767B88)
+	static let textTertiary = Color.dynamic(light: 0x5B667D, dark: 0x93A0BA)
 	/// Sehr dezente Füllfläche (Chips, Zeilen-Background).
-	static let fillSubtle = Color.dynamicAlpha(light: (0x000000, 0.05), dark: (0xFFFFFF, 0.06))
+	static let fillSubtle = Color.dynamicAlpha(light: (0x152341, 0.05), dark: (0xFFFFFF, 0.06))
 	/// Hover-Aufhellung für Zeilen/Buttons.
-	static let rowHover = Color.dynamicAlpha(light: (0x000000, 0.045), dark: (0xFFFFFF, 0.06))
+	static let rowHover = Color.dynamicAlpha(light: (0x152341, 0.05), dark: (0xFFFFFF, 0.06))
 
-	/// Erfolgs-/Erledigt-Grün (Web: emerald-600 / emerald-400).
-	static let success = Color.dynamic(light: 0x059669, dark: 0x34D399)
-	/// Warn-/Überfällig-Rot (Web: red-600 / red-400).
-	static let danger = Color.dynamic(light: 0xDC2626, dark: 0xF87171)
-	/// Warn-Gelb für Hinweise (Web: amber-600 / amber-400).
-	static let warning = Color.dynamic(light: 0xD97706, dark: 0xFBBF24)
+	/// Erledigt.
+	static let success = Color.dynamic(light: 0x047553, dark: 0x5FD6A8)
+	/// Überfällig und Fehler.
+	static let danger = Color.dynamic(light: 0xA62F14, dark: 0xFF9F8C)
+	/// Hinweise.
+	static let warning = Color.dynamic(light: 0x954C06, dark: 0xFBC56B)
 
-	/// Akzentfarbe aus dem gewählten Design.
-	static var accent: Color { ThemeStore.shared.accent }
+	static let accent = Color.dynamic(light: ThemeStore.accentLight, dark: ThemeStore.accentDark)
+	static let onAccent = Color.dynamic(light: 0xFFFFFF, dark: 0x291A16)
 	/// Akzent-Tönung für aktive Elemente.
-	static var tintSoft: Color { accent.opacity(0.16) }
-	static var tintMedium: Color { accent.opacity(0.30) }
-
-	/// Ambient-Glows für den Fensterhintergrund (warm in Akzentfarbe, kühl gegenüber).
-	static var glowWarm: Color {
-		Color.dynamicAlpha(light: (ThemeStore.shared.design.accentLight, 0.12),
-		                   dark: (ThemeStore.shared.design.accentDark, 0.16))
-	}
-	static let glowCool = Color.dynamicAlpha(light: (0x3E5C76, 0.10), dark: (0x3E5C76, 0.14))
+	static let tintSoft = accent.opacity(0.14)
 
 	// MARK: – Typografie
 
 	enum Typo {
+		/// Überschriften der Startseite, wie auf der Website.
+		static let display = Font.custom("Manrope-Bold", size: 34)
+		static let displayAccent = Font.custom("Georgia-Italic", size: 24)
 		static let pageTitle = Font.title2.weight(.semibold)      // Bereichs-Titel
 		static let cardTitle = Font.headline                       // Panel-/Workflow-Titel
+		static let entry = Font.system(size: 15)                   // Termine und Aufgaben
 		static let rowTitle = Font.body                            // Event-/Schritt-Titel
 		static let meta = Font.caption                             // Uhrzeit, Zähler
 		static let metaStrong = Font.caption.weight(.semibold)
@@ -120,11 +117,8 @@ extension NSColor {
 
 // MARK: – Karten
 
-/// Karten-Look wie im Web / Diddy: eigene Fläche, feine Kontur in beiden Modi,
-/// sanfte Schwebe (stärker im Dark-Mode).
+/// Flache Karte: eigene Fläche mit feiner Kontur.
 struct CardStyle: ViewModifier {
-	@Environment(\.colorScheme) private var scheme
-
 	func body(content: Content) -> some View {
 		content
 			.background(
@@ -135,13 +129,10 @@ struct CardStyle: ViewModifier {
 				RoundedRectangle(cornerRadius: DS.Radius.lg, style: .continuous)
 					.strokeBorder(DS.border, lineWidth: 1)
 			)
-			.shadow(color: .black.opacity(scheme == .light ? 0.05 : 0.28),
-			        radius: scheme == .light ? 6 : 10, y: scheme == .light ? 2 : 4)
 	}
 }
 
 extension View {
-	/// Karte im Web-Look (ersetzt den alten cardStyle aus Theme.swift).
 	func dsCard() -> some View { modifier(CardStyle()) }
 }
 
@@ -183,12 +174,12 @@ struct PrimaryButtonStyle: ButtonStyle {
 			.background(
 				ZStack {
 					RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-						.fill(DS.accent.opacity(isEnabled ? 1 : 0.4))
+						.fill(isEnabled ? DS.accent : DS.fillSubtle)
 					RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
 						.fill(Color.white.opacity(isEnabled && hovering ? 0.10 : 0))
 				}
 			)
-			.foregroundStyle(.white)
+			.foregroundStyle(isEnabled ? DS.onAccent : DS.textSecondary)
 			.scaleEffect(configuration.isPressed ? 0.985 : 1)
 			.animation(.easeOut(duration: 0.12), value: configuration.isPressed)
 			.animation(.easeOut(duration: 0.12), value: hovering)

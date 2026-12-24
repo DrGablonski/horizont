@@ -1,331 +1,334 @@
-import HorizontKit
 import AppKit
+import HorizontKit
 import SwiftUI
 
-/// Notifications zwischen App-Commands (Menü/Shortcuts) und MacMainView.
-/// Eigener State gehört dem View – die Commands posten nur die Absicht.
-enum NavCmd {
-	static let select = Notification.Name("hz.nav.select")   // object = Section-Index (Int)
-	static let reload = Notification.Name("hz.nav.reload")   // object = nil
-}
-
-/// Auth-Gate: Login, Ladezustand oder Haupt-App.
 struct RootView: View {
 	@Environment(AuthStore.self) private var auth
-	@Environment(ThemeStore.self) private var theme
+	@Environment(\.openWindow) private var openWindow
 
 	var body: some View {
 		Group {
 			switch auth.status {
 			case .checking:
-				ZStack {
-					AmbientBackground()
-					VStack(spacing: DS.Space.md) {
-						BrandTile(size: 44)
-						ProgressView()
-							.tint(DS.accent)
-						Text("Verbinde …")
-							.font(DS.Typo.meta)
-							.foregroundStyle(DS.textSecondary)
-					}
-				}
+				ProgressView("Verbinde …")
 			case .guest:
 				LoginView()
 			case .authenticated:
-				// Neuer AppStore pro Client (Login/Serverwechsel → frische Daten).
-				MacMainView(client: auth.client!)
-					.id(auth.client?.baseURL.absoluteString ?? "")
-			}
-		}
-		// Theme-Wechsel → kompletter Baum neu (Farben sind statisch abgeleitet).
-		.id(theme.revision)
-	}
-}
-
-/// Mac-Shell: obere Navigationsleiste (Marke, Pill-Navigation, Benutzer)
-/// wie in der Web-App – Look wie bei Diddy, Farben aus der eigenen Palette.
-struct MacMainView: View {
-	enum Section: String, CaseIterable, Identifiable {
-		case horizont = "Horizont"
-		case archiv = "Archiv"
-		case workflows = "Workflows"
-		case einstellungen = "Einstellungen"
-
-		var id: String { rawValue }
-
-		var icon: String {
-			switch self {
-			case .horizont: return "circle.dotted"
-			case .archiv: return "clock.arrow.circlepath"
-			case .workflows: return "checklist"
-			case .einstellungen: return "gearshape"
-			}
-		}
-
-		var subtitle: String {
-			switch self {
-			case .horizont: return "Vergangenheit · Jetzt · Zukunft"
-			case .archiv: return "Monate mit Einträgen durchblättern"
-			case .workflows: return "Schrittpläne im Fokus-Modus"
-			case .einstellungen: return "Darstellung, Konto & Verbindungen"
-			}
-		}
-
-		/// Index für NavCmd.select (Reihenfolge = allCases).
-		var navIndex: Int { Self.allCases.firstIndex(of: self) ?? 0 }
-
-		/// Dezent angezeigter Shortcuts-Hinweis in der Sidebar.
-		var shortcutHint: String {
-			switch self {
-			case .horizont: return "⌘1"
-			case .archiv: return "⌘2"
-			case .workflows: return "⌘3"
-			case .einstellungen: return "⌘4"
-			}
-		}
-
-		/// Shortcuts-Taste für das App-Menü (⌘1…⌘4).
-		var shortcutKey: KeyEquivalent {
-			switch self {
-			case .horizont: return "1"
-			case .archiv: return "2"
-			case .workflows: return "3"
-			case .einstellungen: return "4"
-			}
-		}
-	}
-
-	private static let sectionKey = "hz.section"
-
-	let client: APIClient
-	@Environment(AuthStore.self) private var auth
-	@State private var store: AppStore
-	@State private var section: Section
-
-	init(client: APIClient, store: AppStore? = nil) {
-		self.client = client
-		_store = State(initialValue: store ?? AppStore(client: client))
-		// Letzte Sektion wiederherstellen (überlebt Theme-Neuaufbau des Baums).
-		let raw = UserDefaults.standard.string(forKey: Self.sectionKey) ?? Section.horizont.rawValue
-		_section = State(initialValue: Section(rawValue: raw) ?? .horizont)
-	}
-
-	var body: some View {
-		VStack(spacing: 0) {
-			topBar
-			Divider().overlay(DS.border)
-			detail
-		}
-		.environment(store)
-		.background(WindowChromeAccessor().frame(width: 0, height: 0))
-		.task { await store.prefetchIfNeeded() }
-		// Tageswechsel (Mitternacht): „Heute" und die Panels neu berechnen lassen.
-		.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-			Task { await store.loadHome() }
-		}
-		.onReceive(NotificationCenter.default.publisher(for: NavCmd.select)) { note in
-			// Commands posten den Section-Index (Reihenfolge = allCases).
-			if let index = note.object as? Int,
-			   index >= 0, index < Section.allCases.count {
-				// Wie Pill-Klick behandeln (sonst fehlt der Eintrag in UserDefaults
-				// und ein Theme-bedingter Neuaufbau würfe auf den alten Bereich zurück).
-				select(Section.allCases[index])
-			}
-		}
-		.onReceive(NotificationCenter.default.publisher(for: NavCmd.reload)) { _ in
-			Task { await reloadCurrentSection() }
-		}
-		// Dock-Badge: Anzahl offener Aufgaben über alle Panels/Tage.
-		.onChange(of: openTaskCount) { _, count in
-			NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
-		}
-	}
-
-	// MARK: – Obere Navigationsleiste
-
-	/// Leiste wie im Web-Header: links Marke, mittig die Pill-Navigation,
-	/// rechts Theme-Schalter + Benutzer + Abmelden. Amperschalter bekommen
-	/// links Platz (fullSizeContentView).
-	private var topBar: some View {
-		HStack(spacing: DS.Space.md) {
-			HStack(spacing: DS.Space.sm) {
-				BrandTile(size: 28)
-				VStack(alignment: .leading, spacing: 0) {
-					Text("Horizont")
-						.font(.system(size: 14, weight: .semibold))
-						.foregroundStyle(DS.textPrimary)
-					Text("Kalender")
-						.font(.system(size: 10))
-						.foregroundStyle(DS.textTertiary)
+				if let store = auth.store {
+					MacMainView().environment(store).id(ObjectIdentifier(store))
 				}
-			}
-
-			Spacer(minLength: DS.Space.md)
-
-			HStack(spacing: DS.Space.xxs) {
-				ForEach(Section.allCases) { s in
-					NavPill(
-						section: s,
-						isSelected: section == s,
-						help: "\(s.rawValue) (\(s.shortcutHint))"
-					) {
-						select(s)
-					}
-				}
-			}
-
-			Spacer(minLength: DS.Space.md)
-
-			HStack(spacing: DS.Space.xs) {
-				ZStack {
-					Circle().fill(DS.tintSoft)
-					Text(String((auth.user?.username ?? "?").prefix(1)).uppercased())
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.accent)
-				}
-				.frame(width: 26, height: 26)
-
-				Text(auth.user?.username ?? "–")
-					.font(DS.Typo.metaStrong)
-					.foregroundStyle(DS.textSecondary)
-					.lineLimit(1)
-
-				Button {
-					Task { await auth.logout() }
-				} label: {
-					Image(systemName: "rectangle.portrait.and.arrow.right")
-						.foregroundStyle(DS.textSecondary)
-				}
-				.ghostButton()
-				.help("Abmelden")
-				.accessibilityLabel("Abmelden")
-			}
-		}
-		.padding(.leading, 80) // Platz für die Amperschalter
-		.padding(.trailing, DS.Space.md)
-		.frame(height: 52)
-	}
-
-	private func select(_ s: Section) {
-		section = s
-		UserDefaults.standard.set(s.rawValue, forKey: Self.sectionKey)
-	}
-
-	// MARK: – Detail
-
-	@ViewBuilder
-	private var detail: some View {
-		Group {
-			switch section {
-			case .horizont: HomeView()
-			case .archiv: ArchiveView()
-			case .workflows: WorkflowsView()
-			case .einstellungen: SettingsView()
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.background(AmbientBackground())
-	}
-
-	// MARK: – Reload & Dock-Badge
-
-	/// Lädt die Daten der aktuell angezeigten Sektion (⌘R).
-	private func reloadCurrentSection() async {
-		switch section {
-		case .horizont:
-			// Kalender gleich mit: die Chips über der Timeline spiegeln den Server-Stand.
-			await store.loadCalendars()
-			await store.loadHome()
-		case .archiv:
-			await store.loadArchive(monthKey: store.archive?.monthKey)
-		case .workflows:
-			await store.loadWorkflows()
-		case .einstellungen:
-			await store.loadConnections()
-			await store.loadNotify()
-			await store.loadCalendars()
-			await store.loadCategories()
+		.background(DS.background)
+		.background(MainWindowMarker())
+		.onAppear {
+			let open = openWindow
+			Notifier.shared.openEntry = { eventID in
+				MainWindowMarker.present(using: open, destination: eventID ?? "")
+			}
 		}
-	}
-
-	/// Offene Aufgaben (kind == "task", nicht erledigt) in allen Panels/Tagen.
-	private var openTaskCount: Int {
-		store.home?.panels
-			.flatMap(\.days)
-			.flatMap(\.events)
-			.filter { $0.kind == "task" && $0.completed != true }
-			.count ?? 0
 	}
 }
 
-// MARK: – Navigations-Pille (obere Leiste)
+/// Die Menüleiste und Systemmeldungen dürfen kein Einstellungsfenster aktivieren.
+struct MainWindowMarker: NSViewRepresentable {
+	@MainActor static let windows = NSHashTable<NSWindow>.weakObjects()
+	@MainActor static var pending: String?
+	static let destination = Notification.Name("hz.openEntry")
 
-/// Pille mit Icon + Titel (ausgwählt: Akzent-Pille); Shortcut-Hinweis als Tooltip.
-private struct NavPill: View {
-	let section: MacMainView.Section
-	let isSelected: Bool
-	let help: String
-	let action: () -> Void
+	final class Marker: NSView {
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			if let window {
+				MainWindowMarker.windows.add(window)
+				window.isRestorable = false
+				window.titlebarAppearsTransparent = true
+			}
+		}
+	}
 
-	@State private var hovering = false
+	func makeNSView(context: Context) -> NSView { Marker() }
+	func updateNSView(_ nsView: NSView, context: Context) {}
+
+	@MainActor static func present(using open: OpenWindowAction, destination: String? = nil) {
+		NSApp.activate(ignoringOtherApps: true)
+		pending = destination
+		if let window = NSApp.orderedWindows.first(where: { windows.contains($0) }) {
+			window.deminiaturize(nil)
+			window.makeKeyAndOrderFront(nil)
+			NotificationCenter.default.post(name: self.destination, object: nil)
+		} else {
+			open(id: "main")
+		}
+	}
+}
+
+private extension View {
+	/// macOS 26 zeichnet unter der Titelleiste einen Scrollrand. Unter der
+	/// eigenen Leiste erschiene er als zweiter, versetzter Streifen.
+	@ViewBuilder func plainScrollTop() -> some View {
+		if #available(macOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
+	}
+}
+
+struct MacMainView: View {
+	@Environment(AppStore.self) private var store
+	@Environment(\.controlActiveState) private var active
+	@State private var nav = MacNavigation()
+	@State private var deleteCandidate: EventItem?
+	@State private var pendingEdit: EventItem?
+	@State private var showsSearch = false
+	@FocusState private var searching: Bool
+
+	init(navigation: MacNavigation? = nil) {
+		_nav = State(initialValue: navigation ?? MacNavigation())
+	}
 
 	var body: some View {
-		Button(action: action) {
-			HStack(spacing: DS.Space.xs) {
-				Image(systemName: section.icon)
-					.font(.system(size: 12, weight: .medium))
-					.foregroundStyle(isSelected ? DS.accent : DS.textSecondary)
-				Text(section.rawValue)
-					.font(.callout.weight(isSelected ? .semibold : .medium))
-					.foregroundStyle(isSelected ? DS.textPrimary : DS.textSecondary)
-					.lineLimit(1)
+		@Bindable var nav = nav
+		VStack(spacing: 0) {
+			if let error = store.actionError {
+				HStack {
+					ErrorBanner(message: error)
+					Button("Schließen", systemImage: "xmark") { store.actionError = nil }.labelStyle(.iconOnly)
+				}.padding(.horizontal, DS.Space.xl).padding(.top, DS.Space.sm)
 			}
-			.padding(.horizontal, DS.Space.sm)
-			.padding(.vertical, 6)
-			.background(
-				RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-					.fill(isSelected ? DS.tintSoft
-						: hovering ? DS.rowHover : Color.clear)
-			)
-			.contentShape(Rectangle())
+			content.frame(maxWidth: .infinity, maxHeight: .infinity).plainScrollTop()
+			feedback
 		}
-		.buttonStyle(.plain)
-		.accessibilityIdentifier("nav.\(section.rawValue)")
-		.help(help)
-		.onHover { hovering = $0 }
-		.animation(.easeOut(duration: 0.12), value: hovering)
-		.animation(.easeOut(duration: 0.12), value: isSelected)
-	}
-}
-
-// MARK: – Fenster-Chrome
-
-/// Macht die Titelzeile transparent und die Fensterfarbe palettenkonform,
-/// damit Leiste + Ambient bis zum oberen Rand reichen (Diddy-Look).
-private struct WindowChromeAccessor: NSViewRepresentable {
-	func makeNSView(context: Context) -> NSView {
-		let v = NSView()
-		// Das Fenster existiert beim ersten Aufbau noch nicht → kurz nachsuchen.
-		func attach(_ tries: Int) {
-			guard let win = v.window else {
-				if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attach(tries - 1) } }
-				return
-			}
-			win.titleVisibility = .hidden
-			win.titlebarAppearsTransparent = true
-			win.styleMask.insert(.fullSizeContentView)
-			win.isRestorable = false
-			win.backgroundColor = NSColor(name: nil) { appearance in
-				let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-				return NSColor(srgbRed: CGFloat((dark ? 0x14151A : 0xF4F5F7) >> 16 & 0xFF) / 255,
-				               green: CGFloat((dark ? 0x14151A : 0xF4F5F7) >> 8 & 0xFF) / 255,
-				               blue: CGFloat((dark ? 0x14151A : 0xF4F5F7) & 0xFF) / 255,
-				               alpha: 1)
+		.toolbar { bar }
+		.toolbarBackground(.hidden, for: .windowToolbar)
+		.background {
+			if nav.section == .horizon && !nav.isSearching {
+				HorizonSilhouette().ignoresSafeArea()
+			} else {
+				DS.background.ignoresSafeArea()
 			}
 		}
-		DispatchQueue.main.async { attach(20) }
-		return v
+		.environment(nav)
+		.focusedSceneValue(\.navigation, nav.sheet == nil ? nav : nil)
+		.task { await store.prefetchIfNeeded() }
+		.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+			Task { await store.refresh() }
+		}
+		.onChange(of: nav.reloadID) {
+			if nav.section != .calendar && !nav.isSearching { Task { await store.refresh() } }
+		}
+		.onChange(of: nav.searchRequest) { openSearch() }
+		.onChange(of: searching) { if !searching && !nav.isSearching { showsSearch = false } }
+		.onChange(of: store.calendars) {
+			nav.hiddenCalendars.formIntersection(store.calendars.filter { !$0.hidden }.map(\.id))
+		}
+		.onChange(of: active, initial: true) { openPendingEntry() }
+		.onReceive(NotificationCenter.default.publisher(for: MainWindowMarker.destination)) { _ in openPendingEntry() }
+		.sheet(item: $nav.sheet, onDismiss: sheetDismissed) { sheet in
+			sheetView(sheet).environment(nav)
+		}
+		.confirmationDialog("Eintrag dauerhaft löschen?", isPresented: Binding(
+			get: { deleteCandidate != nil && nav.sheet == nil },
+			set: { if !$0 { deleteCandidate = nil } }
+		), titleVisibility: .visible, presenting: deleteCandidate) { item in
+			Button("Löschen", role: .destructive) { Task { await store.deleteItem(item) } }
+			Button("Abbrechen", role: .cancel) {}
+		} message: { item in
+			Text("„\(item.summary)“ wird aus „\(item.calendarName)“ entfernt.")
+		}
 	}
 
-	func updateNSView(_ nsView: NSView, context: Context) {}
+	@ViewBuilder private var content: some View {
+		if nav.isSearching || nav.section == .calendar {
+			ArchiveView()
+		} else if nav.section == .horizon {
+			HomeView()
+		} else {
+			WorkflowsView()
+		}
+	}
+
+	/// Echte Toolbar statt eigener Leiste: Eigene Knöpfe unter der Titelleiste
+	/// bekämen keine Klicks. Ampel, Reiter und Aktionen teilen sich so eine Zeile.
+	@ToolbarContentBuilder private var bar: some ToolbarContent {
+		if #available(macOS 26.0, *) {
+			ToolbarItem(placement: .principal) { tabs }.sharedBackgroundVisibility(.hidden)
+			ToolbarItem(placement: .primaryAction) { actions }.sharedBackgroundVisibility(.hidden)
+		} else {
+			ToolbarItem(placement: .principal) { tabs }
+			ToolbarItem(placement: .primaryAction) { actions }
+		}
+	}
+
+	private var tabs: some View {
+		HStack(spacing: DS.Space.xs) {
+			ForEach(MacNavigation.Section.allCases) { section in
+				let selected = section == nav.section && !nav.isSearching
+				Button {
+					closeSearch()
+					nav.select(section)
+				} label: {
+					Text(section.rawValue)
+						.font(.system(size: 14, weight: selected ? .semibold : .regular))
+						.foregroundStyle(selected ? DS.textPrimary : DS.textSecondary)
+						.padding(.horizontal, DS.Space.md).frame(height: 30)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.accessibilityAddTraits(selected ? .isSelected : [])
+				.accessibilityIdentifier("nav.\(section.rawValue)")
+			}
+		}
+	}
+
+	private var actions: some View {
+		HStack(spacing: DS.Space.xs) {
+			if nav.section != .workflows || nav.isSearching { filterMenu }
+			if showsSearch || nav.isSearching {
+				searchField
+			} else {
+				Button("Suchen", systemImage: "magnifyingglass", action: openSearch)
+					.labelStyle(.iconOnly).ghostButton().help("Suchen (⌘F)")
+			}
+			SettingsLink { Label("Einstellungen", systemImage: "gearshape").labelStyle(.iconOnly) }
+				.ghostButton().help("Einstellungen (⌘,)")
+		}
+		.foregroundStyle(DS.textSecondary)
+	}
+
+	private var searchField: some View {
+		@Bindable var nav = nav
+		return HStack(spacing: 6) {
+			Image(systemName: "magnifyingglass").foregroundStyle(DS.textSecondary)
+			TextField("Suchen", text: $nav.query)
+				.textFieldStyle(.plain)
+				.foregroundStyle(DS.textPrimary)
+				.focused($searching)
+				.accessibilityIdentifier("global.search")
+				.onExitCommand(perform: closeSearch)
+			Button("Suche schließen", systemImage: "xmark.circle.fill", action: closeSearch)
+				.labelStyle(.iconOnly).buttonStyle(.plain)
+		}
+		.padding(.horizontal, 10).frame(width: 200, height: 29)
+		.background(DS.fillSubtle, in: RoundedRectangle(cornerRadius: 14.5, style: .circular))
+		.overlay(RoundedRectangle(cornerRadius: 14.5, style: .circular).strokeBorder(searching ? DS.accent : DS.border))
+	}
+
+	/// Das Feld muss erst im Fenster stehen, bevor es den Fokus annimmt.
+	private func openSearch() {
+		showsSearch = true
+		Task { searching = true }
+	}
+
+	private func closeSearch() {
+		nav.query = ""
+		searching = false
+		showsSearch = false
+	}
+
+	private var filterMenu: some View {
+		let available = store.calendars.filter { !$0.hidden }
+		let count = nav.hiddenCalendars.count
+		return Menu {
+			Text("Nur in diesem Fenster")
+			ForEach(available) { cal in
+				Toggle([cal.name, cal.connectionName].compactMap { $0 }.joined(separator: " · "), isOn: Binding(
+					get: { nav.isIncluded(cal.id) },
+					set: { included in
+						if included { nav.hiddenCalendars.remove(cal.id) }
+						else { nav.hiddenCalendars.insert(cal.id) }
+					}))
+			}
+			Divider()
+			Button("Alle anzeigen") { nav.hiddenCalendars.removeAll() }.disabled(count == 0)
+		} label: {
+			HStack(spacing: 4) {
+				Image(systemName: "line.3.horizontal.decrease")
+				if count > 0 { Text("\(available.count - count)/\(available.count)") }
+			}
+			.foregroundStyle(count > 0 ? DS.accent : DS.textSecondary)
+		}
+		.disabled(available.count < 2 && count == 0)
+		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+		.help("Kalender in diesem Fenster filtern")
+		.accessibilityLabel("Kalender filtern")
+	}
+
+	@ViewBuilder private func sheetView(_ sheet: MacNavigation.Sheet) -> some View {
+		switch sheet {
+		case .create(let event, let date, let title, let exactTime):
+			QuickAddTaskView(initialEvent: event, date: date, title: title, exactTime: exactTime) { day in
+				nav.createdDate = day
+			}
+		case .detail(let event):
+			EventDetailView(event: event, onToggle: {
+				await store.toggleTask(event)
+				if store.actionError == nil { nav.sheet = nil }
+			}, onEdit: { item in
+				pendingEdit = item
+				nav.sheet = nil
+			}, onRequestDelete: { item in
+				deleteCandidate = item
+				nav.sheet = nil
+			})
+		case .edit(let item): EditItemView(event: item)
+		case .workflow:
+			WorkflowEditorView()
+				.onChange(of: store.createdWorkflowID) {
+					if let id = store.createdWorkflowID { nav.selectWorkflow(id) }
+				}
+		}
+	}
+
+	private func sheetDismissed() {
+		if let item = pendingEdit {
+			pendingEdit = nil
+			nav.sheet = .edit(item)
+		} else { openPendingEntry() }
+	}
+
+	private func openPendingEntry() {
+		guard active == .key, nav.sheet == nil, let id = MainWindowMarker.pending else { return }
+		MainWindowMarker.pending = nil
+		nav.select(.horizon)
+		guard !id.isEmpty else { return }
+		Task {
+			if store.home == nil { await store.loadHome() }
+			if let item = store.home?.panels.flatMap(\.days).flatMap(\.events).first(where: { $0.id == id }) {
+				nav.showDetail(item)
+			} else {
+				store.actionError = "Dieser Eintrag ist im aktuellen Zeitraum nicht mehr verfügbar."
+			}
+		}
+	}
+
+	@ViewBuilder private var feedback: some View {
+		if let item = store.lastCompleted {
+			HStack {
+				Label("„\(item.summary)“ erledigt", systemImage: "checkmark.circle.fill").lineLimit(1)
+				Spacer()
+				Button("Rückgängig") { store.undo() }
+					.accessibilityIdentifier("task.undo")
+				Button("Ausblenden", systemImage: "xmark") { store.dismissUndo() }.labelStyle(.iconOnly)
+			}.padding(DS.Space.md).background(DS.card)
+		} else if let date = nav.createdDate {
+			HStack {
+				Label("Gespeichert für \(date.formatted(date: .abbreviated, time: .omitted))", systemImage: "checkmark.circle")
+				Spacer()
+				Button("Im Kalender zeigen") {
+					nav.date = date
+					nav.select(.calendar)
+					nav.createdDate = nil
+					if !nav.hiddenCalendars.isEmpty {
+						nav.hiddenCalendars.removeAll()
+						store.actionError = "Zum Anzeigen wurden die Kalenderfilter in diesem Fenster zurückgesetzt."
+					}
+				}
+				Button("Ausblenden", systemImage: "xmark") { nav.createdDate = nil }.labelStyle(.iconOnly)
+			}
+			.padding(DS.Space.md).background(DS.card)
+			.task(id: date) {
+				do { try await Task.sleep(for: .seconds(12)) } catch { return }
+				nav.createdDate = nil
+			}
+		}
+	}
 }

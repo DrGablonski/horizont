@@ -1,103 +1,85 @@
 import HorizontKit
 import SwiftUI
 
-/// Einstellungen: Sidebar-Navigation wie die Systemeinstellungen –
-/// Darstellung, Konto, Verbindungen, Kalender, Kategorien, Mitteilungen,
-/// API-Zugang (je eine Seite, kein Gesamt-Scroll). Volle Parität zur
-/// Server-API: Verbindungs-CRUD inkl. Anbieter-Vorlagen und Haupt-/Zusatz-
-/// Rollen, Kalender-Verwaltung, Kategorien, Webhook inkl. Token, API-Token.
+/// Bereiche des nativen Einstellungsfensters.
 struct SettingsView: View {
-	/// Bereiche der Einstellungs-Sidebar.
 	enum Area: String, CaseIterable, Identifiable {
-		case appearance = "Darstellung"
+		case appearance = "Allgemein"
 		case account = "Konto"
-		case caldav = "Verbindungen"
-		case kalender = "Kalender"
-		case kategorien = "Kategorien"
-		case notify = "Mitteilungen"
-		case token = "API-Zugang"
+		case sources = "Kalenderquellen"
+		case categories = "Kategorien"
+		case notifications = "Mitteilungen"
+		case integrations = "Integrationen"
 
 		var id: String { rawValue }
 
 		var icon: String {
 			switch self {
-			case .appearance: return "paintpalette"
+			case .appearance: return "gearshape"
 			case .account: return "person.crop.circle"
-			case .caldav: return "calendar"
-			case .kalender: return "rectangle.stack"
-			case .kategorien: return "tag"
-			case .notify: return "bell"
-			case .token: return "key"
+			case .sources: return "calendar"
+			case .categories: return "tag"
+			case .notifications: return "bell"
+			case .integrations: return "point.3.connected.trianglepath.dotted"
 			}
 		}
 
-		/// Subtitle im Bereichskopf.
-		var subtitle: String {
-			switch self {
-			case .appearance: return "Feste Designs – Helligkeit & Akzent"
-			case .account: return "Profil, Server & Abmelden"
-			case .caldav: return "CalDAV-Konten & Hauptverbindung"
-			case .kalender: return "Sichtbarkeit, Farben & Standardkalender"
-			case .kategorien: return "Namen & Farben für Aufgaben"
-			case .notify: return "Webhook für Aufgaben + Meldungen auf diesem Mac"
-			case .token: return "Zugriff für MCP & externe Tools"
+		init(saved raw: String) {
+			switch raw {
+			case "Verbindungen", "Kalender": self = .sources
+			case "API-Zugang": self = .integrations
+			default: self = Area(rawValue: raw) ?? .appearance
 			}
 		}
 	}
 
-	static let areaKey = "hz.settingsArea"   // Snapshot-QA setzt den Bereich vorab
+	static let areaKey = "hz.settingsArea"
 
-	@State private var area: Area
+	@AppStorage(SettingsView.areaKey) private var savedArea = Area.appearance.rawValue
+	@State private var categoryEdits = SettingsCategoryEdits()
+	@State private var calendarEdits = SettingsCalendarEdits()
+	@State private var tokenVisit = SettingsTokenVisit()
 
-	init() {
-		let raw = UserDefaults.standard.string(forKey: Self.areaKey) ?? Area.appearance.rawValue
-		_area = State(initialValue: Area(rawValue: raw) ?? .appearance)
-	}
+	private var area: Area { Area(saved: savedArea) }
 
 	var body: some View {
-		NavigationStack {
-			VStack(spacing: 0) {
-				SectionHeader("Einstellungen", subtitle: area.subtitle)
-
-				HStack(spacing: DS.Space.lg) {
-					areaSidebar
-					Group {
-						switch area {
-						case .appearance: AppearancePage()
-						case .account: AccountPage()
-						case .caldav: CalDAVPage(onOpenKalender: { select(.kalender) })
-						case .kalender: KalenderPage(onOpenVerbindungen: { select(.caldav) })
-						case .kategorien: CategoriesPage()
-						case .notify: NotifyPage()
-						case .token: ApiTokenPage()
-						}
-					}
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+		HStack(spacing: 0) {
+			VStack(spacing: DS.Space.xs) {
+				ForEach(Area.allCases) { item in
+					AreaRow(area: item, isActive: area == item) { savedArea = item.rawValue }
 				}
-				.padding(.horizontal, DS.Space.xl)
-				.padding(.top, DS.Space.xs)
-				.padding(.bottom, DS.Space.lg)
+				Spacer()
 			}
-		}
-	}
+			.padding(DS.Space.md)
+			.frame(width: 184)
+			.frame(maxHeight: .infinity, alignment: .top)
+			.background(DS.sidebar)
 
-	/// Linke Bereichsliste (Auswahl bleibt über Bereichs-/App-Wechsel erhalten).
-	private var areaSidebar: some View {
-		VStack(spacing: DS.Space.xs) {
-			ForEach(Area.allCases) { a in
-				AreaRow(area: a, isActive: area == a) { select(a) }
+			Divider()
+
+			VStack(alignment: .leading, spacing: 0) {
+				Text(area.rawValue)
+					.font(.title2.weight(.semibold))
+					.accessibilityAddTraits(.isHeader)
+					.padding(.horizontal, DS.Space.xl)
+					.padding(.top, DS.Space.lg)
+				switch area {
+				case .appearance: AppearancePage()
+				case .account: AccountPage()
+				case .sources: CalendarSourcesPage(edits: calendarEdits)
+				case .categories:
+					SettingsPage { CategoriesSection(edits: categoryEdits) }
+				case .notifications:
+					SettingsPage { MacNotifySection() }
+				case .integrations:
+					SettingsPage {
+						NotifySection()
+						ApiTokenSection(visit: tokenVisit)
+					}
+				}
 			}
-			Spacer()
+			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 		}
-		.padding(DS.Space.sm)
-		.frame(width: 194)
-		.frame(maxHeight: .infinity, alignment: .top)
-		.sidebarPanel()
-	}
-
-	private func select(_ a: Area) {
-		area = a
-		UserDefaults.standard.set(a.rawValue, forKey: Self.areaKey)
 	}
 }
 
@@ -132,6 +114,7 @@ private struct AreaRow: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
+		.accessibilityAddTraits(isActive ? .isSelected : [])
 		.onHover { hovering = $0 }
 		.animation(.easeOut(duration: 0.12), value: hovering)
 		.animation(.easeOut(duration: 0.12), value: isActive)
@@ -146,142 +129,43 @@ private struct SettingsPage<Content: View>: View {
 
 	var body: some View {
 		ScrollView {
-			VStack(spacing: DS.Space.lg) {
+			VStack(alignment: .leading, spacing: DS.Space.lg) {
 				content
 			}
 			.padding(DS.Space.xl)
-			.frame(maxWidth: 640)
-			.frame(maxWidth: .infinity)
+			.frame(maxWidth: 740, alignment: .leading)
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
 }
 
 // MARK: – Bereich „Darstellung“
 
-/// Feste Designs als wählbare Kacheln (je kompletter Look inkl. Hell/Dunkel).
+/// Darstellung und Softwareupdates.
 private struct AppearancePage: View {
 	@Environment(ThemeStore.self) private var theme
 
 	var body: some View {
 		SettingsPage {
-			SettingsSectionCard(title: "Design") {
-				Text("Vier feste Designs – sie legen Helligkeit und Akzentfarbe gemeinsam fest. Die Wahl wirkt sofort im ganzen Fenster.")
-					.font(.callout)
-					.foregroundStyle(DS.textSecondary)
-
-				LazyVGrid(
-					columns: [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: DS.Space.md)],
-					spacing: DS.Space.md
-				) {
-					ForEach(AppDesign.allCases) { design in
-						DesignCard(design: design, isActive: theme.design == design) {
-							theme.design = design
-						}
-					}
+			SettingsSectionCard(title: "Darstellung") {
+				Picker("Darstellung", selection: Binding(
+					get: { theme.design }, set: { theme.design = $0 }
+				)) {
+					ForEach(AppDesign.allCases) { Text($0.name).tag($0) }
 				}
+				.pickerStyle(.segmented)
+				.labelsHidden()
+				.fixedSize()
 			}
+			SoftwareUpdatesSection()
 		}
-	}
-}
-
-/// Design-Kachel mit Mini-Fenster-Vorschau (farben fix, unabhängig vom aktiven Design).
-private struct DesignCard: View {
-	let design: AppDesign
-	let isActive: Bool
-	let action: () -> Void
-
-	@State private var hovering = false
-
-	var body: some View {
-		Button(action: action) {
-			VStack(alignment: .leading, spacing: DS.Space.sm) {
-				mockup
-				HStack(alignment: .top, spacing: DS.Space.xs) {
-					VStack(alignment: .leading, spacing: DS.Space.xxs) {
-						Text(design.name)
-							.font(.callout.weight(isActive ? .semibold : .medium))
-							.foregroundStyle(DS.textPrimary)
-						Text(design.subtitle)
-							.font(DS.Typo.meta)
-							.foregroundStyle(DS.textSecondary)
-					}
-					Spacer(minLength: DS.Space.xs)
-					if isActive {
-						Image(systemName: "checkmark.circle.fill")
-							.foregroundStyle(DS.accent)
-					}
-				}
-			}
-			.padding(DS.Space.md)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.background(
-				RoundedRectangle(cornerRadius: DS.Radius.lg, style: .continuous)
-					.fill(DS.card)
-			)
-			.overlay(
-				RoundedRectangle(cornerRadius: DS.Radius.lg, style: .continuous)
-					.strokeBorder(
-						isActive ? DS.accent : hovering ? DS.borderStrong : DS.border,
-						lineWidth: isActive ? 2 : 1)
-			)
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.plain)
-		.onHover { hovering = $0 }
-		.accessibilityLabel("\(design.name) – \(design.subtitle)")
-	}
-
-	/// Mini-Fenster: Titelzeile mit Ampel-Punkten + Inhalt in Design-Farben.
-	private var mockup: some View {
-		let bg = staticRGB(design.isDark ? 0x14151A : 0xF4F5F7)
-		let surface = staticRGB(design.isDark ? 0x1C1E25 : 0xFFFFFF)
-		let bar = staticRGB(design.isDark ? 0x2A2D36 : 0xE4E6EC)
-		let edge = staticRGB(design.isDark ? 0x2A2D36 : 0xD8DAE0)
-		let accent = staticRGB(design.accentRGB)
-		return VStack(spacing: 0) {
-			HStack(spacing: 3) {
-				ForEach(0..<3, id: \.self) { _ in
-					Circle().fill(bar).frame(width: 5, height: 5)
-				}
-				Spacer()
-			}
-			.padding(6)
-			VStack(alignment: .leading, spacing: 5) {
-				RoundedRectangle(cornerRadius: 2).fill(accent)
-					.frame(width: 44, height: 7)
-				RoundedRectangle(cornerRadius: 2).fill(bar)
-					.frame(width: 120, height: 5)
-				RoundedRectangle(cornerRadius: 2).fill(bar)
-					.frame(width: 90, height: 5)
-			}
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(8)
-			.background(surface)
-		}
-		.background(bg)
-		.clipShape(RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous))
-		.overlay(
-			RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous)
-				.strokeBorder(edge, lineWidth: 1)
-		)
 	}
 }
 
 // MARK: – Bereich „Konto“
 
-/// Profil, Server-URL, Version und Abmelden auf einer Seite.
-private struct AccountPage: View {
-	@Environment(AuthStore.self) private var auth
-	@State private var serverDraft = ""
-
-	private var trimmedDraft: String {
-		serverDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-	}
-
-	/// Speichern lohnt nur, wenn die URL wirklich geändert wurde.
-	private var canSave: Bool {
-		!trimmedDraft.isEmpty && trimmedDraft != auth.serverURL
-	}
+private struct SoftwareUpdatesSection: View {
+	private var updater: MacUpdater { .shared }
 
 	private var appVersion: String {
 		let info = Bundle.main.infoDictionary
@@ -304,383 +188,363 @@ private struct AccountPage: View {
 	}
 
 	var body: some View {
-		SettingsPage {
-			SettingsSectionCard(title: "Profil") {
-				LabeledContent {
-					Text(auth.user?.username ?? "–")
-				} label: {
-					HStack(spacing: DS.Space.md) {
-						avatar
-						Text("Angemeldet als")
-					}
+		SettingsSectionCard(title: "Softwareupdates") {
+			LabeledContent("Version", value: appVersion)
+			Toggle("Automatisch nach Updates suchen", isOn: Binding(
+				get: { updater.autoCheck },
+				set: { updater.autoCheck = $0 }
+			))
+			HStack {
+				Button("Nach Updates suchen") {
+					Task { await updater.check(userInitiated: true) }
 				}
-			}
-
-			SettingsSectionCard(title: "Server") {
-				TextField("Server-URL", text: $serverDraft)
-					.autocorrectionDisabled()
-				Text("Nach dem Speichern abmelden und wieder anmelden, damit die App neue Daten lädt.")
+				.disabled(updater.phase == .checking || updater.phase == .downloading || updater.phase == .installing)
+				if updater.phase == .checking || updater.phase == .downloading || updater.phase == .installing {
+					ProgressView().controlSize(.small)
+				}
+				Spacer()
+				Text(updateStatus.text)
 					.font(.caption)
-					.foregroundStyle(DS.textSecondary)
-				Button("Speichern") {
-					auth.serverURL = trimmedDraft
-				}
-				.disabled(!canSave)
-				.primaryButton()
+					.foregroundStyle(updateStatus.isError ? DS.danger : DS.textSecondary)
 			}
-
-			SettingsSectionCard(title: "Info") {
-				LabeledContent("Version", value: appVersion)
-				Toggle("Automatisch nach Updates suchen", isOn: Binding(
-					get: { MacUpdater.shared.autoCheck },
-					set: { MacUpdater.shared.autoCheck = $0 }
-				))
-				HStack {
-					Button("Nach Updates suchen") {
-						Task { await MacUpdater.shared.check(userInitiated: true) }
-					}
-					Spacer()
-					Text(updateStatus.text)
-						.font(.caption)
-						.foregroundStyle(updateStatus.isError ? DS.danger : DS.textSecondary)
-				}
-			}
-
-			// Abmelden ohne Sektionstitel (wie bisher).
-			Button("Abmelden", role: .destructive) {
-				Task { await auth.logout() }
-			}
-			.frame(maxWidth: .infinity)
-			.padding(DS.Space.md)
-			.dsCard()
 		}
-		.onAppear { serverDraft = auth.serverURL }
-	}
-
-	/// Kreis mit Initiale des Benutzernamens.
-	private var avatar: some View {
-		let initial = String((auth.user?.username ?? "?").prefix(1)).uppercased()
-		return ZStack {
-			Circle()
-				.fill(DS.tintSoft)
-			Text(initial)
-				.font(DS.Typo.metaStrong)
-				.foregroundStyle(DS.accent)
-		}
-		.frame(width: 28, height: 28)
 	}
 }
 
-// MARK: – Bereich „Verbindungen“
+// MARK: – Konto
 
-/// CalDAV-Verbindungen (Haupt-/Zusatzverbindungen) mit voller Verwaltung
-/// (CRUD + Test); die Kalenderverwaltung liegt im eigenen Bereich
-/// „Kalender“ – verlinkt über „N Kalender · Verwalten…“ je Verbindung.
-private struct CalDAVPage: View {
-	/// Springt zum Bereich „Kalender“ (Schalter der Sidebar-Auswahl).
-	let onOpenKalender: () -> Void
+private struct AccountPage: View {
+	@Environment(AuthStore.self) private var auth
+	@State private var showServerChange = false
+	@State private var showLogout = false
 
 	var body: some View {
 		SettingsPage {
-			ConnectionsSection(onOpenKalender: onOpenKalender)
+			SettingsSectionCard(title: "Profil") {
+				LabeledContent("Angemeldet als", value: auth.user?.username ?? "–")
+				Button("Abmelden…") { showLogout = true }
+			}
+			SettingsSectionCard(title: "Server") {
+				LabeledContent("Aktive Serveradresse") {
+					Text(auth.client?.baseURL.absoluteString ?? auth.serverURL)
+						.textSelection(.enabled)
+				}
+				Button("Server wechseln…") { showServerChange = true }
+			}
+		}
+		.sheet(isPresented: $showServerChange) { ServerChangeSheet() }
+		.alert("Von Horizont abmelden?", isPresented: $showLogout) {
+			Button("Abbrechen", role: .cancel) {}
+			Button("Abmelden", role: .destructive) {
+				Task { await auth.logout() }
+			}
 		}
 	}
 }
 
-// MARK: – Bereich „Kalender“
+private struct ServerChangeSheet: View {
+	@Environment(AuthStore.self) private var auth
+	@Environment(\.dismiss) private var dismiss
+	@Environment(\.openWindow) private var openWindow
+	@State private var address = ""
+	@State private var confirm = false
 
-/// Verbindungs-Gruppe auf der Kalenderseite (Kopf: Name + Rolle).
+	private var target: URL? {
+		let raw = address.trimmed
+		guard !raw.contains("://") || raw.hasPrefix("https://") || raw.hasPrefix("http://"),
+		      let url = AuthStore.normalize(raw),
+		      let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+		      let host = parts.host, !host.isEmpty,
+		      parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+		      parts.scheme == "https" || parts.scheme == "http",
+		      url.absoluteString != (auth.client?.baseURL.absoluteString ?? auth.serverURL)
+		else { return nil }
+		return url
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: DS.Space.md) {
+			Text("Server wechseln").font(.headline)
+			Text("Horizont meldet dich vom aktiven Server ab und trägt die neue Adresse im Anmeldefenster ein.")
+				.foregroundStyle(.secondary)
+			TextField("Neue Serveradresse", text: $address, prompt: Text("https://horizont.example"))
+				.autocorrectionDisabled()
+			HStack {
+				Spacer()
+				Button("Abbrechen", role: .cancel) { dismiss() }
+				Button("Weiter") { confirm = true }
+					.keyboardShortcut(.defaultAction)
+					.disabled(target == nil)
+			}
+		}
+		.padding(DS.Space.xl)
+		.frame(width: 440)
+		.alert("Abmelden und Server wechseln?", isPresented: $confirm, presenting: target) { url in
+			Button("Abbrechen", role: .cancel) {}
+			Button("Abmelden und wechseln", role: .destructive) {
+				Task {
+					auth.serverURL = url.absoluteString
+					dismiss()
+					if let window = NSApp.windows.first(where: { $0.title == "Horizont" && ($0.isVisible || $0.isMiniaturized) }) {
+						window.makeKeyAndOrderFront(nil)
+					} else {
+						openWindow(id: "main")
+					}
+					await auth.logout()
+				}
+			}
+		} message: { url in
+			Text("Neue Serveradresse: \(url.absoluteString)")
+		}
+	}
+}
+
+// MARK: – Kalenderquellen
+
+private struct CalendarSourcesPage: View {
+	let edits: SettingsCalendarEdits
+
+	var body: some View {
+		SettingsPage { ConnectionsSection(edits: edits) }
+	}
+}
+
+/// Kalender, zu deren Verbindung keine geladene Verbindung passt.
 private struct CalendarGroup: Identifiable {
 	let connectionId: String
 	let name: String
-	let role: String        // primary | secondary
 	let calendars: [CalendarView]
 
 	var id: String { connectionId }
 }
 
-/// Alle Kalender pro Verbindung: Farbe, Sichtbarkeit, Schreibschutz,
-/// Standard, Umbenennen, Löschen und Anlage (Parität zur Web-Seite).
-private struct KalenderPage: View {
-	/// Springt zum Bereich „Verbindungen“ (u. a. aus dem Kalender-Anlage-Sheet).
-	var onOpenVerbindungen: () -> Void = {}
+// MARK: Kalenderzeile
+
+/// Kompakte Zeile: Farbe, Name, Standard-Stern, Schalter und Menü.
+private struct CalendarRow: View {
+	let cal: CalendarView
+	let edits: SettingsCalendarEdits
+	let onRename: () -> Void
+	let onDelete: () -> Void
 
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
 
-	@State private var showNew = false
-	@State private var renameCandidate: CalendarView?
-	@State private var deleteCandidate: CalendarView?
-	/// Entprellter Farb-Speicher pro Kalender (wie bei den Kategorien).
-	@State private var colorSaves: [String: Task<Void, Never>] = [:]
-	@State private var rowErrors: [String: String] = [:]
-
 	var body: some View {
-		SettingsPage {
-			if let err = store.calendarsError {
-				ErrorBanner(message: err, retry: { Task { await store.loadCalendars() } })
-			}
-
-			Text("Sichtbare Kalender erscheinen in allen Ansichten. Neue Termine und Aufgaben landen im Standardkalender – ist keiner gesetzt, im ersten beschreibbaren Kalender der Hauptverbindung. Ausgeblendete oder schreibgeschützte Kalender werden nie beschrieben.")
-				.font(.callout)
-				.foregroundStyle(DS.textSecondary)
-
-			HStack {
-				Spacer()
-				Button {
-					showNew = true
-				} label: {
-					Label("Neuer Kalender", systemImage: "plus")
-				}
-				.buttonStyle(.bordered)
-				.disabled(store.connections.isEmpty)
-				.help(store.connections.isEmpty
-				      ? "Zuerst unter „Verbindungen“ eine CalDAV-Verbindung anlegen."
-				      : "Kalender direkt auf dem Server anlegen (MKCALENDAR)")
-			}
-
-			if store.calendars.isEmpty {
-				EmptyStateView(
-					title: "Keine Kalender gefunden.",
-					systemImage: "rectangle.stack",
-					description: store.calendarsLoaded
-						? "Verbindungen prüfen oder unter „Verbindungen“ eine neue anlegen."
-						: nil
-				)
-				.frame(height: 170)
-			} else {
-				ForEach(groups) { groupCard($0) }
-			}
-		}
-		.task {
-			if store.connections.isEmpty { await store.loadConnections() }
-			await store.loadCalendars()
-		}
-		.onDisappear { colorSaves.values.forEach { $0.cancel() } }
-		.sheet(isPresented: $showNew) {
-			NewCalendarSheet(onOpenVerbindungen: onOpenVerbindungen)
-		}
-		.sheet(item: $renameCandidate) { cal in RenameCalendarSheet(calendar: cal) }
-		.sheet(item: $deleteCandidate) { cal in DeleteCalendarSheet(calendar: cal) }
-	}
-
-	// MARK: Gruppen
-
-	/// Gruppen pro Verbindung, in Reihenfolge der Kalenderliste (Server sortiert schon).
-	private var groups: [CalendarGroup] {
-		var order: [String] = []
-		var buckets: [String: [CalendarView]] = [:]
-		for cal in store.calendars {
-			if buckets[cal.connectionId] == nil { order.append(cal.connectionId) }
-			buckets[cal.connectionId, default: []].append(cal)
-		}
-		return order.compactMap { id in
-			guard let cals = buckets[id], !cals.isEmpty else { return nil }
-			let conn = store.connections.first { $0.id == id }
-			return CalendarGroup(
-				connectionId: id,
-				name: conn?.name ?? cals.first?.connectionName ?? "Unbekannte Verbindung",
-				role: conn?.role ?? cals.first?.role ?? "secondary",
-				calendars: cals)
-		}
-	}
-
-	/// Karte pro Verbindung mit Rollen-Badge und Kalenderzeilen.
-	private func groupCard(_ group: CalendarGroup) -> some View {
-		VStack(alignment: .leading, spacing: DS.Space.md) {
-			HStack(spacing: DS.Space.sm) {
-				Text(group.name)
-					.font(DS.Typo.cardTitle)
-					.foregroundStyle(DS.textPrimary)
-					.lineLimit(1)
-				Chip(text: group.role == "primary" ? "Hauptverbindung" : "Zusatzverbindung",
-				     color: group.role == "primary" ? DS.accent : DS.textSecondary,
-				     systemImage: group.role == "primary" ? "star.fill" : nil)
-				Spacer(minLength: DS.Space.sm)
-				Text("\(group.calendars.count) Kalender")
-					.font(DS.Typo.meta)
-					.foregroundStyle(DS.textTertiary)
-			}
-			ForEach(group.calendars) { cal in
-				calendarRow(cal)
-			}
-		}
-		.padding(DS.Space.lg)
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.dsCard()
-	}
-
-	// MARK: Kalenderzeile
-
-	@ViewBuilder
-	private func calendarRow(_ cal: CalendarView) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.xs) {
 			HStack(spacing: DS.Space.sm) {
-				ColorPicker("", selection: colorBinding(for: cal))
-					.labelsHidden()
-					.help("Kalenderfarbe ändern")
-				Text(cal.name)
-					.font(DS.Typo.rowTitle)
-					.foregroundStyle(cal.hidden ? DS.textSecondary : DS.textPrimary)
-					.lineLimit(1)
-				if !cal.writable && !cal.writeDisabled {
-					Chip(text: "Server: schreibgeschützt", systemImage: "lock.fill")
-				}
+				nameArea
 				Spacer(minLength: DS.Space.sm)
-				Toggle(isOn: visibilityBinding(cal)) {
-					Text("Sichtbar").font(.caption)
-				}
-				.toggleStyle(.switch)
-				Toggle(isOn: writeBinding(cal)) {
-					Text("Beschreibbar").font(.caption)
-				}
-				.toggleStyle(.switch)
-				// Bei Server-Schreibschutz bringt der lokale Schalter nichts.
-				.disabled(!cal.writable && !cal.writeDisabled)
+				defaultButton
+				switches
+				actionsMenu
 			}
-			HStack(spacing: DS.Space.sm) {
-				if cal.isDefault {
-					Chip(text: "Standardkalender", color: DS.accent, systemImage: "star.fill")
-					Button("Standard entfernen") {
-						Task { await store.clearDefaultCalendar(cal.id) }
-					}
-					.buttonStyle(.bordered)
-					.controlSize(.small)
-					.help("Ohne Standardkalender landen neue Einträge im ersten beschreibbaren Kalender der Hauptverbindung.")
-				} else {
-					Button("Als Standard") {
-						Task { await store.setDefaultCalendar(cal.id) }
-					}
-					.buttonStyle(.bordered)
-					.controlSize(.small)
-					.disabled(!cal.writable || cal.hidden)
-					.help(defaultHelp(for: cal))
-				}
-				Spacer(minLength: DS.Space.sm)
-				Button("Umbenennen") { renameCandidate = cal }
-					.buttonStyle(.bordered)
-					.controlSize(.small)
-				Button(role: .destructive) { deleteCandidate = cal } label: {
-					Image(systemName: "trash")
-				}
-				.buttonStyle(.borderless)
-				.foregroundStyle(DS.danger)
-				.help("Kalender löschen")
-			}
-			if let err = rowErrors[cal.id] {
-				Text(err).font(.caption).foregroundStyle(DS.danger)
-			}
+			errorBanners
 		}
-		.padding(DS.Space.sm)
-		.background(
-			RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous)
-				.fill(DS.fillSubtle)
-		)
 	}
 
-	/// Hilfe-Text für „Als Standard“ – je nach Grund, warum der Kalender
+	@ViewBuilder
+	private var nameArea: some View {
+		ColorPicker("", selection: colorBinding)
+			.labelsHidden()
+			.help("Kalenderfarbe ändern")
+		Text(cal.name)
+			.font(DS.Typo.rowTitle)
+			.foregroundStyle(cal.hidden ? DS.textSecondary : DS.textPrimary)
+			.lineLimit(1)
+			.help(cal.name)
+		if !cal.writable && !cal.writeDisabled {
+			Chip(text: "Server: schreibgeschützt", systemImage: "lock.fill")
+		}
+	}
+
+	private var defaultButton: some View {
+		Button {
+			setDefault(!cal.isDefault)
+		} label: {
+			Image(systemName: cal.isDefault ? "star.fill" : "star")
+				.foregroundStyle(cal.isDefault ? DS.accent : DS.textSecondary)
+		}
+		.buttonStyle(.borderless)
+		// Entfernen bleibt immer möglich, Festlegen nur bei sichtbar + beschreibbar.
+		.disabled(edits.preferenceBusy || (!cal.isDefault && (!cal.writable || cal.hidden)))
+		.help(defaultHelp)
+		.accessibilityLabel(cal.isDefault ? "Standardkalender entfernen" : "Als Standardkalender festlegen")
+	}
+
+	@ViewBuilder
+	private var switches: some View {
+		Toggle(isOn: visibilityBinding) {
+			Text("Sichtbar").font(.caption)
+		}
+		.toggleStyle(.switch)
+		.controlSize(.small)
+		.fixedSize()
+		.disabled(edits.preferenceBusy)
+		Toggle(isOn: writeBinding) {
+			Text("Beschreibbar").font(.caption)
+		}
+		.toggleStyle(.switch)
+		.controlSize(.small)
+		.fixedSize()
+		// Bei Server-Schreibschutz bringt der lokale Schalter nichts.
+		.disabled(edits.preferenceBusy || (!cal.writable && !cal.writeDisabled))
+	}
+
+	private var actionsMenu: some View {
+		Menu {
+			Button("Umbenennen …", action: onRename)
+			Button("Löschen …", role: .destructive, action: onDelete)
+		} label: {
+			Image(systemName: "ellipsis.circle")
+		}
+		.menuStyle(.button)
+		.buttonStyle(.plain)
+		.menuIndicator(.hidden)
+		.fixedSize()
+		.help("Kalender verwalten")
+		.accessibilityLabel("Kalender verwalten")
+	}
+
+	@ViewBuilder
+	private var errorBanners: some View {
+		if let error = edits.preferenceErrors[cal.id] {
+			ErrorBanner(message: error.message, retry: error.retry)
+		}
+		if let error = edits.colorErrors[cal.id] {
+			ErrorBanner(message: error.message, retry: { saveColor(error.hex) })
+		}
+	}
+
+	/// Hilfe-Text am Stern – nennt auch den Grund, warum der Kalender
 	/// (noch) nicht Standard sein kann.
-	private func defaultHelp(for cal: CalendarView) -> String {
+	private var defaultHelp: String {
+		if cal.isDefault {
+			return "Standardkalender entfernen"
+		}
 		if !cal.writable {
 			return "Ein schreibgeschützter Kalender kann nicht Standard sein."
 		}
 		if cal.hidden {
 			return "Ein ausgeblendeter Kalender kann nicht Standard sein – zuerst einblenden."
 		}
-		return "Neue Termine und Aufgaben landen in diesem Kalender."
+		return "Als Standardkalender festlegen"
 	}
 
 	// MARK: Bindings & Aktionen
 
-	/// Schalter „Sichtbar“: umschalten ruft die Store-Aktion auf (PATCH hidden).
-	/// Wird der Standardkalender ausgeblendet, verliert er vorher die Rolle —
-	/// der Server würde ihn als Standard ohnehin stillschweigend übergangen.
-	private func visibilityBinding(_ cal: CalendarView) -> Binding<Bool> {
+	private var visibilityBinding: Binding<Bool> {
+		Binding(get: { !cal.hidden }, set: { visible in
+			edits.setPreference(for: cal.id) { [store] in
+				try await store.setCalendarPreference(cal.id, hidden: !visible)
+			}
+		})
+	}
+
+	private var writeBinding: Binding<Bool> {
+		Binding(get: { cal.writable }, set: { writable in
+			edits.setPreference(for: cal.id) { [store] in
+				try await store.setCalendarPreference(cal.id, writeDisabled: !writable)
+			}
+		})
+	}
+
+	private func setDefault(_ enabled: Bool) {
+		guard let client = auth.client else { return }
+		edits.setPreference(for: cal.id) { [store] in
+			_ = try await client.updateCalendar(id: cal.id, patch: ["isDefault": enabled])
+			await store.refresh()
+		}
+	}
+
+	private var colorBinding: Binding<Color> {
 		Binding(
-			get: { !cal.hidden },
-			set: { newValue in
-				guard newValue != !cal.hidden else { return }
-				Task {
-					if cal.isDefault && !newValue {
-						await store.clearDefaultCalendar(cal.id)
-					}
-					await store.toggleCalendarVisibility(cal.id)
-				}
+			get: {
+				let hex = edits.colors[cal.id] ?? cal.colorOverride ?? cal.color
+				return dsColor(hex: hex) ?? Color(hex: cal.color)
+			},
+			set: { color in
+				guard let hex = hexString(from: color) else { return }
+				saveColor(hex)
 			}
 		)
 	}
 
-	/// Schalter „Beschreibbar“: lokaler Schreibschutz (PATCH writeDisabled).
-	/// Wie beim Ausblenden: nicht mehr beschreibbare Standardkalender verlieren
-	/// vorher die Rolle (der Server würde sie stillschweigend übergangen).
-	private func writeBinding(_ cal: CalendarView) -> Binding<Bool> {
-		Binding(
-			get: { cal.writable },
-			set: { newValue in
-				guard let client = auth.client, newValue != cal.writable else { return }
-				Task {
-					if cal.isDefault && !newValue {
-						await store.clearDefaultCalendar(cal.id)
-					}
-					do {
-						_ = try await client.updateCalendar(
-							id: cal.id, patch: ["writeDisabled": !newValue])
-						await store.loadCalendars()
-					} catch {
-						rowErrors[cal.id] = error.localizedDescription
-					}
-				}
-			}
-		)
+	private func saveColor(_ hex: String) {
+		guard let client = auth.client else { return }
+		edits.saveColor(hex, for: cal.id, client: client, store: store)
 	}
+}
 
-	/// Farbbindung mit entprelltem Auto-Speichern (~400 ms, wie bei Kategorien).
-	private func colorBinding(for cal: CalendarView) -> Binding<Color> {
-		Binding(
-			get: { dsColor(hex: cal.colorOverride ?? cal.color) ?? Color(hex: cal.color) },
-			set: { newValue in
-				guard let hex = hexString(from: newValue) else { return }
-				scheduleColorSave(cal.id, hex: hex)
-			}
-		)
-	}
+@MainActor
+@Observable
+private final class SettingsCalendarEdits {
+	private(set) var colors: [String: String] = [:]
+	private(set) var colorErrors: [String: (message: String, hex: String)] = [:]
+	private(set) var preferenceBusy = false
+	private(set) var preferenceErrors: [String: (message: String, retry: () -> Void)] = [:]
+	private var savingColors: Set<String> = []
 
-	private func scheduleColorSave(_ id: String, hex: String) {
-		colorSaves[id]?.cancel()
-		colorSaves[id] = Task {
-			do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-			guard !Task.isCancelled, let client = auth.client else { return }
+	func setPreference(for id: String, operation: @escaping @MainActor () async throws -> Void) {
+		guard !preferenceBusy else { return }
+		preferenceBusy = true
+		preferenceErrors[id] = nil
+		Task { [self] in
+			defer { preferenceBusy = false }
 			do {
-				_ = try await client.updateCalendar(id: id, patch: ["color": hex])
-				await store.loadCalendars()
+				try await operation()
 			} catch {
-				rowErrors[id] = error.localizedDescription
+				preferenceErrors[id] = (error.localizedDescription, { [weak self] in
+					self?.setPreference(for: id, operation: operation)
+				})
 			}
-			colorSaves[id] = nil
+		}
+	}
+
+	func saveColor(_ hex: String, for id: String, client: APIClient, store: AppStore) {
+		colors[id] = hex
+		colorErrors[id] = nil
+		guard savingColors.insert(id).inserted else { return }
+		Task {
+			defer { savingColors.remove(id) }
+			while let color = colors[id] {
+				do {
+					_ = try await client.updateCalendar(id: id, patch: ["color": color])
+					if colors[id] == color {
+						await store.refresh()
+						if colors[id] == color { colors[id] = nil }
+					}
+				} catch {
+					guard colors[id] == color else { continue }
+					colorErrors[id] = (error.localizedDescription, color)
+					return
+				}
+			}
 		}
 	}
 }
 
 // MARK: Kalender-Sheets (anlegen, umbenennen, löschen)
 
-/// Sheet: Kalender anlegen (Verbindung + Name + Farbe). Verweist auf den
-/// Bereich „Verbindungen“, wenn eher ein neues Konto gemeint ist, und warnt,
-/// wenn der Anbieter des gewählten Kontos die Kalender-Anlage meist ablehnt.
+/// Sheet: Kalender anlegen (Verbindung + Name + Farbe). Warnt, wenn der
+/// Anbieter des gewählten Kontos die Kalender-Anlage meist ablehnt.
 /// Lehnt der Anbieter die Anlage ab, erscheint der Fehler im Sheet.
 private struct NewCalendarSheet: View {
-	/// Springt zum Bereich „Verbindungen“ (neues Konto statt neuem Kalender).
-	var onOpenVerbindungen: () -> Void = {}
-
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
 	@Environment(\.dismiss) private var dismiss
 
-	@State private var connectionId = ""
+	@State private var connectionId: String
 	@State private var name = ""
 	@State private var color = Color(hex: "#4f7cff")
 	@State private var saving = false
 	@State private var errorText: String?
 	@State private var presets: [ProviderPreset] = []
+
+	/// Vorbelegt mit der Verbindung, aus deren Menü das Sheet geöffnet wurde.
+	init(connectionId: String) {
+		_connectionId = State(initialValue: connectionId)
+	}
 
 	/// Vorlage des Anbieters der gewählten Verbindung (nil, wenn unbekannt).
 	private var selectedPreset: ProviderPreset? {
@@ -692,16 +556,9 @@ private struct NewCalendarSheet: View {
 		VStack(alignment: .leading, spacing: DS.Space.md) {
 			Text("Neuer Kalender")
 				.font(DS.Typo.cardTitle)
-			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				Text("Legt einen neuen Kalender in einer bestehenden Verbindung an. Für ein neues Konto (iCloud, Fastmail, Nextcloud …) stattdessen eine Verbindung anlegen.")
-					.font(.callout)
-					.foregroundStyle(DS.textSecondary)
-				Button("Zu den Verbindungen…") {
-					dismiss()
-					onOpenVerbindungen()
-				}
-				.buttonStyle(.link)
-			}
+			Text("Legt einen neuen Kalender in einer bestehenden Verbindung an. Für ein neues Konto (iCloud, Fastmail, Nextcloud …) stattdessen eine CalDAV-Quelle anlegen.")
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
 			Picker("Verbindung", selection: $connectionId) {
 				ForEach(store.connections) { conn in
 					Text(conn.role == "primary" ? "\(conn.name) (Hauptverbindung)" : conn.name)
@@ -715,25 +572,28 @@ private struct NewCalendarSheet: View {
 				ErrorBanner(message: err)
 			}
 			HStack(spacing: DS.Space.sm) {
+				Spacer(minLength: DS.Space.sm)
 				Button("Abbrechen") { dismiss() }
 					.buttonStyle(.bordered)
 					.disabled(saving)
-				Spacer(minLength: DS.Space.sm)
 				Button {
 					create()
 				} label: {
-					if saving {
-						HStack(spacing: DS.Space.xs) {
-							ProgressView().controlSize(.small)
-							Text("Lege an…")
+					Group {
+						if saving {
+							HStack(spacing: DS.Space.xs) {
+								ProgressView().controlSize(.small)
+								Text("Lege an…")
+							}
+						} else {
+							Text("Anlegen")
 						}
-					} else {
-						Text("Anlegen")
 					}
+					.padding(.horizontal, DS.Space.lg)
 				}
 				.disabled(saving || name.trimmed.isEmpty || connectionId.isEmpty)
 				.primaryButton()
-				.frame(maxWidth: 140)
+				.fixedSize()
 			}
 		}
 		.padding(DS.Space.xl)
@@ -741,10 +601,6 @@ private struct NewCalendarSheet: View {
 		.task {
 			if let client = auth.client {
 				presets = (try? await client.providerPresets()) ?? []
-			}
-			if connectionId.isEmpty {
-				connectionId = store.connections.first { $0.role == "primary" }?.id
-					?? store.connections.first?.id ?? ""
 			}
 		}
 	}
@@ -781,7 +637,7 @@ private struct NewCalendarSheet: View {
 				_ = try await client.createCalendar(
 					connectionId: target, name: title, color: hex,
 					components: ["VEVENT", "VTODO"])
-				await store.loadCalendars()
+				await store.refresh()
 				dismiss()
 			} catch {
 				errorText = error.localizedDescription
@@ -815,25 +671,28 @@ private struct RenameCalendarSheet: View {
 				ErrorBanner(message: err)
 			}
 			HStack(spacing: DS.Space.sm) {
+				Spacer(minLength: DS.Space.sm)
 				Button("Abbrechen") { dismiss() }
 					.buttonStyle(.bordered)
 					.disabled(saving)
-				Spacer(minLength: DS.Space.sm)
 				Button {
 					rename()
 				} label: {
-					if saving {
-						HStack(spacing: DS.Space.xs) {
-							ProgressView().controlSize(.small)
-							Text("Speichere…")
+					Group {
+						if saving {
+							HStack(spacing: DS.Space.xs) {
+								ProgressView().controlSize(.small)
+								Text("Speichere…")
+							}
+						} else {
+							Text("Speichern")
 						}
-					} else {
-						Text("Speichern")
 					}
+					.padding(.horizontal, DS.Space.lg)
 				}
 				.disabled(saving || name.trimmed.isEmpty)
 				.primaryButton()
-				.frame(maxWidth: 140)
+				.fixedSize()
 			}
 		}
 		.padding(DS.Space.xl)
@@ -849,7 +708,7 @@ private struct RenameCalendarSheet: View {
 		Task {
 			do {
 				_ = try await client.updateCalendar(id: calendar.id, patch: ["name": title])
-				await store.loadCalendars()
+				await store.refresh()
 				dismiss()
 			} catch {
 				errorText = error.localizedDescription
@@ -914,7 +773,7 @@ private struct DeleteCalendarSheet: View {
 		Task {
 			do {
 				try await client.deleteCalendar(id: calendar.id, name: name)
-				await store.loadCalendars()
+				await store.refresh()
 				dismiss()
 			} catch {
 				errorText = error.localizedDescription
@@ -924,38 +783,13 @@ private struct DeleteCalendarSheet: View {
 	}
 }
 
-// MARK: – Bereich „Mitteilungen“
+private struct SettingsLoading: View {
+	let label: String
 
-/// Meldungen: zuerst die lokalen macOS-Meldungen, darunter das
-/// Webhook-Formular der Web-App (Aufgaben-Zusammenfassung).
-private struct NotifyPage: View {
+	init(_ label: String) { self.label = label }
+
 	var body: some View {
-		SettingsPage {
-			MacNotifySection()
-			NotifySection()
-		}
-	}
-}
-
-// MARK: – Bereich „Kategorien"
-
-/// Aufgaben-Kategorien (Name + Farbe), voll verwaltbar.
-private struct CategoriesPage: View {
-	var body: some View {
-		SettingsPage {
-			CategoriesSection()
-		}
-	}
-}
-
-// MARK: – Bereich „API-Zugang"
-
-/// API-Token für externe Tools (MCP).
-private struct ApiTokenPage: View {
-	var body: some View {
-		SettingsPage {
-			ApiTokenSection()
-		}
+		ProgressView(label).controlSize(.small)
 	}
 }
 
@@ -981,12 +815,9 @@ private struct SettingsSectionCard<Content: View>: View {
 
 // MARK: – CalDAV-Verbindungen
 
-/// CalDAV-Verbindungen mit voller Verwaltung (CRUD + Test) wie in der Web-App:
-/// Haupt-/Zusatzverbindung, Anbieter-Vorlagen und „Kalender verwalten…“-Link
-/// je Verbindung (die Kalenderverwaltung selbst liegt im Bereich „Kalender“).
+/// Eine Karte pro Verbindung, darin direkt ihre Kalender.
 private struct ConnectionsSection: View {
-	/// Springt zum Einstellungs-Bereich „Kalender“.
-	let onOpenKalender: () -> Void
+	let edits: SettingsCalendarEdits
 
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
@@ -997,6 +828,8 @@ private struct ConnectionsSection: View {
 
 	// Anbieter-Vorlagen (Presets vom Server, einmal geladen).
 	@State private var presets: [ProviderPreset] = []
+	@State private var loaded = false
+	@State private var loading = false
 
 	// Inline-Bearbeitung (id der gerade bearbeiteten Verbindung).
 	@State private var editingId: String?
@@ -1016,6 +849,11 @@ private struct ConnectionsSection: View {
 	@State private var deleteCandidate: ConnectionView?
 	@State private var deleting = false
 
+	// Kalender-Sheets (anlegen, umbenennen, löschen).
+	@State private var newCalendarTarget: ConnectionView?
+	@State private var renameCalendar: CalendarView?
+	@State private var deleteCalendar: CalendarView?
+
 	// Neues Formular (aufklappbar).
 	@State private var showNew = false
 	@State private var newName = ""
@@ -1031,135 +869,230 @@ private struct ConnectionsSection: View {
 	@State private var newFormResult: TestResult?
 
 	var body: some View {
-		SettingsSectionCard(title: "CalDAV-Verbindungen") {
-			if store.connections.isEmpty && !showNew {
-				Text("Noch keine CalDAV-Quelle eingerichtet.")
-					.font(.callout)
-					.foregroundStyle(DS.textSecondary)
-			} else if !store.connections.isEmpty {
-				VStack(alignment: .leading, spacing: DS.Space.sm) {
-					ForEach(store.connections) { conn in
-						connectionBlock(conn)
-					}
-				}
+		contentWithSheets
+			.confirmationDialog(
+				"„\(deleteCandidate?.name ?? "")“ wirklich löschen?",
+				isPresented: Binding(
+					get: { deleteCandidate != nil },
+					set: { presenting in if !presenting { deleteCandidate = nil } }
+				),
+				titleVisibility: .visible,
+				presenting: deleteCandidate
+			) { connection in
+				Button("Löschen", role: .destructive) { confirmDelete(connection) }
+			} message: { _ in
+				Text("Die Verbindung wird aus Horizont entfernt. Die Daten bleiben in CalDAV erhalten.")
 			}
-			newSourceCard
+			.confirmationDialog(
+				"„\(primaryCandidate?.name ?? "")“ zur Hauptverbindung machen?",
+				isPresented: Binding(
+					get: { primaryCandidate != nil },
+					set: { presenting in if !presenting { primaryCandidate = nil } }
+				),
+				titleVisibility: .visible,
+				presenting: primaryCandidate
+			) { connection in
+				Button("Zur Hauptverbindung machen") { confirmPrimary(connection) }
+			} message: { connection in
+				promoteMessage(connection)
+			}
+	}
+
+	private var contentWithSheets: some View {
+		content
+			.task {
+				await loadConnections()
+				await loadPresets()
+			}
+			.task { await store.loadCalendars() }
+			.sheet(item: $newCalendarTarget) { conn in NewCalendarSheet(connectionId: conn.id) }
+			.sheet(item: $renameCalendar) { cal in RenameCalendarSheet(calendar: cal) }
+			.sheet(item: $deleteCalendar) { cal in DeleteCalendarSheet(calendar: cal) }
+	}
+
+	private var content: some View {
+		VStack(alignment: .leading, spacing: DS.Space.lg) {
+			Text("Neue Einträge landen im Standardkalender (Stern) oder im ersten geeigneten Kalender der Hauptverbindung. Ausblenden oder Schreibschutz entfernt die Standardwahl.")
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
+			statusMessages
+			// Karten auch bei Lade-/Fehlerzustand zeigen, damit Kalender nicht verschwinden.
+			ForEach(store.connections) { conn in
+				connectionCard(conn)
+			}
+			ForEach(orphanGroups) { group in
+				orphanCard(group)
+			}
+			if actionsAvailable {
+				newSourceCard
+			}
 		}
-		.task {
-			await store.loadConnections()
-			await loadPresets()
-			// Der „N Kalender · Verwalten…“-Link je Verbindung braucht die
-			// Kalenderzahlen – einmal nachladen, falls noch nie geladen.
-			if !store.calendarsLoaded { await store.loadCalendars() }
+	}
+
+	/// Verbindungsaktionen nur mit erfolgreich geladener Liste.
+	private var actionsAvailable: Bool {
+		loaded && !loading && store.connectionsError == nil
+	}
+
+	@ViewBuilder
+	private var statusMessages: some View {
+		if let error = store.connectionsError {
+			ErrorBanner(message: error, retry: { Task { await loadConnections() } })
+		} else if !loaded || loading {
+			SettingsLoading("Verbindungen werden geladen …")
+		} else if store.connections.isEmpty && !showNew {
+			Text("Noch keine CalDAV-Quelle eingerichtet.")
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
 		}
-		.confirmationDialog(
-			"„\(deleteCandidate?.name ?? "")“ wirklich löschen?",
-			isPresented: Binding(
-				get: { deleteCandidate != nil },
-				set: { presenting in if !presenting { deleteCandidate = nil } }
-			),
-			titleVisibility: .visible
-		) {
-			Button("Löschen", role: .destructive) { confirmDelete() }
-		} message: {
-			Text("Die Verbindung wird aus Horizont entfernt; in CalDAV bleiben die Daten unverändert.")
+		if let error = store.calendarsError {
+			ErrorBanner(message: error, retry: { Task { await store.refresh() } })
 		}
-		.confirmationDialog(
-			"„\(primaryCandidate?.name ?? "")“ zur Hauptverbindung machen?",
-			isPresented: Binding(
-				get: { primaryCandidate != nil },
-				set: { presenting in if !presenting { primaryCandidate = nil } }
-			),
-			titleVisibility: .visible
-		) {
-			Button("Zur Hauptverbindung machen") { confirmPrimary() }
-		} message: {
-			promoteMessage
+	}
+
+	private var orphanGroups: [CalendarGroup] {
+		var known = Set(store.connections.map(\.id))
+		var groups: [CalendarGroup] = []
+		for cal in store.calendars where known.insert(cal.connectionId).inserted {
+			groups.append(CalendarGroup(connectionId: cal.connectionId,
+			                            name: cal.connectionName ?? "Unbekannte Verbindung",
+			                            calendars: calendars(of: cal.connectionId)))
 		}
+		return groups
+	}
+
+	private func calendars(of connectionId: String) -> [CalendarView] {
+		store.calendars.filter { $0.connectionId == connectionId }
+	}
+
+	private func loadConnections() async {
+		guard !loading else { return }
+		loading = true
+		defer { loading = false }
+		await store.loadConnections()
+		loaded = store.connectionsError == nil && !Task.isCancelled
 	}
 
 	// MARK: Karte pro Verbindung
 
-	/// Karte pro Verbindung; Bearbeiten zeigt Inline-Formular, Fehlerbanner darunter.
-	@ViewBuilder
-	private func connectionBlock(_ conn: ConnectionView) -> some View {
+	/// Kopf, Teststatus, ggf. Inline-Formular und die Kalender der Verbindung.
+	private func connectionCard(_ conn: ConnectionView) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
-			VStack(alignment: .leading, spacing: DS.Space.sm) {
+			connectionHeader(conn)
+			connectionStatus(conn)
+			if editingId == conn.id {
+				editForm(for: conn)
+			}
+			calendarList(calendars(of: conn.id))
+		}
+		.padding(DS.Space.lg)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.dsCard()
+	}
+
+	private func orphanCard(_ group: CalendarGroup) -> some View {
+		VStack(alignment: .leading, spacing: DS.Space.sm) {
+			Text(group.name)
+				.font(DS.Typo.cardTitle)
+				.foregroundStyle(DS.textPrimary)
+				.lineLimit(1)
+			calendarList(group.calendars)
+		}
+		.padding(DS.Space.lg)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.dsCard()
+	}
+
+	private func connectionHeader(_ conn: ConnectionView) -> some View {
+		HStack(alignment: .top, spacing: DS.Space.sm) {
+			VStack(alignment: .leading, spacing: DS.Space.xxs) {
 				HStack(spacing: DS.Space.sm) {
 					Text(conn.name)
-						.font(DS.Typo.rowTitle)
+						.font(DS.Typo.cardTitle)
 						.foregroundStyle(DS.textPrimary)
 						.lineLimit(1)
-					Spacer(minLength: DS.Space.sm)
-					if editingId == conn.id {
-						// (Formular folgt unten – Buttons hier ausblenden.)
-					} else {
-						testButton(conn)
-						Button("Bearbeiten") { beginEdit(conn) }
-							.buttonStyle(.bordered)
-						Button("Löschen", role: .destructive) { deleteCandidate = conn }
-							.buttonStyle(.bordered)
-							.disabled(deleting)
+					if conn.role == "primary" && store.connections.count > 1 {
+						Chip(text: "Hauptverbindung", color: DS.accent)
+					}
+					if !conn.hasPassword {
+						Chip(text: "Kein Passwort gesetzt", color: DS.warning,
+						     systemImage: "exclamationmark.triangle.fill")
 					}
 				}
-				Text(conn.url)
+				Text("\(conn.username) · \(conn.url)")
 					.font(DS.Typo.meta)
 					.foregroundStyle(DS.textSecondary)
 					.lineLimit(1)
 					.truncationMode(.middle)
-				HStack(spacing: DS.Space.sm) {
-					if conn.role == "primary" {
-						Chip(text: "Hauptverbindung", color: DS.accent, systemImage: "star.fill")
-					} else {
-						Chip(text: "Zusatzverbindung")
-					}
-					Chip(text: conn.username, systemImage: "person.fill")
-					if conn.hasPassword {
-						Chip(text: "Passwort gesetzt", color: DS.success, systemImage: "lock.fill")
-					}
-					if let res = results[conn.id], res.ok {
-						let count = res.calendars?.count ?? 0
-						Chip(text: "Verbunden, \(count) Kalender",
-						     color: DS.success, systemImage: "checkmark.circle.fill")
-					}
-				}
-				// Kalenderverwaltung liegt im Bereich „Kalender“ – hier nur der Link.
-				HStack(spacing: DS.Space.sm) {
-					Button {
-						onOpenKalender()
-					} label: {
-						Text(calendarLinkTitle(conn))
-					}
-					.buttonStyle(.borderless)
-					.font(DS.Typo.meta)
-					.foregroundStyle(DS.accent)
-					.help("Kalender dieser Verbindung im Bereich „Kalender“ verwalten")
-					Spacer(minLength: DS.Space.sm)
-					if conn.role != "primary" && editingId != conn.id {
-						Button("Zur Hauptverbindung machen") { primaryCandidate = conn }
-							.buttonStyle(.bordered)
-							.controlSize(.small)
-					}
-				}
-
-				if editingId == conn.id {
-					editForm(for: conn)
-				}
+					.help(conn.url)
 			}
-			.padding(DS.Space.md)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.dsCard()
-
-			if let err = errors[conn.id] {
-				ErrorBanner(message: err, retry: { test(conn) })
+			Spacer(minLength: DS.Space.sm)
+			// Während der Bearbeitung zählt nur das Formular.
+			if editingId != conn.id {
+				connectionMenu(conn)
 			}
 		}
 	}
 
-	/// Linktext „N Kalender · Verwalten…“ je Verbindung (bei 0 die Kurzfassung).
-	private func calendarLinkTitle(_ conn: ConnectionView) -> String {
-		let n = store.calendars.filter { $0.connectionId == conn.id }.count
-		return n == 0 ? "Kalender verwalten…" : "\(n) Kalender · Verwalten…"
+	private func connectionMenu(_ conn: ConnectionView) -> some View {
+		Menu {
+			Button("Verbindung testen") { test(conn) }
+				.disabled(testing.contains(conn.id))
+			Button("Bearbeiten …") { beginEdit(conn) }
+			if conn.role != "primary" {
+				Button("Zur Hauptverbindung machen") { primaryCandidate = conn }
+			}
+			Button("Neuer Kalender …") { newCalendarTarget = conn }
+			Divider()
+			Button("Löschen …", role: .destructive) { deleteCandidate = conn }
+				.disabled(deleting)
+		} label: {
+			Image(systemName: "ellipsis.circle")
+		}
+		.menuStyle(.button)
+		.buttonStyle(.plain)
+		.menuIndicator(.hidden)
+		.fixedSize()
+		.disabled(!actionsAvailable)
+		.help("Verbindung verwalten")
+		.accessibilityLabel("Verbindung verwalten")
+	}
+
+	/// Laufender Test, Testergebnis bzw. Fehler der Verbindung.
+	@ViewBuilder
+	private func connectionStatus(_ conn: ConnectionView) -> some View {
+		if testing.contains(conn.id) {
+			SettingsLoading("Teste…")
+		}
+		if let res = results[conn.id], res.ok {
+			Chip(text: "Verbunden, \(res.calendars?.count ?? 0) Kalender",
+			     color: DS.success, systemImage: "checkmark.circle.fill")
+		}
+		if let err = errors[conn.id] {
+			ErrorBanner(message: err, retry: { test(conn) })
+		}
+	}
+
+	@ViewBuilder
+	private func calendarList(_ calendars: [CalendarView]) -> some View {
+		Divider()
+		if calendars.isEmpty {
+			if store.calendarsError != nil {
+				Text("Kalender konnten nicht geladen werden.").foregroundStyle(.secondary)
+			} else if !store.calendarsLoaded {
+				SettingsLoading("Kalender werden geladen …")
+			} else {
+				Text("Keine Kalender in dieser Quelle.").foregroundStyle(.secondary)
+			}
+		}
+		ForEach(calendars) { cal in
+			if cal.id != calendars.first?.id {
+				Divider()
+			}
+			CalendarRow(cal: cal, edits: edits,
+			            onRename: { renameCalendar = cal },
+			            onDelete: { deleteCalendar = cal })
+		}
 	}
 
 	// MARK: Inline-Bearbeitung
@@ -1182,9 +1115,14 @@ private struct ConnectionsSection: View {
 				Text(err).font(.caption).foregroundStyle(DS.danger)
 			}
 			HStack(spacing: DS.Space.sm) {
-				Button("Speichern") { saveEdit(conn) }
-					.disabled(editSaving || editName.trimmed.isEmpty || editUrl.trimmed.isEmpty)
-					.primaryButton()
+				Button {
+					saveEdit(conn)
+				} label: {
+					Text("Speichern").padding(.horizontal, DS.Space.lg)
+				}
+				.disabled(editSaving || editName.trimmed.isEmpty || editUrl.trimmed.isEmpty)
+				.primaryButton()
+				.fixedSize()
 				Button("Abbrechen") { cancelEdit() }
 					.buttonStyle(.bordered)
 					.disabled(editSaving)
@@ -1205,6 +1143,7 @@ private struct ConnectionsSection: View {
 
 	private func cancelEdit() {
 		editingId = nil
+		editPassword = ""
 		editError = nil
 	}
 
@@ -1227,16 +1166,17 @@ private struct ConnectionsSection: View {
 			if let err {
 				editError = err
 			} else {
-				editingId = nil
+				cancelEdit()
 				results.removeValue(forKey: conn.id)
+				await store.refresh()
 			}
 		}
 	}
 
 	// MARK: Löschen
 
-	private func confirmDelete() {
-		guard let conn = deleteCandidate, !deleting else { return }
+	private func confirmDelete(_ conn: ConnectionView) {
+		guard !deleting else { return }
 		deleting = true
 		Task {
 			let err = await store.deleteConnection(id: conn.id)
@@ -1246,33 +1186,33 @@ private struct ConnectionsSection: View {
 			errors.removeValue(forKey: conn.id)
 			if let err {
 				errors[conn.id] = err
+			} else {
+				await store.refresh()
 			}
 		}
 	}
 
 	// MARK: Hauptverbindung
 
-	/// Bestätigungstext für den Rollenwechsel (alt = bisherige Hauptverbindung).
 	@ViewBuilder
-	private var promoteMessage: some View {
-		if let new = primaryCandidate {
-			if let alt = store.connections.first(where: { $0.role == "primary" })?.name {
-				Text("Workflows und neue Einträge ohne Standardkalender kommen dann aus „\(new.name)“. Die Workflows von „\(alt)“ werden ausgeblendet, aber nicht gelöscht. Rückgängig: bei „\(alt)“ wieder „Zur Hauptverbindung machen“ wählen.")
-			} else {
-				Text("Workflows und neue Einträge ohne Standardkalender kommen dann aus „\(new.name)“.")
-			}
+	private func promoteMessage(_ connection: ConnectionView) -> some View {
+		if let previous = store.connections.first(where: { $0.role == "primary" }) {
+			Text("Workflows und neue Einträge ohne Standardkalender verwenden dann „\(connection.name)“. Die Workflows von „\(previous.name)“ werden ausgeblendet und sind nach einem erneuten Rollenwechsel wieder sichtbar.")
+		} else {
+			Text("Workflows und neue Einträge ohne Standardkalender verwenden dann „\(connection.name)“.")
 		}
 	}
 
-	/// Rollenwechsel bestätigen; ein Fehler landet unter der Verbindungskarte.
-	private func confirmPrimary() {
-		guard let conn = primaryCandidate else { return }
+	/// Rollenwechsel bestätigen; ein Fehler landet in der Verbindungskarte.
+	private func confirmPrimary(_ conn: ConnectionView) {
 		let id = conn.id
 		Task {
 			let err = await store.setPrimaryConnection(id)
 			primaryCandidate = nil
 			if let err {
 				errors[id] = err
+			} else {
+				await store.refresh()
 			}
 		}
 	}
@@ -1290,9 +1230,7 @@ private struct ConnectionsSection: View {
 						.foregroundStyle(DS.textPrimary)
 					Spacer()
 					Button {
-						showNew = false
-						newError = nil
-						newFormResult = nil
+						resetNewForm()
 					} label: {
 						Image(systemName: "xmark")
 					}
@@ -1334,11 +1272,16 @@ private struct ConnectionsSection: View {
 					ErrorBanner(message: err)
 				}
 				HStack(spacing: DS.Space.sm) {
-					Button("Speichern") { createConnection() }
-						.disabled(newSaving || newTesting
-						          || newName.trimmed.isEmpty || newUrl.trimmed.isEmpty
-						          || newUsername.trimmed.isEmpty || newPassword.isEmpty)
-						.primaryButton()
+					Button {
+						createConnection()
+					} label: {
+						Text("Speichern").padding(.horizontal, DS.Space.lg)
+					}
+					.disabled(newSaving || newTesting
+					          || newName.trimmed.isEmpty || newUrl.trimmed.isEmpty
+					          || newUsername.trimmed.isEmpty || newPassword.isEmpty)
+					.primaryButton()
+					.fixedSize()
 					Button {
 						testNewForm()
 					} label: {
@@ -1357,7 +1300,7 @@ private struct ConnectionsSection: View {
 					          || newPassword.isEmpty)
 				}
 			}
-			.padding(DS.Space.md)
+			.padding(DS.Space.lg)
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.dsCard()
 		} else {
@@ -1391,18 +1334,25 @@ private struct ConnectionsSection: View {
 			if let err {
 				newError = err
 			} else {
-				showNew = false
-				newName = ""
-				newUrl = ""
-				newUsername = ""
-				newPassword = ""
-				newPresetId = nil
-				newUsernameLabel = ""
-				newMakePrimary = false
-				newFormResult = nil
+				resetNewForm()
+				await store.refresh()
 			}
 		}
 	}
+
+	private func resetNewForm() {
+		showNew = false
+		newName = ""
+		newUrl = ""
+		newUsername = ""
+		newPassword = ""
+		newPresetId = nil
+		newUsernameLabel = ""
+		newMakePrimary = false
+		newError = nil
+		newFormResult = nil
+	}
+
 
 	/// Testet die Formularwerte, ohne sie zu speichern.
 	private func testNewForm() {
@@ -1425,26 +1375,9 @@ private struct ConnectionsSection: View {
 		presets = (try? await client.providerPresets()) ?? []
 	}
 
-	// MARK: Testen (bestehend)
+	// MARK: Testen
 
-	private func testButton(_ conn: ConnectionView) -> some View {
-		Button {
-			test(conn)
-		} label: {
-			if testing.contains(conn.id) {
-				HStack(spacing: DS.Space.xs) {
-					ProgressView().controlSize(.small)
-					Text("Teste…")
-				}
-			} else {
-				Text("Testen")
-			}
-		}
-		.buttonStyle(.bordered)
-		.disabled(testing.contains(conn.id))
-	}
-
-	/// Verbindung testen; Erfolg inline, Fehler als Banner unter der Karte.
+	/// Verbindung testen; Ergebnis und Fehler erscheinen in der Karte.
 	private func test(_ conn: ConnectionView) {
 		guard !testing.contains(conn.id) else { return }
 		testing.insert(conn.id)
@@ -1556,10 +1489,9 @@ private struct NotifySection: View {
 	@State private var prompt = ""
 	@State private var selectedCategories: Set<String> = []
 	@State private var seeded = false
-
-	// „Komplette Webhook-URL einfügen" → URL + Token aufteilen.
-	@State private var importUrl = ""
-	@State private var importError: String?
+	@State private var loading = false
+	@State private var categoriesLoaded = false
+	@State private var showSendConfirm = false
 
 	@State private var saving = false
 	@State private var saveError: String?
@@ -1574,113 +1506,48 @@ private struct NotifySection: View {
 	/// Zeitfeld wird nur für tägliche/wöchentliche Läufe benötigt.
 	private var showsTime: Bool { frequency == .daily || frequency == .weekly }
 
+	private var working: Bool { saving || testingSend || sendingNow }
+
+	private var savedTarget: String? {
+		guard store.notifyError == nil, !loading,
+		      let notify = store.notify, notify.hasToken,
+		      let url = notify.url, validWebhookURL(url)
+		else { return nil }
+		return url
+	}
+
+	private var testTarget: String? {
+		guard validWebhookURL(url.trimmed) else { return nil }
+		return url.trimmed
+	}
+
+	private var canSendNow: Bool {
+		guard !working, seeded, let notify = store.notify, let savedTarget else { return false }
+		return token.isEmpty && url == savedTarget &&
+			frequency == notify.frequency && time == notify.time && weekday == notify.weekday &&
+			intervalHours == notify.intervalHours && prompt == notify.prompt &&
+			selectedCategories == Set(notify.categories)
+	}
+
+	private func validWebhookURL(_ value: String) -> Bool {
+		guard let parts = URLComponents(string: value),
+		      let host = parts.host, !host.isEmpty else { return false }
+		return parts.scheme?.lowercased() == "https" || parts.scheme?.lowercased() == "http"
+	}
+
 	var body: some View {
-		SettingsSectionCard(title: "Aufgaben-Benachrichtigungen") {
-			if let notify = store.notify {
-				headerRow(notify)
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					Text("Komplette Webhook-URL einfügen")
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.textSecondary)
-					HStack(spacing: DS.Space.sm) {
-						TextField("https://…/webhook/a1b2c3d4", text: $importUrl)
-							.autocorrectionDisabled()
-						Button("Aufteilen") { splitWebhookURL() }
-							.buttonStyle(.bordered)
-							.disabled(importUrl.trimmed.isEmpty)
-					}
-					Text("Am einfachsten: die ganze URL vom Dienst einfügen — Horizont trennt sie automatisch in Adresse und Zugriffsschlüssel.")
-						.font(.caption)
-						.foregroundStyle(DS.textSecondary)
-					if let err = importError {
-						Text(err).font(.caption).foregroundStyle(DS.danger)
-					}
+		SettingsSectionCard(title: "Webhook für Aufgaben") {
+			if let error = store.notifyError {
+				ErrorBanner(message: error, retry: { Task { await loadNotify() } })
+			} else if let notify = store.notify, seeded, !loading {
+				Group {
+					addressField
+					tokenField(notify)
+					messageField
+					categoriesField
+					scheduleField
 				}
-
-				Picker("Frequenz", selection: $frequency) {
-					Text("Aus").tag(NotifyFrequency.manual)
-					Text("Täglich").tag(NotifyFrequency.daily)
-					Text("Wöchentlich").tag(NotifyFrequency.weekly)
-					Text("Intervall").tag(NotifyFrequency.interval)
-				}
-				.pickerStyle(.segmented)
-				.labelsHidden()
-
-				if showsTime {
-					VStack(alignment: .leading, spacing: DS.Space.xs) {
-						Text("Sendezeit")
-							.font(DS.Typo.metaStrong)
-							.foregroundStyle(DS.textSecondary)
-						TextField("Zeit (HH:MM)", text: $time)
-							.frame(maxWidth: 140)
-							.autocorrectionDisabled()
-						if !isValidTime(time) {
-							Text("Format: HH:MM (z. B. 07:30)")
-								.font(.caption)
-								.foregroundStyle(DS.danger)
-						}
-					}
-				}
-
-				if frequency == .weekly {
-					Picker("Wochentag", selection: $weekday) {
-						ForEach(0..<7, id: \.self) { idx in
-							Text(weekdayNames[idx]).tag(idx)
-						}
-					}
-				}
-
-				if frequency == .interval {
-					Stepper("\(intervalHours) Stunden", value: $intervalHours, in: 1...23)
-				}
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					Text("Webhook-URL")
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.textSecondary)
-					TextField("https://…", text: $url)
-						.autocorrectionDisabled()
-					Text("Adresse des Dienstes, der die Nachrichten empfängt — alles direkt vor dem Zugriffsschlüssel.")
-						.font(.caption)
-						.foregroundStyle(DS.textSecondary)
-				}
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					Text("Zugriffsschlüssel (Token)")
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.textSecondary)
-					SecureField(notify.hasToken
-					            ? "Gespeichert — leer lassen, um ihn zu behalten"
-					            : "Der geheime Teil am Ende der Webhook-URL",
-					            text: $token)
-						.autocorrectionDisabled()
-					Text(notify.hasToken
-					      ? "Ein Zugriffsschlüssel ist gespeichert — neu ausfüllen, um ihn zu ersetzen."
-					      : "Noch kein Zugriffsschlüssel — du bekommst ihn zusammen mit der Webhook-URL.")
-						.font(.caption)
-						.foregroundStyle(DS.textSecondary)
-				}
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					Text("Nachricht ({{body}} = Aufgaben, {{stand}} = Stand)")
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.textSecondary)
-					TextField("Prompt", text: $prompt, axis: .vertical)
-						.lineLimit(3)
-						.autocorrectionDisabled()
-				}
-
-				VStack(alignment: .leading, spacing: DS.Space.sm) {
-					Text("Kategorien")
-						.font(DS.Typo.metaStrong)
-						.foregroundStyle(DS.textSecondary)
-					FlowLayout(spacing: DS.Space.sm) {
-						ForEach(store.categories, id: \.name) { cat in
-							categoryChip(cat)
-						}
-					}
-				}
+				.disabled(working)
 
 				if let err = saveError {
 					ErrorBanner(message: err)
@@ -1714,68 +1581,185 @@ private struct NotifySection: View {
 						.foregroundStyle(DS.textTertiary)
 				}
 
-				HStack(spacing: DS.Space.sm) {
-					Button("Speichern") { save() }
-						.disabled(saving || (showsTime && !isValidTime(time)))
-						.primaryButton()
-					// Verschickt die echten offenen Tasks (unabhängig von der Automatik).
-					Button {
-						sendNow()
-					} label: {
-						if sendingNow {
-							HStack(spacing: DS.Space.xs) {
-								ProgressView().controlSize(.small)
-								Text("Sende…")
-							}
-						} else {
-							Text("Jetzt senden")
-						}
-					}
-					.buttonStyle(.bordered)
-					.disabled(sendingNow || notify.url == nil || !notify.hasToken)
-					// Testet den Webhook mit den Werten aus dem Formular.
-					Button {
-						sendTest()
-					} label: {
-						if testingSend {
-							HStack(spacing: DS.Space.xs) {
-								ProgressView().controlSize(.small)
-								Text("Sende…")
-							}
-						} else {
-							Text("Testnachricht senden")
-						}
-					}
-					.buttonStyle(.bordered)
-					.disabled(testingSend)
+				Button {
+					save()
+				} label: {
+					Text(saving ? "Wird gespeichert …" : "Speichern")
+						.padding(.horizontal, DS.Space.lg)
 				}
+				.disabled(working || !categoriesLoaded || store.categoriesError != nil ||
+				          (showsTime && !isValidTime(time)))
+				.primaryButton()
+				.fixedSize()
+
+				Divider()
+
+				LabeledContent("Testziel", value: testTarget ?? "Keine gültige Adresse")
+				Button(testingSend ? "Wird gesendet …" : "Testnachricht senden") { sendTest() }
+					.disabled(working || testTarget == nil ||
+					          (token.trimmed.isEmpty && !notify.hasToken))
+
+				LabeledContent("Gespeichertes Versandziel", value: savedTarget ?? "Kein Ziel eingerichtet")
+				if savedTarget != nil && !canSendNow && !working {
+					Text("Speichere die Änderungen, um offene Aufgaben zu senden.")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+				Button(sendingNow ? "Wird gesendet …" : "Offene Aufgaben jetzt senden…") {
+					showSendConfirm = true
+				}
+				.disabled(!canSendNow)
 			} else {
-				// Dezenter Ladezustand, bis store.notify vorhanden ist.
-				HStack(spacing: DS.Space.sm) {
-					ProgressView().controlSize(.small)
-					Text("Lädt Konfiguration…")
-						.font(.callout)
-						.foregroundStyle(DS.textSecondary)
-				}
+				SettingsLoading("Webhook wird geladen …")
 			}
 		}
 		.task {
-			// Erst seeden (Werte sofort sichtbar), dann Kategorien nachladen.
-			if store.notify == nil { await store.loadNotify() }
-			if let notify = store.notify, !seeded {
-				seed(from: notify)
-			}
-			await store.loadCategories()
+			await loadNotify()
+			await loadCategories()
+		}
+		.alert("Offene Aufgaben senden?", isPresented: $showSendConfirm, presenting: savedTarget) { target in
+			Button("Abbrechen", role: .cancel) {}
+			Button("Senden") { sendNow(to: target) }
+		} message: { target in
+			Text("Empfänger: \(target)")
 		}
 	}
 
-	/// Token-Status und Frequenz-Kurzinfo über dem Formular.
-	private func headerRow(_ notify: NotifyConfigView) -> some View {
-		HStack(spacing: DS.Space.sm) {
-			Chip(text: notify.hasToken ? "Token gesetzt" : "Kein Token",
-			     color: notify.hasToken ? DS.success : DS.textSecondary,
-			     systemImage: "key.fill")
-			Spacer(minLength: DS.Space.sm)
+	private func loadNotify() async {
+		guard !loading else { return }
+		loading = true
+		defer { loading = false }
+		await store.loadNotify()
+		if let notify = store.notify, store.notifyError == nil, !seeded {
+			seed(from: notify)
+		}
+	}
+
+	private func loadCategories() async {
+		categoriesLoaded = false
+		await store.loadCategories()
+		categoriesLoaded = store.categoriesError == nil && !Task.isCancelled
+	}
+
+	// MARK: Formularfelder
+
+	private var addressField: some View {
+		VStack(alignment: .leading, spacing: DS.Space.xs) {
+			Text("Webhook-URL")
+				.font(DS.Typo.metaStrong)
+				.foregroundStyle(DS.textSecondary)
+			TextField("https://…", text: $url)
+				.autocorrectionDisabled()
+			if let parts = splitSuggestion {
+				Button("Zugriffsschlüssel aus der Adresse übernehmen") {
+					url = parts.url
+					token = parts.token
+				}
+				.buttonStyle(.bordered)
+				.controlSize(.small)
+			}
+			Text("Adresse des Dienstes, der die Nachrichten empfängt — alles direkt vor dem Zugriffsschlüssel.")
+				.font(.caption)
+				.foregroundStyle(DS.textSecondary)
+		}
+	}
+
+	private func tokenField(_ notify: NotifyConfigView) -> some View {
+		VStack(alignment: .leading, spacing: DS.Space.xs) {
+			Text("Zugriffsschlüssel (Token)")
+				.font(DS.Typo.metaStrong)
+				.foregroundStyle(DS.textSecondary)
+			SecureField(notify.hasToken
+			            ? "Gespeichert — leer lassen, um ihn zu behalten"
+			            : "Der geheime Teil am Ende der Webhook-URL",
+			            text: $token)
+				.autocorrectionDisabled()
+			Text(notify.hasToken
+			      ? "Ein Zugriffsschlüssel ist gespeichert — neu ausfüllen, um ihn zu ersetzen."
+			      : "Noch kein Zugriffsschlüssel — du bekommst ihn zusammen mit der Webhook-URL.")
+				.font(.caption)
+				.foregroundStyle(DS.textSecondary)
+		}
+	}
+
+	private var messageField: some View {
+		VStack(alignment: .leading, spacing: DS.Space.xs) {
+			Text("Nachricht ({{body}} = Aufgaben, {{stand}} = Stand)")
+				.font(DS.Typo.metaStrong)
+				.foregroundStyle(DS.textSecondary)
+			TextField("z. B. Deine offenen Aufgaben (Stand {{stand}}): {{body}}",
+			          text: $prompt, axis: .vertical)
+				.lineLimit(3)
+				.autocorrectionDisabled()
+		}
+	}
+
+	private var categoriesField: some View {
+		VStack(alignment: .leading, spacing: DS.Space.sm) {
+			Text("Kategorien")
+				.font(DS.Typo.metaStrong)
+				.foregroundStyle(DS.textSecondary)
+			if let error = store.categoriesError {
+				ErrorBanner(message: error, retry: { Task { await loadCategories() } })
+			} else if !categoriesLoaded {
+				SettingsLoading("Kategorien werden geladen …")
+			} else if store.categories.isEmpty {
+				Text("Keine Kategorien vorhanden.").foregroundStyle(.secondary)
+			} else {
+				FlowLayout(spacing: DS.Space.sm) {
+					ForEach(store.categories, id: \.name) { cat in
+						categoryChip(cat)
+					}
+				}
+			}
+		}
+	}
+
+	private var scheduleField: some View {
+		VStack(alignment: .leading, spacing: DS.Space.sm) {
+			Text("Automatisch senden")
+				.font(DS.Typo.metaStrong)
+				.foregroundStyle(DS.textSecondary)
+			Picker("Automatisch senden", selection: $frequency) {
+				Text("Aus").tag(NotifyFrequency.manual)
+				Text("Täglich").tag(NotifyFrequency.daily)
+				Text("Wöchentlich").tag(NotifyFrequency.weekly)
+				Text("Intervall").tag(NotifyFrequency.interval)
+			}
+			.pickerStyle(.segmented)
+			.labelsHidden()
+
+			if showsTime {
+				sendTimeField
+			}
+
+			if frequency == .weekly {
+				Picker("Wochentag", selection: $weekday) {
+					ForEach(0..<7, id: \.self) { idx in
+						Text(weekdayNames[idx]).tag(idx)
+					}
+				}
+			}
+
+			if frequency == .interval {
+				Stepper("\(intervalHours) Stunden", value: $intervalHours, in: 1...23)
+			}
+		}
+	}
+
+	private var sendTimeField: some View {
+		VStack(alignment: .leading, spacing: DS.Space.xs) {
+			Text("Sendezeit")
+				.font(DS.Typo.metaStrong)
+				.foregroundStyle(DS.textSecondary)
+			TextField("Zeit (HH:MM)", text: $time)
+				.frame(maxWidth: 140)
+				.autocorrectionDisabled()
+			if !isValidTime(time) {
+				Text("Format: HH:MM (z. B. 07:30)")
+					.font(.caption)
+					.foregroundStyle(DS.danger)
+			}
 		}
 	}
 
@@ -1823,7 +1807,11 @@ private struct NotifySection: View {
 
 	/// Speichern über store.saveNotify; Erfolg = grüner Hinweistext, Fehler = Banner.
 	private func save() {
-		guard !saving else { return }
+		guard !working, categoriesLoaded, store.categoriesError == nil else { return }
+		if !url.trimmed.isEmpty && !validWebhookURL(url.trimmed) {
+			saveError = "Bitte eine gültige Webhook-Adresse angeben."
+			return
+		}
 		let cats = store.categories
 			.filter { selectedCategories.contains($0.name) }
 			.map(\.name)
@@ -1851,7 +1839,7 @@ private struct NotifySection: View {
 			if let err {
 				saveError = err
 			} else {
-				token = ""
+				if let notify = store.notify { seed(from: notify) }
 				savedFlash = true
 				DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
 					savedFlash = false
@@ -1862,7 +1850,7 @@ private struct NotifySection: View {
 
 	/// Testversand mit den aktuellen Formularwerten (leere Werte: gespeicherte Config).
 	private func sendTest() {
-		guard !testingSend else { return }
+		guard !working, let testTarget else { return }
 		if token.trimmed.isEmpty, store.notify?.hasToken != true {
 			testResult = NotifyTestResult(ok: false, error: "Bitte zuerst einen Token angeben.")
 			return
@@ -1870,18 +1858,17 @@ private struct NotifySection: View {
 		testingSend = true
 		savedFlash = false
 		testResult = nil
-		let u = url.trimmed
 		let tk = token.trimmed
 		let pr = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
 		Task {
-			testResult = await store.sendNotifyTest(url: u, token: tk, prompt: pr)
+			testResult = await store.sendNotifyTest(url: testTarget, token: tk, prompt: pr)
 			testingSend = false
 		}
 	}
 
 	/// „Jetzt senden": echte offene Tasks über die gespeicherte Config verschicken.
-	private func sendNow() {
-		guard !sendingNow else { return }
+	private func sendNow(to target: String) {
+		guard canSendNow, savedTarget == target else { return }
 		sendingNow = true
 		sendResult = nil
 		Task {
@@ -1890,24 +1877,18 @@ private struct NotifySection: View {
 		}
 	}
 
-	/// Komplette Webhook-URL in Adresse + Token am letzten Pfad-Segment aufteilen.
-	private func splitWebhookURL() {
-		importError = nil
-		var s = importUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+	/// Vollständige Webhook-URL am letzten Pfad-Segment in Adresse + Token
+	/// aufteilen; nil, wenn sich kein Schlüssel erkennen lässt. Nicht für die
+	/// gespeicherte Adresse und nicht, wenn schon ein Schlüssel eingetragen ist.
+	private var splitSuggestion: (url: String, token: String)? {
+		guard token.isEmpty, url != (store.notify?.url ?? "") else { return nil }
+		var s = url.trimmed
 		while s.hasSuffix("/") { s.removeLast() }
-		guard let slash = s.lastIndex(of: "/"), slash != s.startIndex else {
-			importError = "Bitte die vollständige Webhook-URL einfügen."
-			return
-		}
+		guard let slash = s.lastIndex(of: "/"), slash != s.startIndex else { return nil }
 		let head = String(s[..<slash])
 		let tail = String(s[s.index(after: slash)...])
-		guard head.hasPrefix("http"), !tail.isEmpty else {
-			importError = "Bitte die vollständige Webhook-URL einfügen."
-			return
-		}
-		url = head
-		token = tail
-		importUrl = ""
+		guard validWebhookURL(head), !tail.isEmpty else { return nil }
+		return (head, tail)
 	}
 
 	/// Detailzeile für Ergebnis-Banner: „HTTP 200 · Ergebnis: accepted".
@@ -1933,6 +1914,7 @@ private struct MacNotifySection: View {
 	@State private var engine = ReminderEngine.shared
 	@State private var s = MacNotifyStore.load()
 	@State private var busy = false
+	@State private var categoriesLoaded = false
 	@State private var result: (ok: Bool, text: String, detail: String?)?
 
 	/// Vorlauf-Abstufungen für Terminerinnerungen (Minuten).
@@ -1986,18 +1968,19 @@ private struct MacNotifySection: View {
 				Toggle("Ton abspielen", isOn: $s.sound)
 					.font(.callout)
 
-				filterBlock(
-					title: "Nur diese Kalender",
-					hint: "Nichts ausgewählt heißt: alle Kalender.",
-					available: store.calendars.map { ($0.name, Color(hex: $0.color)) },
-					selection: $s.calendars
-				)
-				filterBlock(
-					title: "Nur diese Kategorien",
-					hint: "Gilt für Aufgaben. Nichts ausgewählt heißt: alle Kategorien.",
-					available: store.categories.map { ($0.name, Color(hex: $0.color)) },
-					selection: $s.categories
-				)
+				calendarFilter
+				if let error = store.categoriesError {
+					ErrorBanner(message: error, retry: { Task { await loadCategories() } })
+				} else if !categoriesLoaded {
+					SettingsLoading("Kategorien werden geladen …")
+				} else {
+					filterBlock(
+						title: "Nur diese Kategorien",
+						hint: "Gilt für Aufgaben. Ohne Auswahl gelten alle Kategorien.",
+						available: store.categories.map { ($0.name, $0.name, Color(hex: $0.color)) },
+						selection: $s.categories
+					)
+				}
 			}
 
 			if let err = notifier.lastError {
@@ -2008,27 +1991,19 @@ private struct MacNotifySection: View {
 			}
 
 			HStack(spacing: DS.Space.sm) {
-				Button {
-					run(.test)
-				} label: {
-					if busy {
-						HStack(spacing: DS.Space.xs) {
-							ProgressView().controlSize(.small)
-							Text("Sende…")
-						}
-					} else {
-						Text("Test melden")
-					}
-				}
-				.buttonStyle(.bordered)
-				.disabled(busy)
-
-				Menu("Vorschau") {
+				Menu("Testen") {
+					Button("Test melden") { run(.test) }
+					Divider()
 					Button("Nächster Termin") { run(.event) }
 					Button("Tagesplan") { run(.dayPlan) }
 					Button("Überfällige Aufgaben") { run(.overdue) }
 				}
+				.fixedSize()
 				.disabled(busy)
+
+				if busy {
+					SettingsLoading("Sende…")
+				}
 
 				Spacer(minLength: DS.Space.sm)
 
@@ -2045,15 +2020,51 @@ private struct MacNotifySection: View {
 				.font(DS.Typo.meta)
 				.foregroundStyle(DS.textTertiary)
 		}
-		.task {
-			await Notifier.shared.refresh()
-			if !store.calendarsLoaded { await store.loadCalendars() }
-			if store.categories.isEmpty { await store.loadCategories() }
-		}
-		.onChange(of: s) { _, new in
+		.task { await Notifier.shared.refresh() }
+		.task { await loadCalendars() }
+		.task { await loadCategories() }
+		.onChange(of: store.calendars) { _, _ in migrateCalendars() }
+		.onChange(of: s) { old, new in
 			MacNotifyStore.save(new)
-			// Erster Einschalt-Moment: Systemdialog holen (passiert nur einmal).
-			if new.master { Task { await Notifier.shared.ensurePermission() } }
+			if !old.master && new.master { Task { await Notifier.shared.ensurePermission() } }
+		}
+	}
+
+	private func loadCalendars() async {
+		await store.loadCalendars()
+		migrateCalendars()
+	}
+
+	private func migrateCalendars() {
+		guard store.calendarsLoaded, store.calendarsError == nil else { return }
+		s.migrateCalendars(store.calendars)
+	}
+
+	private func loadCategories() async {
+		categoriesLoaded = false
+		await store.loadCategories()
+		categoriesLoaded = store.categoriesError == nil && !Task.isCancelled
+	}
+
+	@ViewBuilder
+	private var calendarFilter: some View {
+		if let error = store.calendarsError {
+			ErrorBanner(message: error, retry: { Task { await loadCalendars() } })
+		} else if !store.calendarsLoaded {
+			SettingsLoading("Kalender werden geladen …")
+		} else {
+			let available = store.calendars.map { calendar in
+				let source = store.connections.first { $0.id == calendar.connectionId }?.name
+					?? calendar.connectionName ?? "Unbekannte Quelle"
+				return (calendar.id, "\(calendar.name) · \(source)",
+				        Color(hex: calendar.colorOverride ?? calendar.color))
+			}
+			filterBlock(
+				title: "Nur diese Kalender",
+				hint: "Ohne Auswahl gelten alle Kalender.",
+				available: available,
+				selection: Binding(get: { Array(s.calendars) }, set: { s.calendars = .init($0) })
+			)
 		}
 	}
 
@@ -2152,29 +2163,33 @@ private struct MacNotifySection: View {
 
 	/// Chip-Zeile zum Einschränken von Kalendern/Kategorien (leer = alles).
 	private func filterBlock(title: String, hint: String,
-	                         available: [(name: String, color: Color)],
+	                         available: [(id: String, name: String, color: Color)],
 	                         selection: Binding<[String]>) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
 			Text(title)
 				.font(DS.Typo.metaStrong)
 				.foregroundStyle(DS.textSecondary)
 			if available.isEmpty {
-				Text("Noch keine Einträge geladen.")
+				Text("Keine Einträge vorhanden.")
 					.font(.caption)
 					.foregroundStyle(DS.textTertiary)
 			} else {
 				FlowLayout(spacing: DS.Space.sm) {
-					ForEach(available, id: \.name) { item in
+					ForEach(available, id: \.id) { item in
 						filterChip(item.name, color: item.color,
-						           on: selection.wrappedValue.contains(item.name)) {
-							if selection.wrappedValue.contains(item.name) {
-								selection.wrappedValue.removeAll { $0 == item.name }
+						           on: selection.wrappedValue.contains(item.id)) {
+							if selection.wrappedValue.contains(item.id) {
+								selection.wrappedValue.removeAll { $0 == item.id }
 							} else {
-								selection.wrappedValue.append(item.name)
+								selection.wrappedValue.append(item.id)
 							}
 						}
 					}
 				}
+			}
+			if !selection.wrappedValue.isEmpty {
+				Button("Auswahl aufheben") { selection.wrappedValue = [] }
+					.buttonStyle(.borderless)
 			}
 			Text(hint)
 				.font(.caption)
@@ -2204,7 +2219,7 @@ private struct MacNotifySection: View {
 
 	// MARK: Aktionen
 
-	/// Eine der Meldungen sofort senden (Knopf „Test melden" / „Vorschau").
+	/// Eine der Meldungen sofort senden (Menü „Testen").
 	private func run(_ kind: ReminderEngine.Preview) {
 		guard !busy else { return }
 		busy = true
@@ -2243,12 +2258,11 @@ private struct MacNotifySection: View {
 private struct CategoriesSection: View {
 	@Environment(AppStore.self) private var store
 
-	/// Arbeitskopie (identifiziert über den aktuellen Namen).
-	@State private var rows: [TaskCategory] = []
-	@State private var seeded = false
+	let edits: SettingsCategoryEdits
+	@State private var loaded = false
+	@State private var loading = false
 
-	/// Entprellter Speicher-Task pro Kategorie (Farbänderungen).
-	@State private var colorSaves: [String: Task<Void, Never>] = [:]
+	private var rows: [TaskCategory] { edits.draft ?? store.categories }
 
 	/// Umbenennen-Draft + Fehler pro Kategorie.
 	@State private var renameDrafts: [String: String] = [:]
@@ -2259,60 +2273,21 @@ private struct CategoriesSection: View {
 	@State private var newColor = Color(nsColor: .systemTeal)
 	@State private var addError: String?
 
-	@State private var saveError: String?
 	@State private var showResetConfirm = false
 
 	var body: some View {
 		SettingsSectionCard(title: "Aufgaben-Kategorien") {
-			Text("Hier benennst und einfärbst du die Kategorien, die du deinen Aufgaben geben kannst — z. B. „Schule“, „Privat“ oder „Garten“. Die Kategorie wird direkt in der Aufgabe gespeichert.")
-				.font(.callout)
-				.foregroundStyle(DS.textSecondary)
-
-			if rows.isEmpty {
-				Text("Keine Kategorien — lege unten eine an.")
-					.font(.callout)
-					.foregroundStyle(DS.textSecondary)
-			} else {
-				VStack(spacing: DS.Space.sm) {
-					ForEach(rows, id: \.name) { cat in
-						categoryRow(cat)
-					}
-				}
+			if let error = store.categoriesError {
+				ErrorBanner(message: error, retry: { Task { await loadCategories() } })
+			} else if !loaded || loading {
+				SettingsLoading("Kategorien werden geladen …")
 			}
-
-			Divider()
-
-			HStack(spacing: DS.Space.sm) {
-				ColorPicker("", selection: $newColor)
-					.labelsHidden()
-				TextField("Neue Kategorie (z. B. Garten)", text: $newName)
-					.onSubmit { addCategory() }
-				Button("Hinzufügen") { addCategory() }
-					.buttonStyle(.bordered)
-					.disabled(TaskCategories.normalize(newName) == nil)
-			}
-			if let err = addError {
-				Text(err).font(.caption).foregroundStyle(DS.danger)
-			}
-			if let err = saveError {
-				ErrorBanner(message: err)
-			}
-
-			HStack {
-				Spacer()
-				Button("Standard herstellen") { showResetConfirm = true }
-					.buttonStyle(.bordered)
+			if loaded || edits.draft != nil {
+				categoryForm
+					.disabled(loading || (store.categoriesError != nil && edits.draft == nil))
 			}
 		}
-		.task {
-			guard !seeded else { return }
-			await store.loadCategories()
-			rows = store.categories
-			seeded = true
-		}
-		.onDisappear {
-			colorSaves.values.forEach { $0.cancel() }
-		}
+		.task { await loadCategories() }
 		.confirmationDialog(
 			"Standard-Kategorien wiederherstellen?",
 			isPresented: $showResetConfirm,
@@ -2321,6 +2296,44 @@ private struct CategoriesSection: View {
 			Button("Standard herstellen") { restoreDefaults() }
 		} message: {
 			Text("Alle eigenen Kategorien werden durch Hoch, Schule und Niedrig ersetzt.")
+		}
+	}
+
+	private func loadCategories() async {
+		guard !loading else { return }
+		loading = true
+		defer { loading = false }
+		await edits.waitForSave()
+		await store.loadCategories()
+		loaded = store.categoriesError == nil && !Task.isCancelled
+	}
+
+	@ViewBuilder
+	private var categoryForm: some View {
+		if rows.isEmpty {
+			Text("Keine Kategorien vorhanden.").foregroundStyle(.secondary)
+		}
+		ForEach(rows, id: \.name) { categoryRow($0) }
+		Divider()
+
+		HStack(spacing: DS.Space.sm) {
+			ColorPicker("Farbe der neuen Kategorie", selection: $newColor)
+				.labelsHidden()
+			TextField("Neue Kategorie", text: $newName)
+				.onSubmit { addCategory() }
+			Button("Hinzufügen") { addCategory() }
+				.disabled(TaskCategories.normalize(newName) == nil)
+		}
+		if let error = addError {
+			Text(error).font(.caption).foregroundStyle(DS.danger)
+		}
+		if let error = edits.error {
+			ErrorBanner(message: error, retry: { edits.retry(in: store) })
+		}
+		HStack {
+			if edits.saving { SettingsLoading("Wird gespeichert …") }
+			Spacer()
+			Button("Standard wiederherstellen…") { showResetConfirm = true }
 		}
 	}
 
@@ -2387,20 +2400,12 @@ private struct CategoriesSection: View {
 			set: { newValue in
 				guard let i = rows.firstIndex(where: { $0.name == cat.name }) else { return }
 				let hex = hexString(from: newValue) ?? rows[i].color
-				rows[i] = TaskCategory(name: rows[i].name, color: hex)
-				scheduleColorSave()
+				guard rows[i].color != hex else { return }
+				var updated = rows
+				updated[i] = TaskCategory(name: cat.name, color: hex)
+				edits.save(updated, in: store)
 			}
 		)
-	}
-
-	private func scheduleColorSave() {
-		colorSaves["_"]?.cancel()
-		colorSaves["_"] = Task {
-			do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-			guard !Task.isCancelled else { return }
-			if let err = await store.saveCategories(rows) { saveError = err }
-			colorSaves["_"] = nil
-		}
 	}
 
 	private func commitRename(of cat: TaskCategory) {
@@ -2416,11 +2421,11 @@ private struct CategoriesSection: View {
 			return
 		}
 		guard let i = rows.firstIndex(where: { $0.name == cat.name }) else { return }
-		let color = rows[i].color
-		rows[i] = TaskCategory(name: normalized, color: color)
+		var updated = rows
+		updated[i] = TaskCategory(name: normalized, color: rows[i].color)
 		renameDrafts[cat.name] = nil
 		rowErrors[cat.name] = nil
-		saveAll()
+		edits.save(updated, in: store)
 	}
 
 	private func addCategory() {
@@ -2433,68 +2438,113 @@ private struct CategoriesSection: View {
 			return
 		}
 		guard let hex = hexString(from: newColor) else { return }
-		rows.append(TaskCategory(name: normalized, color: hex))
 		newName = ""
 		addError = nil
-		saveAll()
+		edits.save(rows + [TaskCategory(name: normalized, color: hex)], in: store)
 	}
 
 	/// Kategorie löschen; bestehende Aufgaben behalten ihren Kategorienamen (ohne Farbe).
 	private func deleteCategory(_ cat: TaskCategory) {
-		colorSaves.values.forEach { $0.cancel() }
-		rows.removeAll { $0.name == cat.name }
 		renameDrafts[cat.name] = nil
 		rowErrors[cat.name] = nil
-		saveAll()
+		edits.save(rows.filter { $0.name != cat.name }, in: store)
 	}
 
 	private func restoreDefaults() {
-		colorSaves.values.forEach { $0.cancel() }
-		rows = TaskCategories.defaults
 		renameDrafts = [:]
 		rowErrors = [:]
-		saveAll()
+		edits.save(TaskCategories.defaults, in: store)
+	}
+}
+
+@MainActor
+@Observable
+private final class SettingsCategoryEdits {
+	private(set) var draft: [TaskCategory]?
+	private(set) var error: String?
+	private var revision = 0
+	private var saveTask: Task<Void, Never>?
+
+	var saving: Bool { saveTask != nil }
+
+	func waitForSave() async {
+		await saveTask?.value
 	}
 
-	private func saveAll() {
-		Task {
-			if let err = await store.saveCategories(rows) { saveError = err }
+	func retry(in store: AppStore) {
+		if let draft { save(draft, in: store) }
+	}
+
+	/// Schreibt Änderungen in der Reihenfolge ihrer Eingabe. Während eines
+	/// laufenden Requests genügt danach der zuletzt bearbeitete Stand.
+	func save(_ rows: [TaskCategory], in store: AppStore) {
+		draft = rows
+		error = nil
+		revision += 1
+		guard saveTask == nil else { return }
+		saveTask = Task {
+			defer { saveTask = nil }
+			while let rows = draft {
+				let savingRevision = revision
+				let failure = await store.saveCategories(rows)
+				guard savingRevision == revision else { continue }
+				if let failure {
+					error = failure
+				} else {
+					draft = nil
+				}
+				return
+			}
 		}
 	}
 }
 
 // MARK: – API-Token
 
-/// API-Token für externe Programme (MCP): erzeugen, einmalig anzeigen, ablehnen.
+@MainActor
+@Observable
+private final class SettingsTokenVisit {
+	var active: UUID?
+	var busy = false
+	var statusLoaded = false
+}
+
 private struct ApiTokenSection: View {
 	@Environment(AppStore.self) private var store
+	@Environment(AuthStore.self) private var auth
+	let visit: SettingsTokenVisit
 
-	@State private var busy = false
+	@State private var visitID = UUID()
+	@State private var loading = false
+	private var busy: Bool { visit.busy }
+	private var status: ApiTokenView? {
+		!loading && !busy && visit.statusLoaded && store.apiTokenError == nil ? store.apiToken : nil
+	}
 	@State private var actionError: String?
 	@State private var showGenerateConfirm = false
 	@State private var showRevokeConfirm = false
 	@State private var copiedFlash = false
 
 	var body: some View {
-		SettingsSectionCard(title: "API-Token (für externe Zugriffe)") {
-			Text("Mit diesem Token können externe Programme — z. B. ein Assistenz-/Automatisierungs-Tool über den mitgelieferten MCP-Server — auf deine Termine und Aufgaben zugreifen. Der Token funktioniert wie ein Passwort (Header „Authorization: Bearer <token>“).")
+		SettingsSectionCard(title: "API-Token") {
+			Text("Erlaubt externen Programmen wie dem MCP-Server den Zugriff auf Termine und Aufgaben.")
 				.font(.callout)
-				.foregroundStyle(DS.textSecondary)
-
-			if let info = store.apiToken {
-				if info.hasToken {
-					Text(statusLine(info))
-						.font(.caption)
-						.foregroundStyle(DS.textSecondary)
-				} else {
-					Text("Noch kein Token erstellt.")
-						.font(.caption)
-						.foregroundStyle(DS.textSecondary)
-				}
+				.foregroundStyle(.secondary)
+			if busy {
+				SettingsLoading("API-Zugang wird geändert …")
+			} else if loading {
+				SettingsLoading("API-Token-Status wird geladen …")
+			} else if let error = store.apiTokenError {
+				ErrorBanner(message: error, retry: { Task { await loadStatus() } })
+			} else if let status {
+				Text(status.hasToken ? statusLine(status) : "Noch kein API-Token erstellt.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			} else {
+				SettingsLoading("API-Token-Status wird geladen …")
 			}
-
 			// Klartext gibt es nur einmal — direkt nach dem Erzeugen.
-			if let token = store.newApiToken {
+			if visit.active == visitID, let token = store.newApiToken {
 				VStack(alignment: .leading, spacing: DS.Space.sm) {
 					Text("Neuer Token — wird nur einmal angezeigt, jetzt kopieren:")
 						.font(.caption)
@@ -2533,60 +2583,60 @@ private struct ApiTokenSection: View {
 				ErrorBanner(message: err)
 			}
 
-			HStack(spacing: DS.Space.sm) {
-				Button {
-					if store.apiToken?.hasToken == true {
-						showGenerateConfirm = true
+			if let status {
+				HStack(spacing: DS.Space.sm) {
+					if status.hasToken {
+						Button("Token ersetzen…") { showGenerateConfirm = true }
+						Button("Token widerrufen…", role: .destructive) { showRevokeConfirm = true }
 					} else {
-						generateToken()
+						Button("Token erzeugen") { generateToken(replacing: false) }
 					}
-				} label: {
-					generateLabel
-				}
-				.disabled(busy)
-				if store.apiToken?.hasToken == true {
-					Button("Token ablehnen", role: .destructive) { showRevokeConfirm = true }
-						.buttonStyle(.bordered)
-						.disabled(busy)
 				}
 			}
 		}
-		.task {
-			if store.apiToken == nil { await store.loadApiToken() }
+		.onAppear {
+			visit.active = visitID
+			if !busy { visit.statusLoaded = false }
+			store.newApiToken = nil
 		}
+		.onDisappear {
+			if visit.active == visitID {
+				visit.active = nil
+				store.newApiToken = nil
+			}
+		}
+		.task { await loadStatus() }
 		.confirmationDialog(
 			"Den aktuellen Token ersetzen? Er ist danach ungültig.",
 			isPresented: $showGenerateConfirm,
 			titleVisibility: .visible
 		) {
-			Button("Neuen Token erzeugen") { generateToken() }
+			Button("Token ersetzen", role: .destructive) { generateToken(replacing: true) }
 		}
 		.confirmationDialog(
-			"API-Token ablehnen? Externe Tools verlieren sofort den Zugriff.",
+			"API-Token widerrufen? Externe Tools verlieren sofort den Zugriff.",
 			isPresented: $showRevokeConfirm,
 			titleVisibility: .visible
 		) {
-			Button("Token ablehnen", role: .destructive) { revokeToken() }
+			Button("Token widerrufen", role: .destructive) { revokeToken() }
 		}
 	}
 
-	@ViewBuilder
-	private var generateLabel: some View {
-		if busy {
-			HStack(spacing: DS.Space.xs) {
-				ProgressView().controlSize(.small)
-				Text("Arbeite…")
-			}
-		} else {
-			Text(store.apiToken?.hasToken == true ? "Neuen Token erzeugen" : "Token erzeugen")
+	private func loadStatus() async {
+		guard !loading, !busy else { return }
+		loading = true
+		defer { loading = false }
+		await store.loadApiToken()
+		if visit.active == visitID {
+			visit.statusLoaded = store.apiTokenError == nil && !Task.isCancelled
 		}
 	}
 
 	/// „Token erstellt am 12.03.2026 · zuletzt genutzt 09.05.2026“.
 	private func statusLine(_ info: ApiTokenView) -> String {
 		var line = "Token erstellt am \(Self.date(info.createdAt) ?? "–")"
-		if let last = info.lastUsedAt {
-			line += " · zuletzt genutzt \(Self.date(last))"
+		if let last = Self.date(info.lastUsedAt) {
+			line += " · zuletzt genutzt \(last)"
 		} else {
 			line += " · noch nie genutzt"
 		}
@@ -2611,25 +2661,37 @@ private struct ApiTokenSection: View {
 		}
 	}
 
-	private func generateToken() {
-		guard !busy else { return }
-		busy = true
+	private func generateToken(replacing: Bool) {
+		guard !busy, status?.hasToken == replacing, let client = auth.client else { return }
+		visit.busy = true
 		actionError = nil
 		Task {
-			let err = await store.generateApiToken()
-			busy = false
-			if let err { actionError = err }
+			defer { visit.busy = false }
+			do {
+				let response = try await client.generateApiToken()
+				// Eine verspätete Antwort darf den Schlüssel nach dem Verlassen
+				// der Integrationen nicht erneut im AppStore ablegen.
+				if visit.active == visitID { store.newApiToken = response.token }
+				await store.loadApiToken()
+			} catch {
+				actionError = error.localizedDescription
+				await store.loadApiToken()
+			}
+			visit.statusLoaded = store.apiTokenError == nil
 		}
 	}
 
 	private func revokeToken() {
-		guard !busy else { return }
-		busy = true
+		guard !busy, status?.hasToken == true else { return }
+		visit.busy = true
 		actionError = nil
 		Task {
-			let err = await store.revokeApiToken()
-			busy = false
-			if let err { actionError = err }
+			defer { visit.busy = false }
+			if let error = await store.revokeApiToken() {
+				actionError = error
+				await store.loadApiToken()
+			}
+			visit.statusLoaded = store.apiTokenError == nil
 		}
 	}
 }

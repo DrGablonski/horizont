@@ -2,10 +2,6 @@ import XCTest
 
 /// E2E-Abläufe der macOS-App gegen den Mock-Server (tests/apple/mock_server.py).
 final class HorizontUITests: HorizontUITestCase {
-	private func button(containing text: String) -> XCUIElement {
-		app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR title CONTAINS %@", text, text)).firstMatch
-	}
-
 	func testStartZeigtZeitleiste() throws {
 		launch()
 		// Panel-Köpfe sind auf macOS Buttons mit kombiniertem Label – geprüft
@@ -25,13 +21,9 @@ final class HorizontUITests: HorizontUITestCase {
 	func testAufgabeAnlegen() throws {
 		launch()
 		waitFor(element("Zahnarzt"), "Zeitleiste fehlt")
-		waitFor(button(containing: "Neue Aufgabe"), "Button „Neue Aufgabe“ fehlt").click()
-
-		let summary = waitFor(app.textFields["quickadd.summary"], "Dialog „Neue Aufgabe“ öffnet nicht")
-		summary.click()
-		summary.typeText("Mac-Aufgabe")
-		app.buttons["quickadd.save"].click()
-		waitForDisappearance(app.buttons["quickadd.save"], "Dialog schließt nach dem Anlegen nicht")
+		let composer = waitFor(app.textFields["home.composer"], "Eingabezeile fehlt")
+		composer.click()
+		composer.typeText("Mac-Aufgabe\r")
 
 		_ = try waitForMockRequest("POST", pathPrefix: "/api/tasks") {
 			$0["summary"] as? String == "Mac-Aufgabe"
@@ -45,7 +37,7 @@ final class HorizontUITests: HorizontUITestCase {
 
 		waitFor(app.buttons["nav.Workflows"], "Navigationsleiste fehlt").click()
 		// Auf macOS ist die Karte ein zusammengefasstes Element
-		// („Umzug vorbereiten, 0/2 Schritte, 0 %“), daher über die ID suchen.
+		// („Umzug vorbereiten, 0 von 2 erledigt“), daher über die ID suchen.
 		let card = waitFor(element("workflow.wf-umzug"), "Workflow aus den Fixtures fehlt")
 		XCTAssertTrue(card.label.hasPrefix("Umzug vorbereiten"),
 		              "Workflow-Karte zeigt falschen Titel: \(card.label)")

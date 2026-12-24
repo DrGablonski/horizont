@@ -53,7 +53,9 @@ public struct EventItem: Codable, Identifiable {
 	public let allDay: Bool
 	public var kind: String?          // 'event' | 'task'
 	public var completed: Bool?
+	public var completedAt: Int?
 	public var dueKey: String?
+	public var dueMs: Int?
 	public var category: String?
 	public var categoryColor: String?
 	public var overdue: Bool?

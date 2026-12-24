@@ -6,8 +6,7 @@ import SwiftUI
 /// der Web-App); mit Workflow = Bearbeiten (Titel + Notizen, via PATCH).
 /// Speichert über store.createWorkflow bzw. store.updateWorkflowEdit; bei
 /// Erfolg schließt sich der Dialog, sonst erscheint ein ErrorBanner.
-/// Beim Bearbeiten lässt sich der Workflow zusätzlich in der Menüleiste
-/// anheften (siehe MenuBarRootView).
+/// Anheften an die Menüleiste liegt im Kopf der Workflow-Detailansicht.
 struct WorkflowEditorView: View {
 	/// UserDefaults-Schlüssel: ID des Workflows, der in der Menüleiste
 	/// angezeigt wird (auswertet MenuBarRootView).
@@ -15,8 +14,6 @@ struct WorkflowEditorView: View {
 
 	/// nil = neuer Workflow, sonst der zu bearbeitende.
 	private let workflow: Workflow?
-
-	@AppStorage(WorkflowEditorView.focusMenuKey) private var focusWorkflowId: String = ""
 
 	@Environment(AppStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
@@ -26,6 +23,7 @@ struct WorkflowEditorView: View {
 	@State private var notes: String
 	@State private var error: String?
 	@State private var saving = false
+	@State private var confirmDiscard = false
 
 	@FocusState private var titleFocused: Bool
 
@@ -49,6 +47,7 @@ struct WorkflowEditorView: View {
 				TextField("z. B. Projektabschluss – Woche 12", text: $title)
 					.focused($titleFocused)
 			}
+			.disabled(saving)
 
 			if isCreate {
 				VStack(alignment: .leading, spacing: DS.Space.xs) {
@@ -62,6 +61,7 @@ struct WorkflowEditorView: View {
 						.font(DS.Typo.meta)
 						.foregroundStyle(DS.textTertiary)
 				}
+				.disabled(saving)
 			} else {
 				VStack(alignment: .leading, spacing: DS.Space.xs) {
 					fieldLabel("Notizen")
@@ -71,28 +71,7 @@ struct WorkflowEditorView: View {
 						.frame(height: 130)
 						.fieldChrome()
 				}
-			}
-
-			// Anpinnen an die Menüleiste – nur für einen bestehenden Workflow
-			// sinnvoll (neuer Workflow hat noch keine ID).
-			if let workflow {
-				Button {
-					focusWorkflowId = focusWorkflowId == workflow.id ? "" : workflow.id
-				} label: {
-					Label(
-						focusWorkflowId == workflow.id
-							? "Aus Menüleiste entfernen"
-							: "In Menüleiste anzeigen",
-						systemImage: "menubar.rectangle")
-						.frame(maxWidth: .infinity, alignment: .leading)
-				}
-				.ghostButton()
-				.accessibilityLabel(
-					focusWorkflowId == workflow.id
-						? "Aus Menüleiste entfernen"
-						: "In Menüleiste anzeigen")
-				.accessibilityIdentifier("workflow.menubar")
-				.padding(.top, DS.Space.xs)
+				.disabled(saving)
 			}
 
 			if let error {
@@ -100,29 +79,42 @@ struct WorkflowEditorView: View {
 			}
 
 			HStack(spacing: DS.Space.sm) {
-				Button("Abbrechen") { dismiss() }
-					.ghostButton()
-					.keyboardShortcut(.cancelAction)
+				Button("Abbrechen") {
+					guard !saving else { return }
+					if hasChanges { confirmDiscard = true } else { dismiss() }
+				}
+				.ghostButton()
+				.keyboardShortcut(.cancelAction)
+				.disabled(saving)
 				Spacer(minLength: DS.Space.sm)
 				Button(action: save) {
-					if saving {
-						HStack(spacing: DS.Space.xs) {
-							ProgressView().controlSize(.small)
-							Text(isCreate ? "Wird angelegt …" : "Wird gespeichert …")
+					Group {
+						if saving {
+							HStack(spacing: DS.Space.xs) {
+								ProgressView().controlSize(.small)
+								Text(isCreate ? "Wird angelegt …" : "Wird gespeichert …")
+							}
+						} else {
+							Text(isCreate ? "Workflow anlegen" : "Workflow speichern")
 						}
-					} else {
-						Text(isCreate ? "Workflow anlegen" : "Workflow speichern")
 					}
+					.padding(.horizontal, DS.Space.lg)
 				}
 				.keyboardShortcut(.defaultAction)
 				.primaryButton()
 				.disabled(saving || !canSave)
+				.fixedSize()
 			}
 			.padding(.top, DS.Space.xxs)
 		}
 		.padding(DS.Space.xl)
 		.frame(width: 420)
 		.background(DS.card)
+		.interactiveDismissDisabled(saving || hasChanges)
+		.alert("Entwurf verwerfen?", isPresented: $confirmDiscard) {
+			Button("Weiter bearbeiten", role: .cancel) {}
+			Button("Verwerfen", role: .destructive) { dismiss() }
+		}
 		.onAppear {
 			// Fokus, sobald das Sheet aufgebaut ist.
 			Task { @MainActor in
@@ -136,6 +128,12 @@ struct WorkflowEditorView: View {
 
 	private var canSave: Bool {
 		!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+	}
+
+	/// Weicht der Entwurf vom Ausgangsstand ab?
+	private var hasChanges: Bool {
+		guard let workflow else { return !title.isEmpty || !stepsText.isEmpty }
+		return title != workflow.title || notes != workflow.notes
 	}
 
 	private func save() {

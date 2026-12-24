@@ -13,8 +13,7 @@ import Observation
 final class ReminderEngine {
 	static let shared = ReminderEngine()
 
-	/// Eigene Datenquelle – hängt an keinem View und überlebt geschlossene
-	/// Fenster (genau wie der Store der Menuleiste).
+	/// Dieselben Daten wie Fenster und Menüleiste, auch bei geschlossenem Fenster.
 	private var store: AppStore?
 	private var loop: Task<Void, Never>?
 
@@ -36,17 +35,17 @@ final class ReminderEngine {
 	// MARK: – Lebenszyklus
 
 	/// Startet den Prüflauf für diesen Server (vorherigen Lauf ersetzen).
-	func start(client: APIClient) {
+	func start(store local: AppStore) {
 		stop()
 		guard !AppLaunch.isQARun else { return }
-		let local = AppStore(client: client)
-		store = local
+		self.store = local
 		NotifyLog.prune()
 		lastSendTitle = NotifyLog.lastSent()?.title
 		loop = Task { [weak self] in
 			guard let self else { return }
 			await Notifier.shared.ensurePermission()
-			var lastLoad = Date.distantPast
+			await local.prefetchIfNeeded()
+			var lastLoad = Date()
 			var ticks = 0
 			while !Task.isCancelled {
 				if Date().timeIntervalSince(lastLoad) >= self.dataTTL {
@@ -73,7 +72,8 @@ final class ReminderEngine {
 	/// Ein Durchlauf: welche Meldungen sind jetzt dran und noch nicht raus?
 	private func check(now: Date) {
 		defer { lastCheck = now }
-		let s = MacNotifyStore.load()
+		var s = MacNotifyStore.load()
+		if let store { s.migrateCalendars(store.calendars) }
 		guard s.master, let home = store?.home else { return }
 		let ms = Int(now.timeIntervalSince1970 * 1000)
 		let todayKey = Fmt.dayKeyFormatter.string(from: now)
@@ -83,7 +83,7 @@ final class ReminderEngine {
 		// 1) Erinnerung vor Terminbeginn
 		if s.eventsOn {
 			let leadMs = s.eventLead * 60_000
-			for e in all where e.kind != "task" && !e.allDay && s.allows(calendar: e.calendarName) {
+			for e in all where e.kind != "task" && !e.allDay && s.allows(calendar: e.calendarId) {
 				let fireAt = e.startMs - leadMs
 				guard ms >= fireAt, ms < e.endMs, ms - fireAt <= eventGraceMs else { continue }
 				// Vorlauf in der ID: nach einer neuen Vorlauf-Einstellung darf
@@ -93,7 +93,7 @@ final class ReminderEngine {
 				fire(id: id,
 				     title: (ms >= e.startMs ? "Läuft jetzt: " : "Gleich: ") + e.summary,
 				     body: "\(Fmt.time(e.startMs)) · \(e.calendarName) · \(Self.remaining(ms: e.startMs - ms))",
-				     sound: s.sound)
+				     sound: s.sound, eventID: e.id)
 			}
 		}
 
@@ -122,8 +122,8 @@ final class ReminderEngine {
 	/// Raus damit, Dedup-Merkzettel und „zuletzt"-Anzeige aktualisieren.
 	/// Rückgabe: false = das System lehnt aktuell ab (Berechtigung).
 	@discardableResult
-	private func fire(id: String, title: String, body: String, sound: Bool) -> Bool {
-		guard Notifier.shared.send(identifier: id, title: title, body: body, sound: sound) == nil else {
+	private func fire(id: String, title: String, body: String, sound: Bool, eventID: String? = nil) -> Bool {
+		guard Notifier.shared.send(identifier: id, title: title, body: body, sound: sound, eventID: eventID) == nil else {
 			return false      // Grund steht in Notifier.lastError
 		}
 		NotifyLog.markFired(id)
@@ -139,8 +139,8 @@ final class ReminderEngine {
 	                            s: MacNotifySettings) -> (title: String, body: String)? {
 		let todays = days.filter { $0.isToday || $0.dayKey == todayKey }
 		let all = todays.flatMap(\.events)
-		let events = all.filter { $0.kind != "task" && s.allows(calendar: $0.calendarName) }
-		let tasks = all.filter { $0.kind == "task" && $0.completed != true && s.allows(category: $0.category) }
+		let events = all.filter { $0.kind != "task" && s.allows(calendar: $0.calendarId) }
+		let tasks = all.filter { $0.kind == "task" && $0.completed != true && s.allows(calendar: $0.calendarId) && s.allows(category: $0.category) }
 		let label = todays.first?.label ?? "Heute"
 
 		var lines: [String] = events.prefix(4).map {
@@ -156,7 +156,7 @@ final class ReminderEngine {
 	private func overdueMessage(_ events: [EventItem],
 	                            s: MacNotifySettings) -> (title: String, body: String)? {
 		let list = events.filter {
-			$0.kind == "task" && $0.completed != true && $0.overdue == true && s.allows(category: $0.category)
+			$0.kind == "task" && $0.completed != true && $0.overdue == true && s.allows(calendar: $0.calendarId) && s.allows(category: $0.category)
 		}
 		guard !list.isEmpty else { return nil }
 		let lines = list.prefix(4).map { task -> String in
@@ -173,7 +173,7 @@ final class ReminderEngine {
 	                              s: MacNotifySettings) -> (title: String, body: String)? {
 		let ms = Int(now.timeIntervalSince1970 * 1000)
 		let upcoming = events.filter {
-			$0.kind != "task" && !$0.allDay && $0.startMs > ms && s.allows(calendar: $0.calendarName)
+			$0.kind != "task" && !$0.allDay && $0.startMs > ms && s.allows(calendar: $0.calendarId)
 		}
 		guard let next = upcoming.min(by: { $0.startMs < $1.startMs }) else { return nil }
 		return (("Nächster Termin: \(next.summary)",
@@ -190,7 +190,8 @@ final class ReminderEngine {
 	/// Schickt eine Meldung sofort, unabhängig vom Dedup-Protokoll.
 	/// nil = gesendet, sonst Grund als Text (Banner zeigt ihn nicht, die UI schon).
 	func sendPreview(_ kind: Preview) async -> String? {
-		let s = MacNotifyStore.load()
+		var s = MacNotifyStore.load()
+		if let store { s.migrateCalendars(store.calendars) }
 		await Notifier.shared.ensurePermission()
 		await Notifier.shared.refresh()
 		guard Notifier.shared.canSend else {

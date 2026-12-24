@@ -2,80 +2,40 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Feste Designs (komplette Looks): jedes Design legt Helligkeit **und**
-/// Akzentfarbe gemeinsam fest – bewusst keine freie Farbwahl mehr, sondern
-/// 4 kuratierte Looks (Graphit, Tinte, Violett, Papier).
+/// Darstellung: ein Look mit Nacht- und Tagfassung, die Farben der Website.
 enum AppDesign: String, CaseIterable, Identifiable {
-	case graphite  // Dunkel + Amber (Standard)
-	case ink       // Dunkel + Blau
-	case violet    // Dunkel + Violett
-	case paper     // Hell + Amber
+	case system, light, dark
 
 	var id: String { rawValue }
 
 	var name: String {
 		switch self {
-		case .graphite: return "Graphit"
-		case .ink: return "Tinte"
-		case .violet: return "Violett"
-		case .paper: return "Papier"
+		case .system: return "Automatisch"
+		case .light: return "Hell"
+		case .dark: return "Dunkel"
 		}
 	}
 
-	/// Kurzbeschreibung unter dem Kachelnamen.
-	var subtitle: String {
-		switch self {
-		case .graphite: return "Dunkel · Amber"
-		case .ink: return "Dunkel · Blau"
-		case .violet: return "Dunkel · Violett"
-		case .paper: return "Hell · Amber"
-		}
-	}
-
-	var isDark: Bool { self != .paper }
-
-	/// sRGB-Akzent für die feste Helligkeit des Designs.
-	var accentRGB: UInt64 { isDark ? accentDark : accentLight }
-
-	/// Akzent-Paar (Hell/Dunkel-Zweige passen immer zum jeweiligen Design).
-	var accentLight: UInt64 {
-		switch self {
-		case .graphite, .paper: return 0xB4761F
-		case .ink: return 0x2563EB
-		case .violet: return 0x7C3AED
-		}
-	}
-
-	var accentDark: UInt64 {
-		switch self {
-		case .graphite, .paper: return 0xF0A65A
-		case .ink: return 0x60A5FA
-		case .violet: return 0xA78BFA
-		}
-	}
-
-	/// erzwungene Fenster-Erscheinung (Design = fester Look, kein System-Follow)
+	/// nil folgt der Systemeinstellung.
 	var nsAppearance: NSAppearance? {
-		NSAppearance(named: isDark ? .darkAqua : .aqua)
+		switch self {
+		case .system: return nil
+		case .light: return NSAppearance(named: .aqua)
+		case .dark: return NSAppearance(named: .darkAqua)
+		}
 	}
 }
 
-/// Erscheinungsbild: gewähltes Design, persistiert in UserDefaults.
-///
-/// Die App nutzt bewusst **eigene Paletten** (Graphite-Dark / Paper-Light) statt
-/// der macOS-Systemfarben – so wirkt sie wie ein gestaltetes Produkt (Diddy-Look)
-/// und nicht wie ein Default-Formular. Alle DS-Farben lesen über dynamische
-/// NSColor-Provider hier mit.
+/// Gewählte Darstellung, gespeichert in den UserDefaults.
 @Observable
 final class ThemeStore {
 	static let shared = ThemeStore()
 
-	private static let designKey = "hz.designID"
-	// Alt (freie Akzentwahl + Hell/Dunkel-Pill) – nur noch für die Migration.
-	private static let legacyModeKey = "hz.appearanceMode"
-	private static let legacyAccentKey = "hz.accentID"
+	static let accentLight: UInt64 = 0x984E2D
+	static let accentDark: UInt64 = 0xFFCE9D
 
-	/// Aktives Design (Graphit, Tinte, Violett, Papier).
+	private static let designKey = "hz.designID"
+
 	var design: AppDesign {
 		didSet {
 			UserDefaults.standard.set(design.rawValue, forKey: Self.designKey)
@@ -83,44 +43,18 @@ final class ThemeStore {
 		}
 	}
 
-	/// Erhöht sich bei jeder Änderung → Root-View baut die Baum-Instanz neu
-	/// (.id(revision)), damit überall neu gerendert wird.
-	private(set) var revision = 0
-
 	private init() {
-		if let raw = UserDefaults.standard.string(forKey: Self.designKey),
-		   let saved = AppDesign(rawValue: raw) {
-			design = saved
-		} else {
-			design = Self.migrateLegacyChoice()
+		let saved = UserDefaults.standard.string(forKey: Self.designKey) ?? ""
+		// Frühere Farbdesigns behalten ihre Helligkeit.
+		switch saved {
+		case "paper": design = .light
+		case "graphite", "ink", "violet": design = .dark
+		default: design = AppDesign(rawValue: saved) ?? .system
 		}
 	}
 
-	/// Alte freie Akzent-/Modus-Einstellung auf das nächste feste Design mappen.
-	private static func migrateLegacyChoice() -> AppDesign {
-		switch UserDefaults.standard.string(forKey: Self.legacyAccentKey) {
-		case "blue": return .ink
-		case "violet": return .violet
-		default: break
-		}
-		// Alt-Modus "Hell" (bzw. System mit hellem System) → Papier, sonst Graphit.
-		let legacyMode = UserDefaults.standard.string(forKey: Self.legacyModeKey)
-		return legacyMode == "light" ? .paper : .graphite
-	}
-
-	/// Akzentfarbe des aktiven Designs.
-	var accent: Color {
-		Color.dynamic(light: design.accentLight, dark: design.accentDark)
-	}
-
-	/// Setzt die NSApplication-Erscheinung und triggert Re-Render (nur bei echter Änderung).
+	/// Alle DS-Farben folgen der Erscheinung von selbst.
 	func apply() {
 		NSApp.appearance = design.nsAppearance
-		if design.rawValue != appliedKey {
-			appliedKey = design.rawValue
-			revision += 1
-		}
 	}
-
-	private var appliedKey: String = ""
 }

@@ -1,113 +1,109 @@
 import HorizontKit
 import SwiftUI
 
-/// Eine Zeile in der Timeline: Termin oder Aufgabe (mit Abhaken).
-///
-/// Die ganze Zeile ist klickbar, wenn `onSelect` gesetzt ist (öffnet z. B.
-/// das Detail-Popover). Das Abhaken von Tasks bleibt als eigener Button
-/// verschachtelt. Archiv-Views rufen die Zeile ohne `onSelect` – dann ist
-/// sie rein dekorativ (kein Hover-Highlight).
+/// Eine Zeile pro Eintrag: Farbpunkt oder Haken, Titel, rechts die Uhrzeit.
+/// Kalender und Kategorie stehen in der Farbe und im Hinweistext.
 struct EventRowView: View {
 	let event: EventItem
 	var onToggle: () async -> Void
 	var onSelect: (() -> Void)? = nil
+	/// Heute bereits beendeter Termin, der Titel tritt zurück.
+	var isPast: Bool = false
 
-	@State private var toggling = false
+	@Environment(AppStore.self) private var store
+	@FocusState private var detailsFocused: Bool
 	@State private var hovering = false
 
 	private var isTask: Bool { event.kind == "task" }
-	private var isDone: Bool { event.completed ?? false }
-	private var selectable: Bool { onSelect != nil }
+	private var isDone: Bool { isTask && event.itemCompleted }
+	private var isLate: Bool { isTask && !isDone && event.overdue == true }
+	private var writeRestriction: String? { event.itemWriteRestriction(in: store.calendars) }
 
 	var body: some View {
-		HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
-			if isTask {
-				toggleButton
+		HStack(alignment: .top, spacing: 6) {
+			Group {
+				if !isTask {
+					ItemColorDot(color: event.calendarColor)
+				} else if writeRestriction == nil {
+					ItemTaskToggle(event: event, action: onToggle)
+				} else {
+					ItemTaskStatus(completed: isDone)
+				}
+			}
+			// Höhe einer einzeiligen Zeile: Der Punkt bleibt bei Umbruch an der ersten Zeile.
+			.frame(width: 24, height: 36)
+			if let onSelect {
+				Button(action: onSelect) { rowContent }
+					.buttonStyle(.plain)
+					.focused($detailsFocused)
+					.accessibilityHint("Öffnet die Details")
 			} else {
-				Circle()
-					.fill(Color(hex: event.calendarColor))
-					.frame(width: 9, height: 9)
-					.padding(.top, 3)
-			}
-
-			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				Text(event.summary)
-					.font(DS.Typo.rowTitle)
-					.strikethrough(isDone)
-					.foregroundStyle(isDone ? DS.textSecondary : DS.textPrimary)
-					.lineLimit(2)
-					// VoiceOver: Aktionen am Titel, ohne die Zeile umzubauen.
-					.accessibilityActions {
-						if let onSelect {
-							Button("Details anzeigen", action: onSelect)
-						}
-						if isTask {
-							Button(isDone ? "Wieder öffnen" : "Abhaken", action: toggle)
-						}
-					}
-
-				HStack(spacing: DS.Space.sm) {
-					if !event.allDay {
-						Text(Fmt.time(event.startMs))
-							.font(DS.Typo.meta.monospacedDigit())
-							.foregroundStyle(DS.textSecondary)
-					}
-					if isTask, let cat = event.category {
-						Chip(text: cat, color: Color(hex: event.categoryColor))
-					}
-					if event.overdue == true {
-						Chip(text: "überfällig", color: DS.danger, systemImage: "exclamationmark")
-					}
-				}
-			}
-
-			Spacer(minLength: DS.Space.sm)
-
-			if !isTask {
-				HStack(spacing: DS.Space.xs) {
-					Circle()
-						.fill(Color(hex: event.calendarColor))
-						.frame(width: 8, height: 8)
-					Text(event.calendarName)
-						.font(DS.Typo.chip)
-						.foregroundStyle(DS.textTertiary)
-						.lineLimit(1)
-				}
+				rowContent.accessibilityElement(children: .combine)
 			}
 		}
-		.padding(.horizontal, DS.Space.sm)
-		.padding(.vertical, DS.Space.xs + 2)
-		.background(
-			DS.rowHover.opacity(hovering ? 1 : 0),
-			in: RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-		)
-		.animation(.easeOut(duration: 0.12), value: hovering)
+		.padding(.trailing, 6)
+		.background(DS.rowHover.opacity(hovering || detailsFocused ? 1 : 0), in: rowShape)
+		.overlay {
+			if detailsFocused {
+				rowShape.strokeBorder(DS.accent, lineWidth: 2).allowsHitTesting(false)
+			}
+		}
+		// Punkt und Haken stehen bündig unter den Überschriften.
+		.padding(.leading, -4)
+		.onHover { hovering = onSelect != nil && $0 }
+		.help(hint)
+	}
+
+	private var rowShape: RoundedRectangle { RoundedRectangle(cornerRadius: DS.Radius.md) }
+
+	private var hint: String {
+		[event.calendarName, isTask ? event.category : event.location, writeRestriction]
+			.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+	}
+
+	private var rowContent: some View {
+		HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
+			Text(event.summary)
+				.font(DS.Typo.entry)
+				.foregroundStyle(isDone || isPast ? DS.textTertiary : DS.textPrimary)
+				.strikethrough(isDone)
+				.lineLimit(2)
+				.accessibilityValue(isTask ? (isDone ? "Erledigt" : "Offen") : "")
+				.layoutPriority(1)
+			Spacer(minLength: 0)
+			if !timeText.isEmpty {
+				Text(timeText)
+					.font(.system(size: 14).monospacedDigit())
+					.foregroundStyle(isLate ? DS.danger : isPast ? DS.textTertiary : DS.textSecondary)
+					.lineLimit(1)
+					.fixedSize()
+					.accessibilityLabel(timeAccessibilityText)
+			}
+		}
+		.padding(.vertical, 9)
+		.frame(minHeight: 36)
 		.contentShape(Rectangle())
-		.onTapGesture { onSelect?() }
-		.onHover { hovering = selectable && $0 }
 	}
 
-	private func toggle() {
-		guard !toggling else { return }
-		toggling = true
-		Task {
-			await onToggle()
-			toggling = false
-		}
+	private var timeText: String {
+		guard isTask else { return event.allDay ? "ganztägig" : Fmt.time(event.startMs) }
+		if isLate, let date = event.taskDueDate { return "seit \(Self.shortDay(date))" }
+		return event.dueMs.map(Fmt.time) ?? ""
 	}
 
-	/// Großer Kreis-Button zum Abhaken mit animiertem Füllwechsel.
-	private var toggleButton: some View {
-		Button(action: toggle) {
-			Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-				.font(.system(size: 18, weight: .regular))
-				.foregroundStyle(isDone ? DS.success : Color(hex: event.categoryColor))
-				.scaleEffect(toggling ? 0.8 : 1)
-		}
-		.buttonStyle(.plain)
-		.disabled(toggling)
-		.accessibilityLabel((isDone ? "Wieder öffnen: " : "Abhaken: ") + event.summary)
-		.animation(.spring(response: 0.25, dampingFraction: 0.6), value: isDone)
-		.animation(.easeOut(duration: 0.15), value: toggling)
+	/// Innerhalb der letzten Woche genügt der Wochentag.
+	private static func shortDay(_ date: Date) -> String {
+		let days = Calendar.current.dateComponents([.day], from: date, to: .now).day ?? 0
+		let style = days < 7
+			? Date.FormatStyle.dateTime.weekday(.abbreviated)
+			: Date.FormatStyle.dateTime.day().month(.abbreviated)
+		return date.formatted(style.locale(Locale(identifier: "de_DE")))
+	}
+
+	private var timeAccessibilityText: String {
+		guard isTask else { return event.allDay ? "Ganztägig" : "Beginn \(timeText)" }
+		guard let date = event.taskDueDate else { return "Ohne Fälligkeit" }
+		let time: Date.FormatStyle.TimeStyle = event.dueMs == nil ? .omitted : .shortened
+		return "\(isLate ? "Überfällig seit" : "Fällig am") \(date.formatted(date: .long, time: time))"
 	}
 }

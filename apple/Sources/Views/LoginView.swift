@@ -25,7 +25,7 @@ struct LoginView: View {
 
 	var body: some View {
 		ZStack {
-			AmbientBackground()
+			DS.background
 
 			VStack(spacing: 0) {
 				ScrollView {

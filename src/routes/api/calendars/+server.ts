@@ -5,8 +5,8 @@
 
 import { json } from '@sveltejs/kit';
 import { createHash, randomBytes } from 'node:crypto';
-import type { CalendarCreateInput, CalendarView } from '$lib/types';
-import { PALETTE, collectionExists, mkCalendar, resolveHome } from '$server/caldav/client';
+import type { CalDavConnection, CalendarCreateInput, CalendarView } from '$lib/types';
+import { PALETTE, collectionExists, listCalendars, mkCalendar, resolveHome } from '$server/caldav/client';
 import { resolveCalendarViews } from '$server/caldav/multi';
 import { getConnectionById, listConnections } from '$server/store/connections';
 import { updateCalendarPref } from '$server/store/calendarPrefs';
@@ -23,6 +23,25 @@ function slugify(name: string): string {
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '');
 	return s || 'kalender';
+}
+
+/**
+ * URL der neuen Collection so, wie die Discovery sie liefert — die ID ist der
+ * Hash genau dieser Schreibweise, und Server nennen sie mit oder ohne
+ * abschließenden Slash (teils auch unter anderem Pfad). Gesucht wird daher das
+ * eindeutige letzte Pfadsegment. Schlägt die Abfrage nach dem Anlegen fehl,
+ * gilt die übliche Form mit Slash.
+ */
+async function discoveredUrl(conn: CalDavConnection, home: string, target: string): Promise<string> {
+	const segment = (url: string) => new URL(url).pathname.replace(/\/+$/, '').split('/').pop();
+	try {
+		const calendars = await listCalendars(conn, home);
+		const found = calendars.find((c) => segment(c.url) === segment(target));
+		if (found) return found.url;
+	} catch {
+		// Der Kalender ist bereits angelegt — kein Fehler mehr nach außen.
+	}
+	return `${target}/`;
 }
 
 export const GET = withUser(async ({ url, locals }) => {
@@ -70,7 +89,8 @@ export const POST = withUser(async ({ request, locals }) => {
 	await mkCalendar(conn, target, name, components);
 
 	// Frische View aufbauen — id und Palette-Farbe wie in der Kalender-Liste.
-	const hash = createHash('sha256').update(target).digest('hex').slice(0, 12);
+	const url = await discoveredUrl(conn, home, target);
+	const hash = createHash('sha256').update(url).digest('hex').slice(0, 12);
 	if (color) updateCalendarPref(userId, hash, { color });
 	invalidatePanelCache();
 
@@ -78,7 +98,7 @@ export const POST = withUser(async ({ request, locals }) => {
 		id: hash,
 		name,
 		color: color ?? PALETTE[parseInt(hash, 16) % PALETTE.length],
-		url: target,
+		url,
 		connectionName: conn.name,
 		connectionId: conn.id,
 		role: conn.role,

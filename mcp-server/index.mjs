@@ -91,6 +91,20 @@ function localISO(ms) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/**
+ * Aufgabenfelder, identisch für das Tool tasks und alle events-Ansichten.
+ * Es wird nur übernommen, was das Backend liefert (overdue z. B. nur in scope=main).
+ */
+function taskFields(t) {
+  const o = { completed: t.completed };
+  if (t.dueMs) o.due = localISO(t.dueMs);
+  else if (t.dueKey) o.due = t.dueKey;
+  if (t.overdue !== undefined) o.overdue = t.overdue;
+  if (t.category) o.category = t.category;
+  return o;
+}
+
+/** Timeline-Eintrag kompakt: Termin oder Aufgabe (kind=task). */
 function compactEvent(e) {
   const o = {
     uid: e.uid,
@@ -106,18 +120,7 @@ function compactEvent(e) {
   if (e.recurring) o.recurring = true;
   if (e.location) o.location = e.location;
   if (e.description) o.description = e.description;
-  return o;
-}
-
-/** Suchtreffer kompakt: Termine und Aufgaben (kind=task) in einer Liste. */
-function compactSearchEvent(e) {
-  const o = compactEvent(e);
-  if (e.kind === "task") {
-    o.kind = "task";
-    if (e.completed !== undefined) o.completed = e.completed;
-    if (e.dueKey) o.due = e.dueKey;
-    if (e.category) o.category = e.category;
-  }
+  if (e.kind === "task") Object.assign(o, { kind: "task" }, taskFields(e));
   return o;
 }
 
@@ -135,13 +138,10 @@ function compactTask(t) {
     calendarId: t.calendarId,
     calendarName: t.calendarName,
     summary: t.summary,
-    completed: t.completed,
+    ...taskFields(t),
   };
   if (t.description) o.description = t.description;
-  if (t.dueKey) o.due = t.dueKey;
-  if (t.dueMs) o.due = localISO(t.dueMs);
-  if (t.category) o.category = t.category;
-  else if (t.priority != null) o.priority = t.priority; // Altbestand (Kategorie-Fallback)
+  if (!t.category && t.priority != null) o.priority = t.priority; // Altbestand (Kategorie-Fallback)
   return o;
 }
 
@@ -390,7 +390,8 @@ makeTool(
   {
     title: "Termine lesen",
     description:
-      'Termine lesen. scope="main" = Hauptansicht: Vergangenheit (14 Tage), Jetzt (heute + 2), Zukunft (30 Tage). ' +
+      'Termine lesen. Die Listen enthalten auch Aufgaben: kind="task" mit completed, due, category ' +
+      'und overdue (soweit geliefert); Einträge ohne kind sind Termine. scope="main" = Hauptansicht: Vergangenheit (14 Tage), Jetzt (heute + 2), Zukunft (30 Tage). ' +
       'scope="month" = frei navigierbarer Monat (monat=YYYY-MM; fehlt = aktueller Monat; Format wie Archiv, canPrev/canNext zum Blättern). ' +
       'scope="archive" = Monatsansicht bis 365 Tage zurück (monat=YYYY-MM; fehlt = neuester Archiv-Monat). ' +
       'scope="search" = Volltextsuche über Termine, Aufgaben und Workflows (q, mindestens 2 Zeichen).',
@@ -414,7 +415,7 @@ makeTool(
       const data = await api("GET", `/api/events?scope=search&q=${encodeURIComponent(query)}`);
       return {
         query,
-        events: (data.events ?? []).map(compactSearchEvent),
+        events: (data.events ?? []).map(compactEvent),
         workflows: (data.workflows ?? []).map(compactWorkflow),
         truncated: data.truncated ?? false,
         ...(data.error ? { error: data.error } : {}),

@@ -1,266 +1,175 @@
 import HorizontKit
 import SwiftUI
 
-/// Schnell-Dialog „Neue Aufgabe / Neuer Termin“ als Sheet-Inhalt (wird von HomeView präsentiert).
-/// Gemeinsame Felder: Titel (Focus beim Öffnen), Kalender (mit Farbpunkt).
-/// Modus „Aufgabe“: optionale Kategorie und Fälligkeit.
-/// Modus „Termin“: Datum+Uhrzeit mit Ganztägig-Schalter.
-/// Speichert über store.createTask bzw. store.createEvent; bei Erfolg schließt sich der
-/// Dialog und setzt die Felder zurück, sonst erscheint ein ErrorBanner.
 struct QuickAddTaskView: View {
-	/// Umgeschalteter Objekttyp des Dialogs.
-	private enum Mode: Hashable {
-		case task, event
-	}
+	private let isTask: Bool
+	private let onCreated: (Date) -> Void
 
 	@Environment(AppStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
+	@FocusState private var summaryFocused: Bool
 
-	@State private var mode: Mode = .task
-	@State private var summary = ""
-	@State private var calendarId = ""
+	@State private var initialDueDate: Date
+	@State private var initialDraft: EventDraft
+	@State private var summary: String
+	@State private var calendarID: String?
+	@State private var suggestedCalendarID: String?
+	@State private var offeredInitialSelection = false
 	@State private var category: String?
-	@State private var hasDueDate = false
-	@State private var dueDate = Date()
-	@State private var draft = EventDraft(start: Date())
+	@State private var dueDate: Date
+	@State private var location = ""
+	@State private var draft: EventDraft
 	@State private var recurrence: EventRecurrence?
 	@State private var error: String?
 	@State private var saving = false
 
-	@FocusState private var summaryFocused: Bool
-
-	/// initialEvent = true öffnet den Dialog direkt im Termin-Modus
-	/// (Button „Neuer Termin“ auf der Startseite).
-	init(initialEvent: Bool = false) {
-		_mode = State(initialValue: initialEvent ? .event : .task)
-	}
-
-	/// Zur Auswahl stehen nur beschreibbare Kalender (Server-Rechte + kein Schreibschutz).
-	private var writableCalendars: [CalendarView] { store.calendars.filter(\.writable) }
-
-	/// Vorauswahl: Standardkalender, sonst erster beschreibbarer Kalender.
-	private func selectWritableCalendar() {
-		guard !writableCalendars.contains(where: { $0.id == calendarId }) else { return }
-		calendarId = writableCalendars.first(where: \.isDefault)?.id
-			?? writableCalendars.first?.id ?? ""
-	}
-
-	/// Farbpunkt zu einem Hex-Wert – nutzt den bestehenden Helfer Color(hex:) aus Theme.swift
-	/// (bewusst nicht dupliziert).
-	private func dot(_ hex: String) -> some View {
-		Circle()
-			.fill(Color(hex: hex))
-			.frame(width: 8, height: 8)
+	/// `exactTime`: Die Uhrzeit in `date` ist bewusst gewählt.
+	init(initialEvent: Bool = false, date: Date = .now, title: String = "", exactTime: Bool = false,
+	     onCreated: @escaping (Date) -> Void = { _ in }) {
+		isTask = !initialEvent
+		let calendar = Calendar.current
+		let day = calendar.startOfDay(for: date)
+		// Heute: nächste volle Stunde ab jetzt, aber nie am Folgetag. Der
+		// übergebene Tag kann eine ältere Uhrzeit tragen. Andere Tage: 9:00.
+		let start: Date
+		if exactTime {
+			start = date
+		} else if calendar.isDateInToday(date) {
+			let nextHour = calendar.dateInterval(of: .hour, for: .now)?.end ?? date
+			start = calendar.isDate(nextHour, inSameDayAs: day)
+				? nextHour : (calendar.date(bySettingHour: 23, minute: 0, second: 0, of: day) ?? date)
+		} else {
+			start = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+		}
+		let eventDraft = EventDraft(start: start, calendar: calendar)
+		_summary = State(initialValue: title)
+		_initialDraft = State(initialValue: eventDraft)
+		_initialDueDate = State(initialValue: day)
+		_draft = State(initialValue: eventDraft)
+		_dueDate = State(initialValue: day)
+		self.onCreated = onCreated
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: DS.Space.lg) {
-			Text(mode == .task ? "Neue Aufgabe" : "Neuer Termin")
-				.font(DS.Typo.cardTitle)
-				.foregroundStyle(DS.textPrimary)
-
-			// Typ-Umschaltung direkt unter dem Titel.
-			Picker("Typ", selection: $mode) {
-				Text("Aufgabe").tag(Mode.task)
-				Text("Termin").tag(Mode.event)
-			}
-			.pickerStyle(.segmented)
-			.labelsHidden()
-
-			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				fieldLabel("Titel")
-				TextField("Was ist zu tun?", text: $summary)
+		ItemEditor(title: isTask ? "Neue Aufgabe" : "Neuer Termin",
+		           saveTitle: isTask ? "Aufgabe anlegen" : "Termin anlegen",
+		           saveIdentifier: "quickadd.save", saving: saving, canSave: canSave,
+		           hasChanges: hasChanges, error: error, save: save) {
+			ItemField(title: "Titel") {
+				TextField("Titel", text: $summary)
 					.focused($summaryFocused)
 					.accessibilityIdentifier("quickadd.summary")
 			}
-
-			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				fieldLabel("Kalender")
-				if writableCalendars.isEmpty {
-					Text(store.calendarsLoaded
-						? "Kein beschreibbarer Kalender – bitte in den Einstellungen prüfen."
-						: "Kalender werden geladen …")
-						.font(DS.Typo.meta)
-						.foregroundStyle(DS.textSecondary)
-				} else {
-					Picker(selection: $calendarId) {
-						ForEach(writableCalendars) { cal in
-							HStack(spacing: DS.Space.xs) {
-								dot(cal.color)
-								Text(cal.name)
-								if let conn = cal.connectionName {
-									Text("· \(conn)")
-										.foregroundStyle(DS.textSecondary)
-								}
-							}
-							.tag(cal.id)
-						}
-					} label: {
-						Text("Kalender")
-					}
-					.labelsHidden()
-				}
-			}
-
-			if mode == .task {
-				// MARK: Aufgabe – Kategorie + Fälligkeit (unverändert)
-
-				if !store.categories.isEmpty {
-					VStack(alignment: .leading, spacing: DS.Space.xs) {
-						fieldLabel("Kategorie")
-						Picker(selection: $category) {
-							Text("Ohne Kategorie").tag(Optional<String>.none)
-							ForEach(store.categories, id: \.name) { cat in
-								HStack(spacing: DS.Space.xs) {
-									dot(cat.color)
-									Text(cat.name)
-								}
-								.tag(Optional(cat.name))
-							}
-						} label: {
-							Text("Kategorie")
-						}
-						.labelsHidden()
-					}
-				}
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					HStack(spacing: DS.Space.sm) {
-						fieldLabel("Fällig am")
-						Spacer(minLength: DS.Space.sm)
-						Toggle("", isOn: $hasDueDate)
-							.toggleStyle(.switch)
-							.controlSize(.mini)
-							.labelsHidden()
-					}
-					if hasDueDate {
-						DatePicker("", selection: $dueDate, displayedComponents: .date)
-							.labelsHidden()
-					}
-				}
+			calendarField
+			if isTask {
+				ItemCategoryField(categories: store.categories, category: $category)
+				ItemField(title: "Fällig am") { ItemDueDateField(date: $dueDate) }
 			} else {
-				// MARK: Termin – Beginn, Ende, Wiederholung
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					HStack(spacing: DS.Space.sm) {
-						fieldLabel("Zeitraum")
-						Spacer(minLength: DS.Space.sm)
-						Toggle("Ganztägig", isOn: $draft.allDay)
-							.font(DS.Typo.meta)
-							.toggleStyle(.switch)
-							.controlSize(.mini)
-					}
-					DatePicker("Beginn", selection: Binding(get: { draft.start }, set: { draft.setStart($0) }),
-					           displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
-						.accessibilityIdentifier("event.start")
-					DatePicker("Ende", selection: $draft.end,
-					           displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
-						.accessibilityIdentifier("event.end")
-					if let message = draft.validationError {
-						Text(message)
-							.font(DS.Typo.meta)
-							.foregroundStyle(DS.danger)
-					}
-				}
-
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					fieldLabel("Wiederholung")
-					Picker("Wiederholung", selection: $recurrence) {
+				ItemEventFields(location: $location, draft: $draft)
+				ItemField(title: "Wiederholen") {
+					Picker("Wiederholen", selection: $recurrence) {
 						Text("Nie").tag(Optional<EventRecurrence>.none)
 						ForEach(EventRecurrence.allCases) { rule in
 							Text(rule.label).tag(Optional(rule))
 						}
 					}
-					.labelsHidden()
 					.accessibilityIdentifier("event.recurrence")
 				}
 			}
-
-			if let error {
-				ErrorBanner(message: error)
-			}
-
-			HStack(spacing: DS.Space.sm) {
-				Button("Abbrechen") { dismiss() }
-					.ghostButton()
-					.keyboardShortcut(.cancelAction)
-				Spacer(minLength: DS.Space.sm)
-				Button(action: save) {
-					if saving {
-						HStack(spacing: DS.Space.xs) {
-							ProgressView().controlSize(.small)
-							Text("Wird angelegt …")
-						}
-					} else {
-						Text(mode == .task ? "Aufgabe anlegen" : "Termin anlegen")
-					}
-				}
-				.keyboardShortcut(.defaultAction)
-				.primaryButton()
-				.disabled(saving || !canSave)
-				.accessibilityIdentifier("quickadd.save")
-			}
-			.padding(.top, DS.Space.xxs)
 		}
-		.padding(DS.Space.xl)
-		.frame(width: 420)
-		.background(DS.card)
-		.onChange(of: store.calendars) { selectWritableCalendar() }
-		.onAppear {
-			selectWritableCalendar()
-			// Fokus, sobald das Sheet aufgebaut ist.
-			Task { @MainActor in
-				try? await Task.sleep(for: .milliseconds(120))
-				summaryFocused = true
+		.onChange(of: eligibleCalendars, initial: true) { suggestCalendar() }
+		.defaultFocus($summaryFocused, true)
+	}
+
+	private var eligibleCalendars: [CalendarView] {
+		store.entryCalendars(forTasks: isTask)
+	}
+
+	private var selectedCalendar: CalendarView? {
+		eligibleCalendars.first { $0.id == calendarID }
+	}
+
+	private func suggestCalendar() {
+		guard !offeredInitialSelection, !eligibleCalendars.isEmpty else { return }
+		offeredInitialSelection = true
+		suggestedCalendarID = store.suggestedCalendar(forTasks: isTask)?.id
+		calendarID = suggestedCalendarID
+	}
+
+	private var calendarField: some View {
+		ItemField(title: "Kalender") {
+			VStack(alignment: .leading, spacing: DS.Space.sm) {
+				if !eligibleCalendars.isEmpty || calendarID != nil {
+					Picker("Kalender", selection: $calendarID) {
+						Text("Kalender auswählen").tag(Optional<String>.none)
+						if let calendarID, selectedCalendar == nil {
+							Text("Bisherige Auswahl nicht verfügbar")
+								.tag(Optional(calendarID))
+								.disabled(true)
+						}
+						ForEach(eligibleCalendars) { calendar in
+							ItemCalendarLabel(name: calendar.name, color: calendar.color,
+							                  connection: calendar.connectionName)
+								.tag(Optional(calendar.id))
+						}
+					}
+					.disabled(eligibleCalendars.isEmpty)
+				}
+				if calendarID != nil && selectedCalendar == nil {
+					Text("Der gewählte Kalender ist für diesen Eintrag nicht mehr verfügbar.")
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.danger)
+				}
+				if let error = store.calendarsError {
+					ErrorBanner(message: error, retry: { Task { await store.loadCalendars() } })
+				} else if eligibleCalendars.isEmpty {
+					Text(store.calendarsLoaded
+					     ? (isTask ? "Kein sichtbarer, beschreibbarer Aufgabenkalender verfügbar."
+					               : "Kein sichtbarer, beschreibbarer Terminkalender verfügbar.")
+					     : "Kalender werden geladen …")
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
+				}
 			}
 		}
 	}
 
-	// MARK: – Speichern
+	private var hasChanges: Bool {
+		!summary.isEmpty || calendarID != suggestedCalendarID || category != nil || dueDate != initialDueDate
+			|| !location.isEmpty || draft != initialDraft || recurrence != nil
+	}
 
 	private var canSave: Bool {
-		!summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !calendarId.isEmpty
-			&& (mode == .task || draft.validationError == nil)
+		!summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			&& selectedCalendar != nil && (isTask || draft.validationError == nil)
 	}
 
 	private func save() {
-		guard canSave, !saving else { return }
+		guard !saving, canSave, let calendar = selectedCalendar else { return }
+		let title = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+		let place = location.trimmingCharacters(in: .whitespacesAndNewlines)
+		let day = Calendar.current.startOfDay(for: isTask ? dueDate : draft.start)
 		saving = true
 		error = nil
-		let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
 		Task {
 			let failure: String?
-			if mode == .task {
-				// dueKey im Web-Format yyyy-MM-dd (Formatierer aus Fmt, Locale de).
-				let dueKey = hasDueDate ? Fmt.dayKeyFormatter.string(from: dueDate) : nil
+			if isTask {
 				failure = await store.createTask(
-					summary: trimmed, calendarId: calendarId, category: category, dueKey: dueKey)
+					summary: title, calendarId: calendar.id, category: category,
+					dueKey: Fmt.dayKeyFormatter.string(from: day))
 			} else {
 				failure = await store.createEvent(
-					summary: trimmed, calendarId: calendarId, dayKey: draft.dayKey,
+					summary: title, calendarId: calendar.id, dayKey: draft.dayKey,
 					allDay: draft.allDay, startMs: draft.startMs, endMs: draft.endMs,
-					endDateKey: draft.endDateKey, recurrence: recurrence)
+					endDateKey: draft.endDateKey, recurrence: recurrence, location: place.isEmpty ? nil : place)
 			}
 			saving = false
 			if let failure {
 				error = failure
 			} else {
-				// Erfolg: Felder zurücksetzen und Dialog schließen.
-				summary = ""
-				category = nil
-				hasDueDate = false
-				dueDate = Date()
-				draft = EventDraft(start: Date())
-				recurrence = nil
-				error = nil
 				dismiss()
+				onCreated(day)
 			}
 		}
-	}
-
-	private func fieldLabel(_ text: String) -> some View {
-		Text(text)
-			.font(DS.Typo.metaStrong)
-			.foregroundStyle(DS.textSecondary)
 	}
 }

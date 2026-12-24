@@ -1,17 +1,18 @@
 import Foundation
 
-struct CalendarResults: Decodable {
-	let events: [EventItem]
-	let workflows: [Workflow]
-	let error: String?
+public struct CalendarResults: Decodable {
+	public let events: [EventItem]
+	public let workflows: [Workflow]
+	public let truncated: Bool?
+	public let error: String?
 }
 
 extension APIClient {
-	func calendarMonth(_ key: String) async throws -> ArchiveMonth {
+	public func calendarMonth(_ key: String) async throws -> ArchiveMonth {
 		try await calendarRequest("month", name: "monat", value: key)
 	}
 
-	func calendarSearch(_ query: String) async throws -> CalendarResults {
+	public func calendarSearch(_ query: String) async throws -> CalendarResults {
 		try await calendarRequest("search", name: "q", value: query)
 	}
 
