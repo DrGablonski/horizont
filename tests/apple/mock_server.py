@@ -735,9 +735,9 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
     if p == ["tasks"] and method == "POST":
         if not str(b.get("summary", "")).strip():
             raise ApiError(400, "Aufgabentitel darf nicht leer sein.")
-        # wie createTask in write.ts: ohne Fälligkeit/wie „none“ gilt heute.
+        # wie createTask in write.ts: ohne Angabe gilt heute, „none“ bleibt ohne Fälligkeit.
         due = b.get("due")
-        if not isinstance(due, dict) or due.get("kind") in (None, "none"):
+        if due is None:
             due_key, due_ms = day_key(today()), None
         elif due.get("kind") == "date":
             due_key, due_ms = due.get("key"), None

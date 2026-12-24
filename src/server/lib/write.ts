@@ -320,10 +320,10 @@ export async function createTask(
 	input: TaskCreateInput
 ): Promise<TaskItem> {
 	validateTaskCreateInput(input);
-	// Ohne ausdrücklich gewähltes Fälligkeitsdatum: automatisch den
-	// Erstellungstag eintragen — die Aufgabe taucht so sofort bei „Heute"
-	// auf und wird ab dem nächsten Tag als überfällig markiert.
-	if (input.due == null || input.due.kind === 'none') {
+	// Fehlt die Angabe zur Fälligkeit, gilt der Erstellungstag — die Aufgabe
+	// wird ab dem nächsten Tag als überfällig markiert. Ein ausdrückliches
+	// { kind: 'none' } legt sie dagegen wirklich ohne Fälligkeit an.
+	if (input.due == null) {
 		input = { ...input, due: { kind: 'date', key: todayKey() } };
 	}
 	const { connection, calendar } = await requireWritableCalendar(userId, connections, input.calendarId);

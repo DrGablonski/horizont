@@ -27,12 +27,21 @@ const ICS_MIX = [
 const todoUrls: string[] = [];
 const listUrls: string[] = [];
 const getObjectUrls: string[] = [];
+/** Von createTask geschriebene ICS-Ressourcen. */
+const written: string[] = [];
 /** URL, deren REPORT simuliert fehlschlägt. */
 let failFor: string | null = null;
 
 const realClient = await import('$server/caldav/client');
 mock.module('$server/caldav/client', () => ({
 	...realClient,
+	resolveHome: async () => ({ home: 'https://dav.test/' }),
+	listCalendars: async () => [
+		{ id: 'privat', name: 'Privat', color: '#000000', url: 'https://dav.test/privat/', writable: true }
+	],
+	putIcs: async (_s: unknown, _url: string, ics: string) => {
+		written.push(ics);
+	},
 	fetchCalendarTodoIcs: async (_s: unknown, url: string) => {
 		todoUrls.push(url);
 		if (failFor === url) throw new Error('REPORT kaputt');
@@ -48,7 +57,8 @@ mock.module('$server/caldav/client', () => ({
 	}
 }));
 
-const { listAllTasksForItems } = await import('$server/lib/write');
+const { createTask, listAllTasksForItems } = await import('$server/lib/write');
+const { todayKey } = await import('$lib/dates');
 
 const connection: CalDavConnection = {
 	id: 'conn1',
@@ -119,5 +129,31 @@ describe('listAllTasksForItems (VTODO-REPORT)', () => {
 		const tasks = await listAllTasksForItems(items, errors);
 		expect(tasks.map(t => t.uid).sort()).toEqual(['t1', 't2']);
 		expect(errors).toEqual(['Aufgaben (Kalender 2): REPORT kaputt']);
+	});
+});
+
+describe('createTask – Fälligkeit', () => {
+	// Eigene Verbindung: Der Kalender-Cache ist nach Verbindung geschlüsselt.
+	const connections = [{ ...connection, id: 'conn-task-due' }];
+
+	beforeEach(() => {
+		written.length = 0;
+	});
+
+	it('fehlende Angabe bedeutet heute', async () => {
+		const task = await createTask('task-due-user', connections, { summary: 'A', calendarId: 'privat' });
+		expect(task.dueKey).toBe(todayKey());
+		expect(written[0]).toContain(`DUE;VALUE=DATE:${todayKey().replaceAll('-', '')}`);
+	});
+
+	it('kind „none" legt wirklich ohne Fälligkeit an', async () => {
+		const task = await createTask('task-due-user', connections, {
+			summary: 'B',
+			calendarId: 'privat',
+			due: { kind: 'none' }
+		});
+		expect(task.dueKey).toBeUndefined();
+		expect(task.dueMs).toBeUndefined();
+		expect(written[0]).not.toContain('DUE');
 	});
 });

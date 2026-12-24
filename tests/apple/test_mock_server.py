@@ -112,16 +112,13 @@ class MockServerTests(unittest.TestCase):
 
     # ── write.ts: Fälligkeit bei Neuanlage ───────────────────────────────
 
-    def test_aufgabe_ohne_faelligkeit_bekommt_heute(self):
+    def test_fehlende_faelligkeit_ist_heute_none_bleibt_ohne(self):
         t = today()
-        for body in (
-            {"summary": "Aufgabe ohne Fälligkeit", "calendarId": "cal-privat"},
-            {"summary": "Aufgabe ausdrücklich ohne Fälligkeit", "calendarId": "cal-privat",
-             "due": {"kind": "none"}},
-        ):
+        for due, expected in (({}, key(t)), ({"due": {"kind": "none"}}, None)):
+            body = {"summary": "Neue Aufgabe", "calendarId": "cal-privat", **due}
             status, created = self.request("POST", "/api/tasks", body)
             self.assertEqual(status, 201)
-            self.assertEqual(created["dueKey"], key(t))
+            self.assertEqual(created["dueKey"], expected)
             self.assertIsNone(created["dueMs"])
 
             status, main = self.get_events(scope="main")
@@ -129,7 +126,7 @@ class MockServerTests(unittest.TestCase):
             found = occurrences(main, created["uid"])
             self.assertEqual({day for day, _ in found}, {key(t)})
             self.assertFalse(found[0][1]["overdue"])
-            self.assertEqual(found[0][1]["dueKey"], key(t))
+            self.assertEqual(found[0][1]["dueKey"], expected)
 
     # ── panels.ts: Überfälliges und Undatiertes wandert nach „Heute“ ─────
 

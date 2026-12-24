@@ -63,17 +63,33 @@ final class APIClientMockServerTests: XCTestCase {
 		let created = try await client.createTask(summary: "API-Aufgabe", calendarId: "cal-privat")
 		XCTAssertFalse(created.completed)
 		var events = allEvents(try await client.mainEvents())
-		var task = try XCTUnwrap(events.first { $0.summary == "API-Aufgabe" })
+		let task = try XCTUnwrap(events.first { $0.summary == "API-Aufgabe" })
 		XCTAssertEqual(task.kind, "task")
 
 		try await client.updateTaskCompleted(calendarId: task.calendarId, uid: task.uid, completed: true)
 		events = allEvents(try await client.mainEvents())
-		task = try XCTUnwrap(events.first { $0.uid == task.uid })
-		XCTAssertEqual(task.completed, true)
+		XCTAssertFalse(events.contains { $0.uid == task.uid }, "Erledigtes fehlt auf der Startseite")
+
+		try await client.updateTaskCompleted(calendarId: task.calendarId, uid: task.uid, completed: false)
+		events = allEvents(try await client.mainEvents())
+		XCTAssertEqual(events.first { $0.uid == task.uid }?.completed, false)
 
 		try await client.deleteTask(calendarId: task.calendarId, uid: task.uid)
 		events = allEvents(try await client.mainEvents())
 		XCTAssertFalse(events.contains { $0.uid == task.uid })
+	}
+
+	func testAufgabeOhneFaelligkeitAnlegen() async throws {
+		let today = try await client.mainEvents().todayKey
+		let cases: [(withoutDue: Bool, expected: String?)] = [(false, today), (true, nil)]
+		for (withoutDue, expected) in cases {
+			let created = try await client.createTask(summary: "Fälligkeit", calendarId: "cal-privat",
+			                                          withoutDue: withoutDue)
+			let events = allEvents(try await client.mainEvents())
+			let task = try XCTUnwrap(events.first { $0.uid == created.uid })
+			XCTAssertEqual(task.dueKey, expected)
+			try await client.deleteTask(calendarId: task.calendarId, uid: task.uid)
+		}
 	}
 
 	func testTerminAnlegenUndBearbeiten() async throws {

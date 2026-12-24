@@ -585,7 +585,7 @@ makeTool(
     title: "Task anlegen",
     description:
       "Neue Aufgabe (VTODO) in einem CalDAV-Kalender anlegen. calendarId ist optional — fehlt sie, landet die " +
-      "Aufgabe im Standardkalender (isDefault, siehe Tool calendars).",
+      "Aufgabe im Standardkalender (isDefault, siehe Tool calendars). Ohne dueDate/dueMs ist sie heute fällig.",
     inputSchema: {
       calendarId: z.string().optional().describe("Kalender-ID (aus calendars); fehlt = Standardkalender."),
       summary: z.string().describe("Titel der Aufgabe."),

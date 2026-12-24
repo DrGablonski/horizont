@@ -219,13 +219,16 @@ public final class APIClient {
 		return try await send("/api/events/\(calendarId)/\(uid)", method: "PATCH", body: body)
 	}
 
-	/// Task anlegen (POST /api/tasks). dueKey = 'YYYY-MM-DD' oder nil.
+	/// Task anlegen (POST /api/tasks). dueKey = 'YYYY-MM-DD'; bei nil setzt der
+	/// Server heute, außer `withoutDue` verlangt ausdrücklich keine Fälligkeit.
 	@discardableResult
 	public func createTask(summary: String, calendarId: String, category: String? = nil,
-	                dueKey: String? = nil, description: String? = nil) async throws -> CreatedTask {
+	                dueKey: String? = nil, withoutDue: Bool = false,
+	                description: String? = nil) async throws -> CreatedTask {
 		var body: [String: Any] = ["summary": summary, "calendarId": calendarId]
 		if let category { body["category"] = category }
-		if let dueKey { body["due"] = ["kind": "date", "key": dueKey] }
+		if withoutDue { body["due"] = ["kind": "none"] }
+		else if let dueKey { body["due"] = ["kind": "date", "key": dueKey] }
 		if let description { body["description"] = description }
 		return try await send("/api/tasks", method: "POST", body: body)
 	}
