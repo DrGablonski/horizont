@@ -59,7 +59,9 @@ struct SettingsView: View {
 
 			VStack(alignment: .leading, spacing: 0) {
 				Text(area.rawValue)
-					.font(.title2.weight(.semibold))
+					.font(DS.Typo.display)
+					.tracking(-1.2)
+					.foregroundStyle(DS.textPrimary)
 					.accessibilityAddTraits(.isHeader)
 					.padding(.horizontal, DS.Space.xl)
 					.padding(.top, DS.Space.lg)
@@ -123,13 +125,13 @@ private struct AreaRow: View {
 
 // MARK: – Seitenrahmen
 
-/// Einheitlicher Seitenrahmen: Karten mittig, scrollt nur wenn nötig.
+/// Einheitlicher Seitenrahmen: Abschnitte untereinander, scrollt nur wenn nötig.
 private struct SettingsPage<Content: View>: View {
 	@ViewBuilder var content: Content
 
 	var body: some View {
 		ScrollView {
-			VStack(alignment: .leading, spacing: DS.Space.lg) {
+			VStack(alignment: .leading, spacing: DS.Space.xxl) {
 				content
 			}
 			.padding(DS.Space.xl)
@@ -147,7 +149,7 @@ private struct AppearancePage: View {
 
 	var body: some View {
 		SettingsPage {
-			SettingsSectionCard(title: "Darstellung") {
+			SettingsSection(title: "Darstellung") {
 				Picker("Darstellung", selection: Binding(
 					get: { theme.design }, set: { theme.design = $0 }
 				)) {
@@ -178,7 +180,7 @@ private struct SoftwareUpdatesSection: View {
 	/// ob es eine Fehlermeldung ist.
 	private var updateStatus: (text: String, isError: Bool) {
 		switch MacUpdater.shared.phase {
-		case .checking: return ("Suche …", false)
+		case .checking: return ("Wird gesucht …", false)
 		case .upToDate: return ("Horizont ist aktuell.", false)
 		case .available(let release): return ("\(release.title) verfügbar", false)
 		case .failed(let message): return (message, true)
@@ -188,7 +190,7 @@ private struct SoftwareUpdatesSection: View {
 	}
 
 	var body: some View {
-		SettingsSectionCard(title: "Softwareupdates") {
+		SettingsSection(title: "Softwareupdates") {
 			LabeledContent("Version", value: appVersion)
 			Toggle("Automatisch nach Updates suchen", isOn: Binding(
 				get: { updater.autoCheck },
@@ -220,16 +222,16 @@ private struct AccountPage: View {
 
 	var body: some View {
 		SettingsPage {
-			SettingsSectionCard(title: "Profil") {
-				LabeledContent("Angemeldet als", value: auth.user?.username ?? "–")
-				Button("Abmelden…") { showLogout = true }
+			SettingsSection(title: "Profil") {
+				LabeledContent("Angemeldet als", value: auth.user?.username ?? "Unbekannt")
+				Button("Abmelden …") { showLogout = true }
 			}
-			SettingsSectionCard(title: "Server") {
+			SettingsSection(title: "Server") {
 				LabeledContent("Aktive Serveradresse") {
 					Text(auth.client?.baseURL.absoluteString ?? auth.serverURL)
 						.textSelection(.enabled)
 				}
-				Button("Server wechseln…") { showServerChange = true }
+				Button("Server wechseln …") { showServerChange = true }
 			}
 		}
 		.sheet(isPresented: $showServerChange) { ServerChangeSheet() }
@@ -263,22 +265,20 @@ private struct ServerChangeSheet: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: DS.Space.md) {
-			Text("Server wechseln").font(.headline)
-			Text("Horizont meldet dich vom aktiven Server ab und trägt die neue Adresse im Anmeldefenster ein.")
-				.foregroundStyle(.secondary)
-			TextField("Neue Serveradresse", text: $address, prompt: Text("https://horizont.example"))
-				.autocorrectionDisabled()
-			HStack {
-				Spacer()
-				Button("Abbrechen", role: .cancel) { dismiss() }
-				Button("Weiter") { confirm = true }
-					.keyboardShortcut(.defaultAction)
-					.disabled(target == nil)
+		ItemEditor(title: "Server wechseln", saveTitle: "Weiter", saveIdentifier: "server.change",
+		           saving: false, canSave: target != nil, hasChanges: !address.isEmpty, error: nil,
+		           save: { confirm = true }) {
+			ItemField(title: "Adresse") {
+				VStack(alignment: .leading, spacing: DS.Space.sm) {
+					TextField("Neue Serveradresse", text: $address, prompt: dsPrompt("https://horizont.example"))
+						.autocorrectionDisabled()
+						.dsField()
+					Text("Du wirst vom jetzigen Server abgemeldet. Die neue Adresse steht dann im Anmeldefenster.")
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
+				}
 			}
 		}
-		.padding(DS.Space.xl)
-		.frame(width: 440)
 		.alert("Abmelden und Server wechseln?", isPresented: $confirm, presenting: target) { url in
 			Button("Abbrechen", role: .cancel) {}
 			Button("Abmelden und wechseln", role: .destructive) {
@@ -416,7 +416,7 @@ private struct CalendarRow: View {
 		}
 	}
 
-	/// Hilfe-Text am Stern – nennt auch den Grund, warum der Kalender
+	/// Hilfe-Text am Stern, nennt auch den Grund, warum der Kalender
 	/// (noch) nicht Standard sein kann.
 	private var defaultHelp: String {
 		if cal.isDefault {
@@ -426,7 +426,7 @@ private struct CalendarRow: View {
 			return "Ein schreibgeschützter Kalender kann nicht Standard sein."
 		}
 		if cal.hidden {
-			return "Ein ausgeblendeter Kalender kann nicht Standard sein – zuerst einblenden."
+			return "Ein ausgeblendeter Kalender kann nicht Standard sein. Blende ihn zuerst ein."
 		}
 		return "Als Standardkalender festlegen"
 	}
@@ -553,51 +553,29 @@ private struct NewCalendarSheet: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: DS.Space.md) {
-			Text("Neuer Kalender")
-				.font(DS.Typo.cardTitle)
-			Text("Legt einen neuen Kalender in einer bestehenden Verbindung an. Für ein neues Konto (iCloud, Fastmail, Nextcloud …) stattdessen eine CalDAV-Quelle anlegen.")
-				.font(.callout)
-				.foregroundStyle(DS.textSecondary)
-			Picker("Verbindung", selection: $connectionId) {
-				ForEach(store.connections) { conn in
-					Text(conn.role == "primary" ? "\(conn.name) (Hauptverbindung)" : conn.name)
-						.tag(conn.id)
-				}
+		ItemEditor(title: "Neuer Kalender", saveTitle: "Kalender anlegen", saveIdentifier: "calendar.create",
+		           saving: saving, canSave: !name.trimmed.isEmpty && !connectionId.isEmpty,
+		           hasChanges: !name.isEmpty, error: errorText, save: create) {
+			ItemField(title: "Name") {
+				TextField("Name", text: $name, prompt: dsPrompt("z. B. Projekte"))
+					.autocorrectionDisabled()
+					.dsField()
 			}
-			settingsField("Name", text: $name, placeholder: "z. B. Projekte")
-			ColorPicker("Farbe", selection: $color)
-			providerHint
-			if let err = errorText {
-				ErrorBanner(message: err)
-			}
-			HStack(spacing: DS.Space.sm) {
-				Spacer(minLength: DS.Space.sm)
-				Button("Abbrechen") { dismiss() }
-					.buttonStyle(.bordered)
-					.disabled(saving)
-				Button {
-					create()
-				} label: {
-					Group {
-						if saving {
-							HStack(spacing: DS.Space.xs) {
-								ProgressView().controlSize(.small)
-								Text("Lege an…")
-							}
-						} else {
-							Text("Anlegen")
+			ItemField(title: "Verbindung") {
+				VStack(alignment: .leading, spacing: DS.Space.sm) {
+					Picker("Verbindung", selection: $connectionId) {
+						ForEach(store.connections) { conn in
+							Text(conn.role == "primary" ? "\(conn.name) (Hauptverbindung)" : conn.name)
+								.tag(conn.id)
 						}
 					}
-					.padding(.horizontal, DS.Space.lg)
+					providerHint
 				}
-				.disabled(saving || name.trimmed.isEmpty || connectionId.isEmpty)
-				.primaryButton()
-				.fixedSize()
+			}
+			ItemField(title: "Farbe") {
+				ColorPicker("Farbe", selection: $color)
 			}
 		}
-		.padding(DS.Space.xl)
-		.frame(width: 420)
 		.task {
 			if let client = auth.client {
 				presets = (try? await client.providerPresets()) ?? []
@@ -605,22 +583,17 @@ private struct NewCalendarSheet: View {
 		}
 	}
 
-	/// Hinweis unter dem Formular: Warnung, wenn der Anbieter des gewählten
-	/// Kontos die Kalender-Anlage meist ablehnt (Anlegen bleibt möglich),
-	/// sonst der allgemeine Hinweis zum Anlege-Vorgang.
+	/// Warnt, wenn der Anbieter neue Kalender meist ablehnt. Anlegen bleibt möglich.
 	@ViewBuilder
 	private var providerHint: some View {
 		if let preset = selectedPreset, !preset.supportsCalendarCreation {
-			HStack(alignment: .top, spacing: DS.Space.xs) {
-				Image(systemName: "exclamationmark.triangle")
-					.foregroundStyle(DS.warning)
-				Text("\(preset.label) erlaubt das Anlegen neuer Kalender meist nicht – lege ihn dort direkt an oder wähle eine andere Verbindung.")
-					.font(.caption)
-					.foregroundStyle(DS.warning)
-			}
+			Label("\(preset.label) erlaubt neue Kalender meist nicht. Lege ihn direkt dort an oder wähle eine andere Verbindung.",
+			      systemImage: "exclamationmark.triangle")
+				.font(DS.Typo.meta)
+				.foregroundStyle(DS.warning)
 		} else {
-			Text("Der Kalender wird direkt auf dem CalDAV-Server angelegt. Lehnt der Anbieter das ab, erscheint der Fehler hier.")
-				.font(.caption)
+			Text("Der Kalender wird auch beim Anbieter angelegt.")
+				.font(DS.Typo.meta)
 				.foregroundStyle(DS.textSecondary)
 		}
 	}
@@ -655,49 +628,30 @@ private struct RenameCalendarSheet: View {
 	@Environment(AppStore.self) private var store
 	@Environment(AuthStore.self) private var auth
 
-	@State private var name: String = ""
+	@State private var name: String
 	@State private var saving = false
 	@State private var errorText: String?
 
+	init(calendar: CalendarView) {
+		self.calendar = calendar
+		_name = State(initialValue: calendar.name)
+	}
+
 	var body: some View {
-		VStack(alignment: .leading, spacing: DS.Space.md) {
-			Text("Kalender umbenennen")
-				.font(DS.Typo.cardTitle)
-			settingsField("Name", text: $name)
-			Text("Der Name wird nach Möglichkeit auf dem CalDAV-Server geändert; sonst merkt ihn sich Horizont lokal.")
-				.font(.caption)
-				.foregroundStyle(DS.textSecondary)
-			if let err = errorText {
-				ErrorBanner(message: err)
-			}
-			HStack(spacing: DS.Space.sm) {
-				Spacer(minLength: DS.Space.sm)
-				Button("Abbrechen") { dismiss() }
-					.buttonStyle(.bordered)
-					.disabled(saving)
-				Button {
-					rename()
-				} label: {
-					Group {
-						if saving {
-							HStack(spacing: DS.Space.xs) {
-								ProgressView().controlSize(.small)
-								Text("Speichere…")
-							}
-						} else {
-							Text("Speichern")
-						}
-					}
-					.padding(.horizontal, DS.Space.lg)
+		ItemEditor(title: "Kalender umbenennen", saveTitle: "Kalender speichern", saveIdentifier: "calendar.rename",
+		           saving: saving, canSave: !name.trimmed.isEmpty, hasChanges: name != calendar.name,
+		           error: errorText, save: rename) {
+			ItemField(title: "Name") {
+				VStack(alignment: .leading, spacing: DS.Space.sm) {
+					TextField("Name", text: $name)
+						.autocorrectionDisabled()
+						.dsField()
+					Text("Lässt der Anbieter das Umbenennen nicht zu, gilt der neue Name nur in Horizont.")
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
 				}
-				.disabled(saving || name.trimmed.isEmpty)
-				.primaryButton()
-				.fixedSize()
 			}
 		}
-		.padding(DS.Space.xl)
-		.frame(width: 420)
-		.task { name = calendar.name }
 	}
 
 	private func rename() {
@@ -718,7 +672,7 @@ private struct RenameCalendarSheet: View {
 	}
 }
 
-/// Sheet: Kalender löschen — sicherheitshalber nur bei exakt getipptem Namen.
+/// Sheet: Kalender löschen, sicherheitshalber nur bei exakt getipptem Namen.
 private struct DeleteCalendarSheet: View {
 	let calendar: CalendarView
 
@@ -736,25 +690,27 @@ private struct DeleteCalendarSheet: View {
 		VStack(alignment: .leading, spacing: DS.Space.md) {
 			Text("Kalender löschen?")
 				.font(DS.Typo.cardTitle)
-			Text("„\(calendar.name)“ wird auf dem CalDAV-Server gelöscht — Termine und Aufgaben darin sind endgültig verloren.")
+			Text("„\(calendar.name)“ wird auch beim Anbieter gelöscht. Alle Termine und Aufgaben darin gehen endgültig verloren.")
 				.font(.callout)
 				.foregroundStyle(DS.textSecondary)
 			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				Text("Zur Bestätigung den exakten Namen „\(calendar.name)“ eintippen")
+				Text("Tippe zur Bestätigung den Namen des Kalenders ein.")
 					.font(DS.Typo.metaStrong)
 					.foregroundStyle(DS.textSecondary)
 				TextField("Name bestätigen", text: $typed)
 					.autocorrectionDisabled()
+					.dsField()
 			}
 			if let err = errorText {
 				ErrorBanner(message: err)
 			}
 			HStack(spacing: DS.Space.sm) {
 				Button("Abbrechen") { dismiss() }
-					.buttonStyle(.bordered)
+					.ghostButton()
+					.keyboardShortcut(.cancelAction)
 					.disabled(deleting)
 				Spacer(minLength: DS.Space.sm)
-				Button(deleting ? "Lösche…" : "Endgültig löschen", role: .destructive) {
+				Button(deleting ? "Wird gelöscht …" : "Endgültig löschen", role: .destructive) {
 					remove()
 				}
 				.buttonStyle(.bordered)
@@ -762,7 +718,9 @@ private struct DeleteCalendarSheet: View {
 			}
 		}
 		.padding(DS.Space.xl)
-		.frame(width: 420)
+		.frame(width: 440)
+		.background(DS.card)
+		.interactiveDismissDisabled(deleting)
 	}
 
 	private func remove() {
@@ -793,29 +751,118 @@ private struct SettingsLoading: View {
 	}
 }
 
-// MARK: – Sektionskarte
+// MARK: – Abschnitt
 
-/// Einheitliche Sektionskarte mit Titel (dsCard-Fläche im Web-Look).
-private struct SettingsSectionCard<Content: View>: View {
-	let title: String
+/// Abschnitt einer Seite, ohne Kasten. Der Titel entfällt, wenn schon die
+/// Seitenüberschrift alles sagt.
+private struct SettingsSection<Content: View>: View {
+	var title: String?
 	@ViewBuilder var content: Content
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: DS.Space.md) {
-			Text(title)
-				.font(DS.Typo.cardTitle)
-				.foregroundStyle(DS.textPrimary)
+			if let title {
+				Text(title)
+					.font(DS.Typo.cardTitle)
+					.foregroundStyle(DS.textPrimary)
+					.accessibilityAddTraits(.isHeader)
+			}
 			content
 		}
-		.padding(DS.Space.lg)
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.dsCard()
+	}
+}
+
+/// Zugeklappter Bereich für alles, was man selten braucht.
+private struct MoreOptions<Content: View>: View {
+	/// Weist auch zugeklappt auf eine wirksame Einschränkung hin.
+	var note: String?
+	@ViewBuilder var content: Content
+
+	@State private var expanded = false
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: DS.Space.lg) {
+			Button { expanded.toggle() } label: {
+				HStack(spacing: DS.Space.sm) {
+					Image(systemName: expanded ? "chevron.down" : "chevron.right")
+						.font(.caption.weight(.semibold))
+						.frame(width: 12)
+					Text("Weitere Optionen")
+					if let note { Text(note).foregroundStyle(DS.accent) }
+				}
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
+				.contentShape(Rectangle())
+			}
+			.buttonStyle(.plain)
+			.accessibilityValue(expanded ? "Ausgeklappt" : "Zugeklappt")
+			if expanded { content }
+		}
+	}
+}
+
+/// Uhrzeit wählen, gespeichert als „HH:MM“.
+private struct TimeField: View {
+	let title: String
+	@Binding var time: String
+
+	/// Fester Tag ohne Zeitumstellung, es zählt nur die Uhrzeit.
+	private static let day = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0))
+
+	private var date: Date {
+		let parts = time.split(separator: ":").compactMap { Int($0) }
+		guard parts.count == 2,
+		      let date = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Self.day)
+		else { return Self.day.addingTimeInterval(8 * 3600) }
+		return date
+	}
+
+	var body: some View {
+		DatePicker(title, selection: Binding(get: { date }, set: { time = Self.text($0) }),
+		           displayedComponents: .hourAndMinute)
+			.datePickerStyle(.stepperField)
+			.fixedSize()
+			// Frühere Versionen speicherten auch unvollständige Eingaben.
+			.onAppear { time = Self.text(date) }
+	}
+
+	private static func text(_ date: Date) -> String {
+		let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+		return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+	}
+}
+
+/// Umschaltbarer Chip für Kalender und Kategorien.
+private struct FilterChip: View {
+	let name: String
+	let color: Color
+	let on: Bool
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			HStack(spacing: DS.Space.xs) {
+				if on {
+					Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
+				}
+				Text(name).font(DS.Typo.chip)
+			}
+			.foregroundStyle(on ? color : DS.textSecondary)
+			.padding(.horizontal, 7)
+			.padding(.vertical, 3)
+			.background(Capsule().fill(on ? color.opacity(0.16) : DS.fillSubtle))
+			.overlay(Capsule().strokeBorder(on ? color.opacity(0.5) : Color.clear, lineWidth: 1))
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityAddTraits(on ? .isSelected : [])
 	}
 }
 
 // MARK: – CalDAV-Verbindungen
 
-/// Eine Karte pro Verbindung, darin direkt ihre Kalender.
+/// Ein Abschnitt pro Verbindung, darin direkt ihre Kalender.
 private struct ConnectionsSection: View {
 	let edits: SettingsCalendarEdits
 
@@ -881,7 +928,7 @@ private struct ConnectionsSection: View {
 			) { connection in
 				Button("Löschen", role: .destructive) { confirmDelete(connection) }
 			} message: { _ in
-				Text("Die Verbindung wird aus Horizont entfernt. Die Daten bleiben in CalDAV erhalten.")
+				Text("Die Verbindung wird aus Horizont entfernt. Deine Kalender bleiben beim Anbieter erhalten.")
 			}
 			.confirmationDialog(
 				"„\(primaryCandidate?.name ?? "")“ zur Hauptverbindung machen?",
@@ -911,20 +958,23 @@ private struct ConnectionsSection: View {
 	}
 
 	private var content: some View {
-		VStack(alignment: .leading, spacing: DS.Space.lg) {
-			Text("Neue Einträge landen im Standardkalender (Stern) oder im ersten geeigneten Kalender der Hauptverbindung. Ausblenden oder Schreibschutz entfernt die Standardwahl.")
-				.font(.callout)
-				.foregroundStyle(DS.textSecondary)
+		VStack(alignment: .leading, spacing: DS.Space.xxl) {
+			VStack(alignment: .leading, spacing: DS.Space.xs) {
+				Text("Horizont holt deine Kalender über CalDAV. Das ist ein Standard, mit dem Dienste wie iCloud oder Nextcloud Kalender austauschen.")
+				Text("Neue Einträge landen im Kalender mit dem Stern, ohne Stern im ersten passenden Kalender der Hauptverbindung.")
+			}
+			.font(.callout)
+			.foregroundStyle(DS.textSecondary)
 			statusMessages
-			// Karten auch bei Lade-/Fehlerzustand zeigen, damit Kalender nicht verschwinden.
+			// Abschnitte auch bei Lade-/Fehlerzustand zeigen, damit Kalender nicht verschwinden.
 			ForEach(store.connections) { conn in
-				connectionCard(conn)
+				connectionSection(conn)
 			}
 			ForEach(orphanGroups) { group in
-				orphanCard(group)
+				orphanSection(group)
 			}
 			if actionsAvailable {
-				newSourceCard
+				newSourceSection
 			}
 		}
 	}
@@ -941,7 +991,7 @@ private struct ConnectionsSection: View {
 		} else if !loaded || loading {
 			SettingsLoading("Verbindungen werden geladen …")
 		} else if store.connections.isEmpty && !showNew {
-			Text("Noch keine CalDAV-Quelle eingerichtet.")
+			Text("Noch keine Kalenderquelle eingerichtet.")
 				.font(.callout)
 				.foregroundStyle(DS.textSecondary)
 		}
@@ -973,10 +1023,10 @@ private struct ConnectionsSection: View {
 		loaded = store.connectionsError == nil && !Task.isCancelled
 	}
 
-	// MARK: Karte pro Verbindung
+	// MARK: Abschnitt pro Verbindung
 
 	/// Kopf, Teststatus, ggf. Inline-Formular und die Kalender der Verbindung.
-	private func connectionCard(_ conn: ConnectionView) -> some View {
+	private func connectionSection(_ conn: ConnectionView) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
 			connectionHeader(conn)
 			connectionStatus(conn)
@@ -985,12 +1035,10 @@ private struct ConnectionsSection: View {
 			}
 			calendarList(calendars(of: conn.id))
 		}
-		.padding(DS.Space.lg)
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.dsCard()
 	}
 
-	private func orphanCard(_ group: CalendarGroup) -> some View {
+	private func orphanSection(_ group: CalendarGroup) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
 			Text(group.name)
 				.font(DS.Typo.cardTitle)
@@ -998,9 +1046,7 @@ private struct ConnectionsSection: View {
 				.lineLimit(1)
 			calendarList(group.calendars)
 		}
-		.padding(DS.Space.lg)
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.dsCard()
 	}
 
 	private func connectionHeader(_ conn: ConnectionView) -> some View {
@@ -1062,7 +1108,7 @@ private struct ConnectionsSection: View {
 	@ViewBuilder
 	private func connectionStatus(_ conn: ConnectionView) -> some View {
 		if testing.contains(conn.id) {
-			SettingsLoading("Teste…")
+			SettingsLoading("Wird getestet …")
 		}
 		if let res = results[conn.id], res.ok {
 			Chip(text: "Verbunden, \(res.calendars?.count ?? 0) Kalender",
@@ -1097,7 +1143,7 @@ private struct ConnectionsSection: View {
 
 	// MARK: Inline-Bearbeitung
 
-	/// Bearbeitungsformular innerhalb der Karte (leeres Passwort = gespeichertes behalten).
+	/// Bearbeitungsformular innerhalb des Abschnitts (leeres Passwort = gespeichertes behalten).
 	@ViewBuilder
 	private func editForm(for conn: ConnectionView) -> some View {
 		Divider()
@@ -1106,26 +1152,27 @@ private struct ConnectionsSection: View {
 			              usernameLabel: $editUsernameLabel, url: $editUrl,
 			              name: $editName)
 			settingsField("Name", text: $editName)
-			settingsField("URL", text: $editUrl, placeholder: "https://…")
+			settingsField("Adresse", text: $editUrl, placeholder: "https://…")
 			settingsField(editUsernameLabel.isEmpty ? "Benutzername" : editUsernameLabel,
 			              text: $editUsername)
 			settingsField("Passwort", text: $editPassword, secure: true,
-			              placeholder: "●●●● (leer lassen = behalten)")
+			              placeholder: "Gespeichert. Leer lassen, um es zu behalten.")
 			if let err = editError {
 				Text(err).font(.caption).foregroundStyle(DS.danger)
 			}
 			HStack(spacing: DS.Space.sm) {
+				Button("Abbrechen") { cancelEdit() }
+					.ghostButton()
+					.disabled(editSaving)
+				Spacer(minLength: DS.Space.sm)
 				Button {
 					saveEdit(conn)
 				} label: {
-					Text("Speichern").padding(.horizontal, DS.Space.lg)
+					Text(editSaving ? "Wird gespeichert …" : "Speichern").padding(.horizontal, DS.Space.lg)
 				}
 				.disabled(editSaving || editName.trimmed.isEmpty || editUrl.trimmed.isEmpty)
 				.primaryButton()
 				.fixedSize()
-				Button("Abbrechen") { cancelEdit() }
-					.buttonStyle(.bordered)
-					.disabled(editSaving)
 			}
 		}
 	}
@@ -1203,7 +1250,7 @@ private struct ConnectionsSection: View {
 		}
 	}
 
-	/// Rollenwechsel bestätigen; ein Fehler landet in der Verbindungskarte.
+	/// Rollenwechsel bestätigen; ein Fehler steht danach bei der Verbindung.
 	private func confirmPrimary(_ conn: ConnectionView) {
 		let id = conn.id
 		Task {
@@ -1219,29 +1266,20 @@ private struct ConnectionsSection: View {
 
 	// MARK: Neu anlegen
 
-	/// Aufklappbare „CalDAV-Quelle anlegen"-Karte mit Feldern + „Erst testen".
+	/// Aufklappbares Formular „Kalenderquelle hinzufügen“ mit „Erst testen“.
 	@ViewBuilder
-	private var newSourceCard: some View {
+	private var newSourceSection: some View {
 		if showNew {
 			VStack(alignment: .leading, spacing: DS.Space.sm) {
-				HStack {
-					Text("CalDAV-Quelle anlegen")
-						.font(DS.Typo.rowTitle)
-						.foregroundStyle(DS.textPrimary)
-					Spacer()
-					Button {
-						resetNewForm()
-					} label: {
-						Image(systemName: "xmark")
-					}
-					.buttonStyle(.borderless)
-					.help("Abbrechen")
-				}
+				Text("Kalenderquelle hinzufügen")
+					.font(DS.Typo.cardTitle)
+					.foregroundStyle(DS.textPrimary)
+					.accessibilityAddTraits(.isHeader)
 				ProviderChips(presets: presets, selection: $newPresetId,
 				              usernameLabel: $newUsernameLabel, url: $newUrl,
 				              name: $newName)
 				settingsField("Name", text: $newName, placeholder: "z. B. iCloud")
-				settingsField("URL", text: $newUrl, placeholder: "https://…")
+				settingsField("Adresse", text: $newUrl, placeholder: "https://…")
 				settingsField(newUsernameLabel.isEmpty ? "Benutzername" : newUsernameLabel,
 				              text: $newUsername, placeholder: "E-Mail")
 				settingsField("Passwort", text: $newPassword, secure: true,
@@ -1272,49 +1310,40 @@ private struct ConnectionsSection: View {
 					ErrorBanner(message: err)
 				}
 				HStack(spacing: DS.Space.sm) {
+					Button("Abbrechen") { resetNewForm() }
+						.ghostButton()
+						.disabled(newSaving || newTesting)
+					Spacer(minLength: DS.Space.sm)
+					Button(newTesting ? "Wird getestet …" : "Erst testen") { testNewForm() }
+						.ghostButton()
+						.disabled(newSaving || newTesting
+						          || newUrl.trimmed.isEmpty || newUsername.trimmed.isEmpty
+						          || newPassword.isEmpty)
 					Button {
 						createConnection()
 					} label: {
-						Text("Speichern").padding(.horizontal, DS.Space.lg)
+						Text(newSaving ? "Wird angelegt …" : "Hinzufügen").padding(.horizontal, DS.Space.lg)
 					}
 					.disabled(newSaving || newTesting
 					          || newName.trimmed.isEmpty || newUrl.trimmed.isEmpty
 					          || newUsername.trimmed.isEmpty || newPassword.isEmpty)
 					.primaryButton()
 					.fixedSize()
-					Button {
-						testNewForm()
-					} label: {
-						if newTesting {
-							HStack(spacing: DS.Space.xs) {
-								ProgressView().controlSize(.small)
-								Text("Teste…")
-							}
-						} else {
-							Text("Erst testen")
-						}
-					}
-					.buttonStyle(.bordered)
-					.disabled(newSaving || newTesting
-					          || newUrl.trimmed.isEmpty || newUsername.trimmed.isEmpty
-					          || newPassword.isEmpty)
 				}
 			}
-			.padding(DS.Space.lg)
 			.frame(maxWidth: .infinity, alignment: .leading)
-			.dsCard()
 		} else {
 			Button {
 				showNew = true
 			} label: {
-				Label("CalDAV-Quelle anlegen", systemImage: "plus")
+				Label("Kalenderquelle hinzufügen", systemImage: "plus")
 			}
 			.buttonStyle(.bordered)
 		}
 	}
 
 	/// Verbindung anlegen: Anbieter-Wahl (sonst "generic") und Hauptverbindung-
-	/// Wahl gehen direkt in den POST – kein nachträgliches Hochstufen mehr.
+	/// Wahl gehen direkt in den POST.
 	private func createConnection() {
 		guard !newSaving else { return }
 		newSaving = true
@@ -1377,7 +1406,7 @@ private struct ConnectionsSection: View {
 
 	// MARK: Testen
 
-	/// Verbindung testen; Ergebnis und Fehler erscheinen in der Karte.
+	/// Verbindung testen; Ergebnis und Fehler stehen danach bei der Verbindung.
 	private func test(_ conn: ConnectionView) {
 		guard !testing.contains(conn.id) else { return }
 		testing.insert(conn.id)
@@ -1464,11 +1493,13 @@ private func settingsField(_ label: String, text: Binding<String>,
 			.font(DS.Typo.metaStrong)
 			.foregroundStyle(DS.textSecondary)
 		if secure {
-			SecureField(placeholder, text: text)
+			SecureField(label, text: text, prompt: dsPrompt(placeholder))
 				.autocorrectionDisabled()
+				.dsField()
 		} else {
-			TextField(placeholder, text: text)
+			TextField(label, text: text, prompt: dsPrompt(placeholder))
 				.autocorrectionDisabled()
+				.dsField()
 		}
 	}
 }
@@ -1503,6 +1534,9 @@ private struct NotifySection: View {
 
 	private let weekdayNames = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
+	private var hasSavedAddress: Bool { store.notify?.url?.isEmpty == false }
+	private var hasAddress: Bool { !url.trimmed.isEmpty || hasSavedAddress }
+
 	/// Zeitfeld wird nur für tägliche/wöchentliche Läufe benötigt.
 	private var showsTime: Bool { frequency == .daily || frequency == .weekly }
 
@@ -1536,79 +1570,42 @@ private struct NotifySection: View {
 	}
 
 	var body: some View {
-		SettingsSectionCard(title: "Webhook für Aufgaben") {
+		SettingsSection(title: "Aufgaben an andere Dienste senden") {
+			Text("Ein Webhook ist eine Internetadresse, an die Horizont deine offenen Aufgaben schickt, zum Beispiel für eine Chat-Nachricht.")
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
 			if let error = store.notifyError {
 				ErrorBanner(message: error, retry: { Task { await loadNotify() } })
 			} else if let notify = store.notify, seeded, !loading {
 				Group {
 					addressField
-					tokenField(notify)
-					messageField
-					categoriesField
-					scheduleField
+					if hasAddress {
+						tokenField(notify)
+						scheduleField
+						categoriesField
+					}
 				}
 				.disabled(working)
+
+				if hasAddress { moreOptions(notify) }
 
 				if let err = saveError {
 					ErrorBanner(message: err)
 				}
 				if savedFlash {
-					ResultBanner(ok: true, title: "Benachrichtigung gespeichert.", detail: nil)
+					ResultBanner(ok: true, title: "Gespeichert.", detail: nil)
 				}
-				if let res = testResult {
-					ResultBanner(
-						ok: res.ok,
-						title: res.ok ? "Webhook angenommen." : "Webhook-Test fehlgeschlagen.",
-						detail: res.ok
-							? Self.detail(forStatus: res.status, outcome: res.outcome,
-							              fallback: "Die Nachricht sollte jetzt beim Empfänger angekommen sein.")
-							: res.error)
+				if hasAddress {
+					Button {
+						save()
+					} label: {
+						Text(saving ? "Wird gespeichert …" : "Speichern")
+							.padding(.horizontal, DS.Space.lg)
+					}
+					.disabled(working || !categoriesLoaded || store.categoriesError != nil)
+					.primaryButton()
+					.fixedSize()
 				}
-				if let res = sendResult {
-					ResultBanner(
-						ok: res.ok,
-						title: res.ok
-							? "Nachricht gesendet."
-							: (res.skipped == true ? "Nichts gesendet." : "Senden fehlgeschlagen."),
-						detail: res.ok
-							? Self.detail(forStatus: res.status, outcome: res.outcome, fallback: nil)
-							: (res.error ?? res.outcome))
-				}
-
-				if let run = notify.lastRun {
-					Text("Letzter Lauf: \(run.date) · \(run.status)")
-						.font(DS.Typo.meta)
-						.foregroundStyle(DS.textTertiary)
-				}
-
-				Button {
-					save()
-				} label: {
-					Text(saving ? "Wird gespeichert …" : "Speichern")
-						.padding(.horizontal, DS.Space.lg)
-				}
-				.disabled(working || !categoriesLoaded || store.categoriesError != nil ||
-				          (showsTime && !isValidTime(time)))
-				.primaryButton()
-				.fixedSize()
-
-				Divider()
-
-				LabeledContent("Testziel", value: testTarget ?? "Keine gültige Adresse")
-				Button(testingSend ? "Wird gesendet …" : "Testnachricht senden") { sendTest() }
-					.disabled(working || testTarget == nil ||
-					          (token.trimmed.isEmpty && !notify.hasToken))
-
-				LabeledContent("Gespeichertes Versandziel", value: savedTarget ?? "Kein Ziel eingerichtet")
-				if savedTarget != nil && !canSendNow && !working {
-					Text("Speichere die Änderungen, um offene Aufgaben zu senden.")
-						.font(.caption)
-						.foregroundStyle(.secondary)
-				}
-				Button(sendingNow ? "Wird gesendet …" : "Offene Aufgaben jetzt senden…") {
-					showSendConfirm = true
-				}
-				.disabled(!canSendNow)
 			} else {
 				SettingsLoading("Webhook wird geladen …")
 			}
@@ -1644,59 +1641,105 @@ private struct NotifySection: View {
 	// MARK: Formularfelder
 
 	private var addressField: some View {
-		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			Text("Webhook-URL")
-				.font(DS.Typo.metaStrong)
-				.foregroundStyle(DS.textSecondary)
-			TextField("https://…", text: $url)
-				.autocorrectionDisabled()
+		VStack(alignment: .leading, spacing: DS.Space.sm) {
+			settingsField("Webhook-Adresse", text: $url, placeholder: "https://…")
 			if let parts = splitSuggestion {
-				Button("Zugriffsschlüssel aus der Adresse übernehmen") {
+				Button("Token aus der Adresse übernehmen") {
 					url = parts.url
 					token = parts.token
 				}
 				.buttonStyle(.bordered)
 				.controlSize(.small)
 			}
-			Text("Adresse des Dienstes, der die Nachrichten empfängt — alles direkt vor dem Zugriffsschlüssel.")
-				.font(.caption)
-				.foregroundStyle(DS.textSecondary)
+			// Der Server behält bei leerer Eingabe die gespeicherte Adresse.
+			if url.trimmed.isEmpty && hasSavedAddress {
+				Text("Ohne Eingabe bleibt die gespeicherte Adresse erhalten. Zum Abschalten wähle unten „Aus“.")
+					.font(DS.Typo.meta)
+					.foregroundStyle(DS.textSecondary)
+			}
 		}
 	}
 
 	private func tokenField(_ notify: NotifyConfigView) -> some View {
 		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			Text("Zugriffsschlüssel (Token)")
-				.font(DS.Typo.metaStrong)
+			settingsField("Token", text: $token, secure: true,
+			              placeholder: notify.hasToken
+			                  ? "Gespeichert. Leer lassen, um ihn zu behalten."
+			                  : "Letzter Teil der Webhook-Adresse")
+			Text("Ein Token ist ein geheimer Zugriffsschlüssel. Du bekommst ihn zusammen mit der Adresse.")
+				.font(DS.Typo.meta)
 				.foregroundStyle(DS.textSecondary)
-			SecureField(notify.hasToken
-			            ? "Gespeichert — leer lassen, um ihn zu behalten"
-			            : "Der geheime Teil am Ende der Webhook-URL",
-			            text: $token)
-				.autocorrectionDisabled()
-			Text(notify.hasToken
-			      ? "Ein Zugriffsschlüssel ist gespeichert — neu ausfüllen, um ihn zu ersetzen."
-			      : "Noch kein Zugriffsschlüssel — du bekommst ihn zusammen mit der Webhook-URL.")
-				.font(.caption)
-				.foregroundStyle(DS.textSecondary)
+		}
+	}
+
+	/// Nachrichtentext, Test und sofortiger Versand.
+	private func moreOptions(_ notify: NotifyConfigView) -> some View {
+		MoreOptions {
+			messageField.disabled(working)
+
+			HStack(spacing: DS.Space.sm) {
+				Button(testingSend ? "Wird getestet …" : "Testnachricht senden") { sendTest() }
+					.disabled(working || testTarget == nil ||
+					          (token.trimmed.isEmpty && !notify.hasToken))
+				Button(sendingNow ? "Wird gesendet …" : "Offene Aufgaben jetzt senden …") {
+					showSendConfirm = true
+				}
+				.disabled(!canSendNow)
+			}
+			if !canSendNow && !working {
+				Text("Offene Aufgaben kannst du senden, sobald Adresse, Token und alle Änderungen gespeichert sind.")
+					.font(DS.Typo.meta)
+					.foregroundStyle(DS.textSecondary)
+			}
+
+			if let res = testResult {
+				ResultBanner(
+					ok: res.ok,
+					title: res.ok ? "Testnachricht angenommen." : "Test fehlgeschlagen.",
+					detail: res.ok
+						? Self.detail(forStatus: res.status, outcome: res.outcome,
+						              fallback: "Die Nachricht sollte jetzt beim Empfänger angekommen sein.")
+						: res.error)
+			}
+			if let res = sendResult {
+				ResultBanner(
+					ok: res.ok,
+					title: res.ok
+						? "Nachricht gesendet."
+						: (res.skipped == true ? "Nichts gesendet." : "Senden fehlgeschlagen."),
+					detail: res.ok
+						? Self.detail(forStatus: res.status, outcome: res.outcome, fallback: nil)
+						: (res.error ?? res.outcome))
+			}
+
+			if let run = notify.lastRun {
+				Text("Letzter Versand: \(run.date) · \(run.status)")
+					.font(DS.Typo.meta)
+					.foregroundStyle(DS.textTertiary)
+			}
 		}
 	}
 
 	private var messageField: some View {
 		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			Text("Nachricht ({{body}} = Aufgaben, {{stand}} = Stand)")
+			Text("Text der Nachricht")
 				.font(DS.Typo.metaStrong)
 				.foregroundStyle(DS.textSecondary)
-			TextField("z. B. Deine offenen Aufgaben (Stand {{stand}}): {{body}}",
-			          text: $prompt, axis: .vertical)
-				.lineLimit(3)
+			TextField("Text der Nachricht", text: $prompt,
+			          prompt: dsPrompt("z. B. Deine offenen Aufgaben (Stand {{stand}}): {{body}}"),
+			          axis: .vertical)
+				.lineLimit(3, reservesSpace: true)
 				.autocorrectionDisabled()
+				.dsField()
+			Text("{{body}} wird durch deine Aufgaben ersetzt, {{stand}} durch Datum, Uhrzeit und Anzahl.")
+				.font(DS.Typo.meta)
+				.foregroundStyle(DS.textSecondary)
 		}
 	}
 
 	private var categoriesField: some View {
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
-			Text("Kategorien")
+			Text("Aufgaben aus diesen Kategorien")
 				.font(DS.Typo.metaStrong)
 				.foregroundStyle(DS.textSecondary)
 			if let error = store.categoriesError {
@@ -1708,7 +1751,10 @@ private struct NotifySection: View {
 			} else {
 				FlowLayout(spacing: DS.Space.sm) {
 					ForEach(store.categories, id: \.name) { cat in
-						categoryChip(cat)
+						let on = selectedCategories.contains(cat.name)
+						FilterChip(name: cat.name, color: dsColor(hex: cat.color) ?? DS.accent, on: on) {
+							if on { selectedCategories.remove(cat.name) } else { selectedCategories.insert(cat.name) }
+						}
 					}
 				}
 			}
@@ -1730,7 +1776,7 @@ private struct NotifySection: View {
 			.labelsHidden()
 
 			if showsTime {
-				sendTimeField
+				TimeField(title: "Sendezeit", time: $time)
 			}
 
 			if frequency == .weekly {
@@ -1739,57 +1785,13 @@ private struct NotifySection: View {
 						Text(weekdayNames[idx]).tag(idx)
 					}
 				}
+				.fixedSize()
 			}
 
 			if frequency == .interval {
-				Stepper("\(intervalHours) Stunden", value: $intervalHours, in: 1...23)
+				Stepper(intervalHours == 1 ? "Jede Stunde" : "Alle \(intervalHours) Stunden", value: $intervalHours, in: 1...23)
 			}
 		}
-	}
-
-	private var sendTimeField: some View {
-		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			Text("Sendezeit")
-				.font(DS.Typo.metaStrong)
-				.foregroundStyle(DS.textSecondary)
-			TextField("Zeit (HH:MM)", text: $time)
-				.frame(maxWidth: 140)
-				.autocorrectionDisabled()
-			if !isValidTime(time) {
-				Text("Format: HH:MM (z. B. 07:30)")
-					.font(.caption)
-					.foregroundStyle(DS.danger)
-			}
-		}
-	}
-
-	/// Togglebarer Kategorien-Chip im Chip-Look des Design-Systems.
-	private func categoryChip(_ cat: TaskCategory) -> some View {
-		let color = dsColor(hex: cat.color) ?? DS.accent
-		let on = selectedCategories.contains(cat.name)
-		return Button {
-			if on {
-				selectedCategories.remove(cat.name)
-			} else {
-				selectedCategories.insert(cat.name)
-			}
-		} label: {
-			HStack(spacing: DS.Space.xs) {
-				if on {
-					Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
-				}
-				Text(cat.name).font(DS.Typo.chip)
-			}
-			.foregroundStyle(on ? color : DS.textSecondary)
-			.padding(.horizontal, 7)
-			.padding(.vertical, 3)
-			.background(Capsule().fill(on ? color.opacity(0.16) : DS.fillSubtle))
-			.overlay(
-				Capsule().strokeBorder(on ? color.opacity(0.5) : Color.clear, lineWidth: 1)
-			)
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.plain)
 	}
 
 	/// Arbeitskopie aus der geladenen Konfiguration füllen (nur einmal).
@@ -1921,104 +1923,49 @@ private struct MacNotifySection: View {
 	private let leads = [0, 1, 5, 10, 15, 30, 60]
 
 	var body: some View {
-		SettingsSectionCard(title: "Meldungen auf diesem Mac") {
-			Toggle(isOn: $s.master) {
-				Text("Systemmeldungen")
-					.font(.callout.weight(.medium))
-			}
-			.toggleStyle(.switch)
-			Text("Erinnerungen erscheinen im Mitteilungszentrum deines Mac – ohne Umweg über den Server. Die App muss laufen, das Fenster darf zu sein.")
-				.font(.caption)
-				.foregroundStyle(DS.textSecondary)
-
-			permissionRow
+		SettingsSection {
+			toggleRow(title: "Mitteilungen auf diesem Mac",
+			          hint: "Horizont muss dafür laufen, das Fenster darf geschlossen sein.",
+			          isOn: $s.master)
 
 			if s.master {
+				permissionRow
+				if let err = notifier.lastError {
+					ErrorBanner(message: err)
+				}
+
 				Divider().overlay(DS.border)
 
-				toggleRow(systemImage: "calendar.badge.clock",
-				          title: "Vor Terminen erinnern",
-				          hint: "Meldung vor Beginn eines Termins mit Uhrzeit (ganztägige bleiben aus).",
+				toggleRow(title: "Vor Terminen erinnern",
+				          hint: "Gilt für Termine mit Uhrzeit, nicht für ganztägige.",
 				          isOn: $s.eventsOn)
 				if s.eventsOn {
-					Picker("Vorlauf", selection: $s.eventLead) {
+					Picker("Zeitpunkt", selection: $s.eventLead) {
 						ForEach(leads, id: \.self) { minutes in
 							Text(Self.leadLabel(minutes)).tag(minutes)
 						}
 					}
-					.frame(maxWidth: 280)
+					.fixedSize()
 				}
 
-				toggleRow(systemImage: "sunrise",
-				          title: "Tagesplan",
-				          hint: "Termine und offene Aufgaben des Tages, einmal zu fester Uhrzeit.",
+				toggleRow(title: "Tagesplan",
+				          hint: "Einmal am Tag alle Termine und offenen Aufgaben.",
 				          isOn: $s.dayPlanOn)
 				if s.dayPlanOn {
-					timeField("Uhrzeit", text: $s.dayPlanTime)
+					TimeField(title: "Uhrzeit", time: $s.dayPlanTime)
 				}
 
-				toggleRow(systemImage: "exclamationmark.arrow.circlepath",
-				          title: "Überfällige Aufgaben",
-				          hint: "Erinnerung an Aufgaben mit verpasstem Fälligkeitstag, einmal täglich.",
+				toggleRow(title: "Überfällige Aufgaben",
+				          hint: "Einmal am Tag alle Aufgaben, deren Frist vorbei ist.",
 				          isOn: $s.overdueOn)
 				if s.overdueOn {
-					timeField("Uhrzeit", text: $s.overdueTime)
+					TimeField(title: "Uhrzeit", time: $s.overdueTime)
 				}
 
-				Toggle("Ton abspielen", isOn: $s.sound)
-					.font(.callout)
+				Divider().overlay(DS.border)
 
-				calendarFilter
-				if let error = store.categoriesError {
-					ErrorBanner(message: error, retry: { Task { await loadCategories() } })
-				} else if !categoriesLoaded {
-					SettingsLoading("Kategorien werden geladen …")
-				} else {
-					filterBlock(
-						title: "Nur diese Kategorien",
-						hint: "Gilt für Aufgaben. Ohne Auswahl gelten alle Kategorien.",
-						available: store.categories.map { ($0.name, $0.name, Color(hex: $0.color)) },
-						selection: $s.categories
-					)
-				}
+				moreOptions
 			}
-
-			if let err = notifier.lastError {
-				ErrorBanner(message: err)
-			}
-			if let res = result {
-				ResultBanner(ok: res.ok, title: res.text, detail: res.detail)
-			}
-
-			HStack(spacing: DS.Space.sm) {
-				Menu("Testen") {
-					Button("Test melden") { run(.test) }
-					Divider()
-					Button("Nächster Termin") { run(.event) }
-					Button("Tagesplan") { run(.dayPlan) }
-					Button("Überfällige Aufgaben") { run(.overdue) }
-				}
-				.fixedSize()
-				.disabled(busy)
-
-				if busy {
-					SettingsLoading("Sende…")
-				}
-
-				Spacer(minLength: DS.Space.sm)
-
-				Button("Erinnerungen zurücksetzen") {
-					NotifyLog.clearFired()
-					result = (true, "Erinnerungen freigegeben.",
-					          "Schon gemeldete Termine können heute noch einmal melden.")
-				}
-				.ghostButton()
-				.help("Vergessene Meldungen erlauben schon gemeldete Termine erneut zu senden")
-			}
-
-			Text(footer)
-				.font(DS.Typo.meta)
-				.foregroundStyle(DS.textTertiary)
 		}
 		.task { await Notifier.shared.refresh() }
 		.task { await loadCalendars() }
@@ -2027,6 +1974,57 @@ private struct MacNotifySection: View {
 		.onChange(of: s) { old, new in
 			MacNotifyStore.save(new)
 			if !old.master && new.master { Task { await Notifier.shared.ensurePermission() } }
+		}
+	}
+
+	/// Ton, Filter, Testen und Zurücksetzen.
+	private var moreOptions: some View {
+		MoreOptions(note: s.calendars.isEmpty && s.categories.isEmpty ? nil : "Filter aktiv") {
+			Toggle("Ton abspielen", isOn: $s.sound)
+
+			calendarFilter
+			if let error = store.categoriesError {
+				ErrorBanner(message: error, retry: { Task { await loadCategories() } })
+			} else if !categoriesLoaded {
+				SettingsLoading("Kategorien werden geladen …")
+			} else {
+				filterBlock(
+					title: "Nur diese Kategorien",
+					hint: "Gilt für Aufgaben. Ohne Auswahl gelten alle Kategorien.",
+					available: store.categories.map { ($0.name, $0.name, Color(hex: $0.color)) },
+					selection: $s.categories
+				)
+			}
+
+			HStack(spacing: DS.Space.sm) {
+				Menu("Testen") {
+					Button("Testmitteilung") { run(.test) }
+					Divider()
+					Button("Nächster Termin") { run(.event) }
+					Button("Tagesplan") { run(.dayPlan) }
+					Button("Überfällige Aufgaben") { run(.overdue) }
+				}
+				.fixedSize()
+				.disabled(busy)
+
+				Button("Erinnerungen zurücksetzen") {
+					NotifyLog.clearFired()
+					result = (true, "Erinnerungen zurückgesetzt.",
+					          "Horizont kann heute noch einmal an dieselben Termine erinnern.")
+				}
+				.help("Danach kann Horizont noch einmal an dieselben Termine erinnern.")
+
+				if busy {
+					SettingsLoading("Wird gesendet …")
+				}
+			}
+			if let res = result {
+				ResultBanner(ok: res.ok, title: res.text, detail: res.detail)
+			}
+
+			Text(footer)
+				.font(DS.Typo.meta)
+				.foregroundStyle(DS.textTertiary)
 		}
 	}
 
@@ -2070,41 +2068,35 @@ private struct MacNotifySection: View {
 
 	// MARK: Berechtigung
 
+	/// Nur sichtbar, solange der Mac Mitteilungen nicht oder nur still erlaubt.
 	@ViewBuilder
 	private var permissionRow: some View {
-		HStack(spacing: DS.Space.sm) {
-			Chip(text: permissionText, color: permissionColor, systemImage: "bell.badge")
-			if notifier.status == .denied {
-				Text("Mac → Einstellungen → Mitteilungen → Horizont erlauben.")
-					.font(.caption)
-					.foregroundStyle(DS.textSecondary)
-			}
-			Spacer(minLength: DS.Space.sm)
-			if notifier.status == .denied {
-				Button("Systemeinstellungen") { Notifier.openSystemSettings() }
-					.buttonStyle(.bordered)
-			} else if notifier.status != .authorized && notifier.status != .provisional {
-				Button("Berechtigung erlauben") {
-					Task { await Notifier.shared.requestPermission() }
-				}
-				.buttonStyle(.bordered)
-			}
-		}
-	}
-
-	private var permissionText: String {
 		switch notifier.status {
-		case .authorized: return "Meldungen erlaubt"
-		case .provisional: return "Meldungen erlaubt (still)"
-		case .denied: return "Vom Mac blockiert"
-		case .notDetermined: return "Berechtigung offen"
-		default: return "Status unbekannt"
+		case .authorized:
+			EmptyView()
+		case .provisional:
+			Text("Der Mac zeigt Mitteilungen von Horizont nur still an.")
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
+		case .denied:
+			permissionHint("Der Mac blockiert Mitteilungen von Horizont.", button: "Systemeinstellungen öffnen") {
+				Notifier.openSystemSettings()
+			}
+		default:
+			permissionHint("Der Mac braucht noch deine Erlaubnis.", button: "Mitteilungen erlauben") {
+				Task { await Notifier.shared.requestPermission() }
+			}
 		}
 	}
 
-	private var permissionColor: Color {
-		if notifier.canSend { return DS.success }
-		return notifier.status == .denied ? DS.danger : DS.textSecondary
+	private func permissionHint(_ text: String, button: String, action: @escaping () -> Void) -> some View {
+		HStack(spacing: DS.Space.sm) {
+			Label(text, systemImage: "exclamationmark.triangle")
+				.font(.callout)
+				.foregroundStyle(DS.warning)
+			Spacer(minLength: DS.Space.sm)
+			Button(button, action: action)
+		}
 	}
 
 	private var footer: String {
@@ -2113,52 +2105,27 @@ private struct MacNotifySection: View {
 			parts.append("zuletzt geprüft \(Fmt.time(Int(at.timeIntervalSince1970 * 1000)))")
 		}
 		if let last = NotifyLog.lastSent() {
-			parts.append("letzte Meldung „\(last.title)“ \(Self.sentFormatter.string(from: last.at))")
+			parts.append("letzte Mitteilung „\(last.title)“ \(Self.sentFormatter.string(from: last.at))")
 		}
 		return parts.joined(separator: " · ")
 	}
 
 	// MARK: Zeilen
 
-	/// Zeile mit Icon, Titel, Hinweis und Schalter rechts.
-	private func toggleRow(systemImage: String, title: String, hint: String,
-	                       isOn: Binding<Bool>) -> some View {
-		HStack(alignment: .top, spacing: DS.Space.sm) {
-			Image(systemName: systemImage)
-				.font(.system(size: 12, weight: .medium))
-				.foregroundStyle(DS.textTertiary)
-				.frame(width: 16)
-				.padding(.top, 2)
+	/// Zeile mit Titel, Hinweis und Schalter rechts.
+	private func toggleRow(title: String, hint: String, isOn: Binding<Bool>) -> some View {
+		Toggle(isOn: isOn) {
 			VStack(alignment: .leading, spacing: 2) {
 				Text(title)
-					.font(.callout.weight(.medium))
+					.font(DS.Typo.entry)
 					.foregroundStyle(DS.textPrimary)
 				Text(hint)
 					.font(.caption)
 					.foregroundStyle(DS.textSecondary)
 			}
-			Spacer(minLength: DS.Space.md)
-			Toggle("", isOn: isOn)
-				.labelsHidden()
-				.toggleStyle(.switch)
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
-	}
-
-	/// Zeitfeld HH:MM mit Format-Hinweis.
-	private func timeField(_ label: String, text: Binding<String>) -> some View {
-		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			Text(label)
-				.font(DS.Typo.metaStrong)
-				.foregroundStyle(DS.textSecondary)
-			TextField("HH:MM", text: text)
-				.frame(maxWidth: 140)
-				.autocorrectionDisabled()
-			if !isValidTime(text.wrappedValue) {
-				Text("Format: HH:MM (z. B. 07:30)")
-					.font(.caption)
-					.foregroundStyle(DS.danger)
-			}
-		}
+		.toggleStyle(.switch)
 	}
 
 	/// Chip-Zeile zum Einschränken von Kalendern/Kategorien (leer = alles).
@@ -2176,7 +2143,7 @@ private struct MacNotifySection: View {
 			} else {
 				FlowLayout(spacing: DS.Space.sm) {
 					ForEach(available, id: \.id) { item in
-						filterChip(item.name, color: item.color,
+						FilterChip(name: item.name, color: item.color,
 						           on: selection.wrappedValue.contains(item.id)) {
 							if selection.wrappedValue.contains(item.id) {
 								selection.wrappedValue.removeAll { $0 == item.id }
@@ -2197,26 +2164,6 @@ private struct MacNotifySection: View {
 		}
 	}
 
-	/// Umschaltbarer Filter-Chip im Chip-Look des Design-Systems.
-	private func filterChip(_ name: String, color: Color, on: Bool, action: @escaping () -> Void) -> some View {
-		Button(action: action) {
-			HStack(spacing: DS.Space.xs) {
-				if on {
-					Image(systemName: "checkmark")
-						.font(.system(size: 9, weight: .semibold))
-				}
-				Text(name).font(DS.Typo.chip)
-			}
-			.foregroundStyle(on ? color : DS.textSecondary)
-			.padding(.horizontal, 7)
-			.padding(.vertical, 3)
-			.background(Capsule().fill(on ? color.opacity(0.16) : DS.fillSubtle))
-			.overlay(Capsule().strokeBorder(on ? color.opacity(0.5) : Color.clear, lineWidth: 1))
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.plain)
-	}
-
 	// MARK: Aktionen
 
 	/// Eine der Meldungen sofort senden (Menü „Testen").
@@ -2230,7 +2177,7 @@ private struct MacNotifySection: View {
 			if let err {
 				result = (ok: false, text: "Nichts gesendet.", detail: err)
 			} else {
-				result = (ok: true, text: "Meldung gesendet – schau oben rechts.", detail: nil)
+				result = (ok: true, text: "Mitteilung gesendet. Sie erscheint oben rechts.", detail: nil)
 			}
 		}
 	}
@@ -2276,7 +2223,10 @@ private struct CategoriesSection: View {
 	@State private var showResetConfirm = false
 
 	var body: some View {
-		SettingsSectionCard(title: "Aufgaben-Kategorien") {
+		SettingsSection {
+			Text("Kategorien ordnen deine Aufgaben und geben ihnen eine Farbe.")
+				.font(.callout)
+				.foregroundStyle(DS.textSecondary)
 			if let error = store.categoriesError {
 				ErrorBanner(message: error, retry: { Task { await loadCategories() } })
 			} else if !loaded || loading {
@@ -2319,7 +2269,8 @@ private struct CategoriesSection: View {
 		HStack(spacing: DS.Space.sm) {
 			ColorPicker("Farbe der neuen Kategorie", selection: $newColor)
 				.labelsHidden()
-			TextField("Neue Kategorie", text: $newName)
+			TextField("Neue Kategorie", text: $newName, prompt: dsPrompt("Neue Kategorie"))
+				.dsField()
 				.onSubmit { addCategory() }
 			Button("Hinzufügen") { addCategory() }
 				.disabled(TaskCategories.normalize(newName) == nil)
@@ -2333,7 +2284,7 @@ private struct CategoriesSection: View {
 		HStack {
 			if edits.saving { SettingsLoading("Wird gespeichert …") }
 			Spacer()
-			Button("Standard wiederherstellen…") { showResetConfirm = true }
+			Button("Standard wiederherstellen …") { showResetConfirm = true }
 		}
 	}
 
@@ -2351,6 +2302,7 @@ private struct CategoriesSection: View {
 						get: { renameDrafts[cat.name] ?? "" },
 						set: { renameDrafts[cat.name] = $0 }
 					))
+					.dsField()
 					.frame(maxWidth: 260)
 					.onSubmit { commitRename(of: cat) }
 					Button("Umbenennen") { commitRename(of: cat) }
@@ -2381,11 +2333,6 @@ private struct CategoriesSection: View {
 				Text(err).font(.caption).foregroundStyle(DS.danger)
 			}
 		}
-		.padding(DS.Space.sm)
-		.background(
-			RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous)
-				.fill(DS.fillSubtle)
-		)
 	}
 
 	// MARK: Aktionen
@@ -2411,7 +2358,7 @@ private struct CategoriesSection: View {
 	private func commitRename(of cat: TaskCategory) {
 		guard let draft = renameDrafts[cat.name] else { return }
 		guard let normalized = TaskCategories.normalize(draft) else {
-			rowErrors[cat.name] = "Ungültiger Kategoriename (1–40 Zeichen, ohne Komma/Semikolon)."
+			rowErrors[cat.name] = "Der Name darf höchstens 40 Zeichen haben, ohne Komma und Semikolon."
 			return
 		}
 		if rows.contains(where: {
@@ -2430,7 +2377,7 @@ private struct CategoriesSection: View {
 
 	private func addCategory() {
 		guard let normalized = TaskCategories.normalize(newName) else {
-			addError = "Ungültiger Kategoriename (1–40 Zeichen, ohne Komma/Semikolon)."
+			addError = "Der Name darf höchstens 40 Zeichen haben, ohne Komma und Semikolon."
 			return
 		}
 		if rows.contains(where: { $0.name.lowercased() == normalized.lowercased() }) {
@@ -2526,12 +2473,12 @@ private struct ApiTokenSection: View {
 	@State private var copiedFlash = false
 
 	var body: some View {
-		SettingsSectionCard(title: "API-Token") {
-			Text("Erlaubt externen Programmen wie dem MCP-Server den Zugriff auf Termine und Aufgaben.")
+		SettingsSection(title: "Zugriff für andere Programme") {
+			Text("Mit einem API-Token können andere Programme deine Termine und Aufgaben lesen und ändern, zum Beispiel ein KI-Assistent über den MCP-Server von Horizont.")
 				.font(.callout)
 				.foregroundStyle(.secondary)
 			if busy {
-				SettingsLoading("API-Zugang wird geändert …")
+				SettingsLoading("Wird gespeichert …")
 			} else if loading {
 				SettingsLoading("API-Token-Status wird geladen …")
 			} else if let error = store.apiTokenError {
@@ -2543,10 +2490,10 @@ private struct ApiTokenSection: View {
 			} else {
 				SettingsLoading("API-Token-Status wird geladen …")
 			}
-			// Klartext gibt es nur einmal — direkt nach dem Erzeugen.
+			// Klartext gibt es nur einmal, direkt nach dem Erzeugen.
 			if visit.active == visitID, let token = store.newApiToken {
 				VStack(alignment: .leading, spacing: DS.Space.sm) {
-					Text("Neuer Token — wird nur einmal angezeigt, jetzt kopieren:")
+					Text("Kopiere den neuen Token jetzt. Er wird nur einmal angezeigt.")
 						.font(.caption)
 						.foregroundStyle(DS.textSecondary)
 					HStack(alignment: .top, spacing: DS.Space.sm) {
@@ -2586,8 +2533,8 @@ private struct ApiTokenSection: View {
 			if let status {
 				HStack(spacing: DS.Space.sm) {
 					if status.hasToken {
-						Button("Token ersetzen…") { showGenerateConfirm = true }
-						Button("Token widerrufen…", role: .destructive) { showRevokeConfirm = true }
+						Button("Token ersetzen …") { showGenerateConfirm = true }
+						Button("Token widerrufen …", role: .destructive) { showRevokeConfirm = true }
 					} else {
 						Button("Token erzeugen") { generateToken(replacing: false) }
 					}
@@ -2634,7 +2581,7 @@ private struct ApiTokenSection: View {
 
 	/// „Token erstellt am 12.03.2026 · zuletzt genutzt 09.05.2026“.
 	private func statusLine(_ info: ApiTokenView) -> String {
-		var line = "Token erstellt am \(Self.date(info.createdAt) ?? "–")"
+		var line = "Token erstellt am \(Self.date(info.createdAt) ?? "unbekanntem Datum")"
 		if let last = Self.date(info.lastUsedAt) {
 			line += " · zuletzt genutzt \(last)"
 		} else {
@@ -2741,14 +2688,6 @@ private func hexString(from color: Color) -> String? {
 	return String(format: "#%02x%02x%02x", r, g, b)
 }
 
-/// Prüft das Zeitformat HH:MM (0–23 Uhr, 0–59 Minuten).
-private func isValidTime(_ s: String) -> Bool {
-	let parts = s.split(separator: ":", omittingEmptySubsequences: false)
-	guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
-	      let hour = Int(parts[0]), let minute = Int(parts[1]) else { return false }
-	return (0...23).contains(hour) && (0...59).contains(minute)
-}
-
 /// Hex-Farbe (#RRGGBB oder RRGGBB) als Color, nil bei ungültigem Wert.
 private func dsColor(hex: String) -> Color? {
 	var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2758,15 +2697,6 @@ private func dsColor(hex: String) -> Color? {
 		srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
 		green: CGFloat((value >> 8) & 0xFF) / 255,
 		blue: CGFloat(value & 0xFF) / 255,
-		alpha: 1))
-}
-
-/// Feste sRGB-Farbe (Design-Vorschau – folgt bewusst nicht der aktuellen Erscheinung).
-private func staticRGB(_ hex: UInt64) -> Color {
-	Color(nsColor: NSColor(
-		srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-		green: CGFloat((hex >> 8) & 0xFF) / 255,
-		blue: CGFloat(hex & 0xFF) / 255,
 		alpha: 1))
 }
 

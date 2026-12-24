@@ -3,19 +3,20 @@ import SwiftUI
 
 struct QuickAddTaskView: View {
 	private let isTask: Bool
-	private let onCreated: (Date) -> Void
+	private let onCreated: (Date?) -> Void
 
 	@Environment(AppStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
 	@FocusState private var summaryFocused: Bool
 
-	@State private var initialDueDate: Date
+	@State private var initialDueDay: Date?
 	@State private var initialDraft: EventDraft
 	@State private var summary: String
 	@State private var calendarID: String?
 	@State private var suggestedCalendarID: String?
 	@State private var offeredInitialSelection = false
 	@State private var category: String?
+	@State private var hasDueDate: Bool
 	@State private var dueDate: Date
 	@State private var location = ""
 	@State private var draft: EventDraft
@@ -23,29 +24,30 @@ struct QuickAddTaskView: View {
 	@State private var error: String?
 	@State private var saving = false
 
+	/// Ohne `date` startet eine Aufgabe ohne Fälligkeit.
 	/// `exactTime`: Die Uhrzeit in `date` ist bewusst gewählt.
-	init(initialEvent: Bool = false, date: Date = .now, title: String = "", exactTime: Bool = false,
-	     onCreated: @escaping (Date) -> Void = { _ in }) {
+	init(initialEvent: Bool = false, date initialDate: Date? = Date(), title: String = "", exactTime: Bool = false,
+	     onCreated: @escaping (Date?) -> Void = { _ in }) {
 		isTask = !initialEvent
+		let date = initialDate ?? .now
 		let calendar = Calendar.current
 		let day = calendar.startOfDay(for: date)
-		// Heute: nächste volle Stunde ab jetzt, aber nie am Folgetag. Der
+		// Heute: nächste volle Stunde ab jetzt, spät abends also schon morgen. Der
 		// übergebene Tag kann eine ältere Uhrzeit tragen. Andere Tage: 9:00.
 		let start: Date
 		if exactTime {
 			start = date
 		} else if calendar.isDateInToday(date) {
-			let nextHour = calendar.dateInterval(of: .hour, for: .now)?.end ?? date
-			start = calendar.isDate(nextHour, inSameDayAs: day)
-				? nextHour : (calendar.date(bySettingHour: 23, minute: 0, second: 0, of: day) ?? date)
+			start = calendar.dateInterval(of: .hour, for: .now)?.end ?? date
 		} else {
 			start = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
 		}
 		let eventDraft = EventDraft(start: start, calendar: calendar)
 		_summary = State(initialValue: title)
 		_initialDraft = State(initialValue: eventDraft)
-		_initialDueDate = State(initialValue: day)
+		_initialDueDay = State(initialValue: initialDate == nil ? nil : day)
 		_draft = State(initialValue: eventDraft)
+		_hasDueDate = State(initialValue: initialDate != nil)
 		_dueDate = State(initialValue: day)
 		self.onCreated = onCreated
 	}
@@ -56,14 +58,15 @@ struct QuickAddTaskView: View {
 		           saveIdentifier: "quickadd.save", saving: saving, canSave: canSave,
 		           hasChanges: hasChanges, error: error, save: save) {
 			ItemField(title: "Titel") {
-				TextField("Titel", text: $summary)
+				TextField("Titel", text: $summary, prompt: dsPrompt("Titel"))
+					.dsField()
 					.focused($summaryFocused)
 					.accessibilityIdentifier("quickadd.summary")
 			}
 			calendarField
 			if isTask {
 				ItemCategoryField(categories: store.categories, category: $category)
-				ItemField(title: "Fällig am") { ItemDueDateField(date: $dueDate) }
+				ItemDueField(hasDueDate: $hasDueDate, date: $dueDate)
 			} else {
 				ItemEventFields(location: $location, draft: $draft)
 				ItemField(title: "Wiederholen") {
@@ -134,8 +137,10 @@ struct QuickAddTaskView: View {
 		}
 	}
 
+	private var dueDay: Date? { hasDueDate ? dueDate : nil }
+
 	private var hasChanges: Bool {
-		!summary.isEmpty || calendarID != suggestedCalendarID || category != nil || dueDate != initialDueDate
+		!summary.isEmpty || calendarID != suggestedCalendarID || category != nil || dueDay != initialDueDay
 			|| !location.isEmpty || draft != initialDraft || recurrence != nil
 	}
 
@@ -148,7 +153,7 @@ struct QuickAddTaskView: View {
 		guard !saving, canSave, let calendar = selectedCalendar else { return }
 		let title = summary.trimmingCharacters(in: .whitespacesAndNewlines)
 		let place = location.trimmingCharacters(in: .whitespacesAndNewlines)
-		let day = Calendar.current.startOfDay(for: isTask ? dueDate : draft.start)
+		let day = isTask ? dueDay : draft.start
 		saving = true
 		error = nil
 		Task {
@@ -156,7 +161,7 @@ struct QuickAddTaskView: View {
 			if isTask {
 				failure = await store.createTask(
 					summary: title, calendarId: calendar.id, category: category,
-					dueKey: Fmt.dayKeyFormatter.string(from: day))
+					dueKey: day.map { Fmt.dayKeyFormatter.string(from: $0) })
 			} else {
 				failure = await store.createEvent(
 					summary: title, calendarId: calendar.id, dayKey: draft.dayKey,

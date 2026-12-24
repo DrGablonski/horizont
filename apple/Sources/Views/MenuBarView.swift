@@ -18,6 +18,7 @@ struct MenuBarRootView: View {
 		content
 			.frame(width: panelWidth)
 			.padding(DS.Space.md)
+			.background(DS.background)
 			.task(id: auth.client?.sessionID) {
 				await store?.prefetchIfNeeded()
 			}
@@ -31,7 +32,7 @@ struct MenuBarRootView: View {
 		case .checking:
 			VStack(spacing: DS.Space.md) {
 				ProgressView()
-				Text("Prüfe Session …")
+				Text("Anmeldung wird geprüft …")
 					.font(DS.Typo.meta)
 					.foregroundStyle(DS.textSecondary)
 			}
@@ -49,10 +50,6 @@ struct MenuBarRootView: View {
 		VStack(spacing: DS.Space.sm) {
 			Text("Bitte anmelden")
 				.font(DS.Typo.cardTitle)
-			Text("Keine aktive Session – Horizont öffnen und einloggen.")
-				.font(DS.Typo.meta)
-				.foregroundStyle(DS.textSecondary)
-				.multilineTextAlignment(.center)
 			Button {
 				openMainWindow()
 			} label: {
@@ -185,6 +182,7 @@ struct MenuBarRootView: View {
 						Image(systemName: "circle")
 							.font(.system(size: 14))
 							.foregroundStyle(DS.accent)
+							.menuBarMark()
 					}
 					.buttonStyle(.plain)
 					.accessibilityLabel("Schritt abhaken: \(step.title)")
@@ -196,12 +194,6 @@ struct MenuBarRootView: View {
 					Spacer(minLength: DS.Space.xs)
 				}
 			}
-			.padding(DS.Space.md)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.background(
-				RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-					.fill(DS.tintSoft)
-			)
 			Divider()
 		}
 	}
@@ -232,7 +224,7 @@ struct MenuBarRootView: View {
 							}
 						}
 						taskGroup("Überfällig", tasks.filter { $0.overdue == true }, store)
-						taskGroup("Heute fällig", todayTasks, store)
+						taskGroup("Heute fällig", todayTasks, store, showsDate: false)
 						taskGroup("Später", later, store)
 						taskGroup("Ohne Datum", tasks.filter { $0.startMs == 0 && $0.dueKey == nil }, store)
 					}
@@ -246,11 +238,13 @@ struct MenuBarRootView: View {
 			.padding(.top, DS.Space.sm).accessibilityAddTraits(.isHeader)
 	}
 
-	@ViewBuilder private func taskGroup(_ title: String, _ tasks: [EventItem], _ store: AppStore) -> some View {
+	@ViewBuilder private func taskGroup(_ title: String, _ tasks: [EventItem], _ store: AppStore,
+	                                    showsDate: Bool = true) -> some View {
 		if !tasks.isEmpty {
 			heading(title)
 			ForEach(tasks) { task in
 				MenuBarTaskRow(event: task, writable: task.itemWriteRestriction(in: store.calendars) == nil,
+				               showsDate: showsDate,
 				               onSelect: { MainWindowMarker.present(using: openWindow, destination: task.id) }) {
 					await store.toggleTask(task)
 				}
@@ -265,16 +259,28 @@ struct MenuBarRootView: View {
 
 // MARK: – Zeilen
 
+private extension View {
+	/// Gemeinsame Spalte für Punkte und Kreise, damit alle Titel fluchten.
+	func menuBarMark() -> some View { frame(width: 18) }
+}
+
 /// Kompakte Task-Zeile mit Kreis-Schalter zum Abhaken.
 private struct MenuBarTaskRow: View {
 	let event: EventItem
 	let writable: Bool
+	let showsDate: Bool
 	let onSelect: () -> Void
 	let onToggle: () async -> Void
 
 	@State private var toggling = false
 
 	private var isOverdue: Bool { event.overdue == true }
+
+	/// Überfällig „seit Di“ wie auf der Startseite, sonst das Datum.
+	private var dateText: String? {
+		guard showsDate, let date = event.taskDueDate else { return nil }
+		return isOverdue ? "seit \(EventRowView.shortDay(date))" : date.formatted(.dateTime.day().month())
+	}
 
 	var body: some View {
 		HStack(spacing: DS.Space.sm) {
@@ -288,8 +294,9 @@ private struct MenuBarTaskRow: View {
 			} label: {
 				Image(systemName: (event.completed ?? false) ? "checkmark.circle.fill" : "circle")
 					.font(.system(size: 14, weight: .regular))
-					.foregroundStyle(isOverdue ? DS.danger : DS.textSecondary)
+					.foregroundStyle(DS.textSecondary)
 					.scaleEffect(toggling ? 0.8 : 1)
+					.menuBarMark()
 			}
 			.buttonStyle(.plain)
 			.disabled(toggling || !writable)
@@ -299,13 +306,13 @@ private struct MenuBarTaskRow: View {
 				.buttonStyle(.plain)
 				.font(.callout)
 				.strikethrough(event.completed ?? false)
-				.foregroundStyle(isOverdue ? DS.danger : (event.completed ?? false) ? DS.textSecondary : DS.textPrimary)
+				.foregroundStyle((event.completed ?? false) ? DS.textSecondary : DS.textPrimary)
 				.lineLimit(1)
 
 			Spacer(minLength: DS.Space.xs)
-			if event.startMs > 0 {
-				Text(Date(timeIntervalSince1970: Double(event.startMs) / 1000), format: .dateTime.day().month())
-					.font(DS.Typo.meta).foregroundStyle(DS.textSecondary)
+			if let dateText {
+				Text(dateText)
+					.font(DS.Typo.meta).foregroundStyle(isOverdue ? DS.danger : DS.textSecondary)
 			}
 		}
 		.padding(.vertical, DS.Space.xs)
@@ -321,6 +328,7 @@ private struct MenuBarEventRow: View {
 			Circle()
 				.fill(Color(hex: event.calendarColor))
 				.frame(width: 8, height: 8)
+				.menuBarMark()
 
 			Text(event.summary)
 				.font(.callout)

@@ -10,7 +10,7 @@ struct RootView: View {
 		Group {
 			switch auth.status {
 			case .checking:
-				ProgressView("Verbinde …")
+				ProgressView("Wird verbunden …")
 			case .guest:
 				LoginView()
 			case .authenticated:
@@ -75,6 +75,7 @@ private extension View {
 struct MacMainView: View {
 	@Environment(AppStore.self) private var store
 	@Environment(\.controlActiveState) private var active
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var nav = MacNavigation()
 	@State private var deleteCandidate: EventItem?
 	@State private var pendingEdit: EventItem?
@@ -85,55 +86,57 @@ struct MacMainView: View {
 		_nav = State(initialValue: navigation ?? MacNavigation())
 	}
 
+	// In drei Schritten, als ein Ausdruck ist er älteren Compilern zu groß.
 	var body: some View {
 		@Bindable var nav = nav
-		VStack(spacing: 0) {
-			if let error = store.actionError {
-				HStack {
-					ErrorBanner(message: error)
-					Button("Schließen", systemImage: "xmark") { store.actionError = nil }.labelStyle(.iconOnly)
-				}.padding(.horizontal, DS.Space.xl).padding(.top, DS.Space.sm)
+		observedWindow
+			.sheet(item: $nav.sheet, onDismiss: sheetDismissed) { sheet in
+				sheetView(sheet).environment(nav)
 			}
-			content.frame(maxWidth: .infinity, maxHeight: .infinity).plainScrollTop()
-			feedback
-		}
-		.toolbar { bar }
-		.toolbarBackground(.hidden, for: .windowToolbar)
-		.background {
-			if nav.section == .horizon && !nav.isSearching {
-				HorizonSilhouette().ignoresSafeArea()
-			} else {
-				DS.background.ignoresSafeArea()
+			.confirmationDialog("Eintrag dauerhaft löschen?", isPresented: Binding(
+				get: { deleteCandidate != nil && nav.sheet == nil },
+				set: { if !$0 { deleteCandidate = nil } }
+			), titleVisibility: .visible, presenting: deleteCandidate) { item in
+				Button("Löschen", role: .destructive) { Task { await store.deleteItem(item) } }
+				Button("Abbrechen", role: .cancel) {}
+			} message: { item in
+				Text("„\(item.summary)“ wird aus „\(item.calendarName)“ entfernt.")
 			}
-		}
-		.environment(nav)
-		.focusedSceneValue(\.navigation, nav.sheet == nil ? nav : nil)
-		.task { await store.prefetchIfNeeded() }
-		.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-			Task { await store.refresh() }
-		}
-		.onChange(of: nav.reloadID) {
-			if nav.section != .calendar && !nav.isSearching { Task { await store.refresh() } }
-		}
-		.onChange(of: nav.searchRequest) { openSearch() }
-		.onChange(of: searching) { if !searching && !nav.isSearching { showsSearch = false } }
-		.onChange(of: store.calendars) {
-			nav.hiddenCalendars.formIntersection(store.calendars.filter { !$0.hidden }.map(\.id))
-		}
-		.onChange(of: active, initial: true) { openPendingEntry() }
-		.onReceive(NotificationCenter.default.publisher(for: MainWindowMarker.destination)) { _ in openPendingEntry() }
-		.sheet(item: $nav.sheet, onDismiss: sheetDismissed) { sheet in
-			sheetView(sheet).environment(nav)
-		}
-		.confirmationDialog("Eintrag dauerhaft löschen?", isPresented: Binding(
-			get: { deleteCandidate != nil && nav.sheet == nil },
-			set: { if !$0 { deleteCandidate = nil } }
-		), titleVisibility: .visible, presenting: deleteCandidate) { item in
-			Button("Löschen", role: .destructive) { Task { await store.deleteItem(item) } }
-			Button("Abbrechen", role: .cancel) {}
-		} message: { item in
-			Text("„\(item.summary)“ wird aus „\(item.calendarName)“ entfernt.")
-		}
+	}
+
+	private var window: some View {
+		content.frame(maxWidth: .infinity, maxHeight: .infinity).plainScrollTop()
+			.overlay(alignment: .top) { failure }
+			.overlay(alignment: .bottom) { feedback }
+			.toolbar { bar }
+			.toolbarBackground(.hidden, for: .windowToolbar)
+			.background {
+				if nav.section == .horizon && !nav.isSearching {
+					HorizonSilhouette(pager: nav.pager).ignoresSafeArea()
+				} else {
+					DS.background.ignoresSafeArea()
+				}
+			}
+			.environment(nav)
+	}
+
+	private var observedWindow: some View {
+		window
+			.focusedSceneValue(\.navigation, nav.sheet == nil ? nav : nil)
+			.task { await store.prefetchIfNeeded() }
+			.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+				Task { await store.refresh() }
+			}
+			.onChange(of: nav.reloadID) {
+				if nav.section != .calendar && !nav.isSearching { Task { await store.refresh() } }
+			}
+			.onChange(of: nav.searchRequest) { openSearch() }
+			.onChange(of: searching) { if !searching && !nav.isSearching { showsSearch = false } }
+			.onChange(of: store.calendars) {
+				nav.hiddenCalendars.formIntersection(store.calendars.filter { !$0.hidden }.map(\.id))
+			}
+			.onChange(of: active, initial: true) { openPendingEntry() }
+			.onReceive(NotificationCenter.default.publisher(for: MainWindowMarker.destination)) { _ in openPendingEntry() }
 	}
 
 	@ViewBuilder private var content: some View {
@@ -198,7 +201,7 @@ struct MacMainView: View {
 		@Bindable var nav = nav
 		return HStack(spacing: 6) {
 			Image(systemName: "magnifyingglass").foregroundStyle(DS.textSecondary)
-			TextField("Suchen", text: $nav.query)
+			TextField("Suchen", text: $nav.query, prompt: dsPrompt("Suchen"))
 				.textFieldStyle(.plain)
 				.foregroundStyle(DS.textPrimary)
 				.focused($searching)
@@ -256,7 +259,7 @@ struct MacMainView: View {
 		switch sheet {
 		case .create(let event, let date, let title, let exactTime):
 			QuickAddTaskView(initialEvent: event, date: date, title: title, exactTime: exactTime) { day in
-				nav.createdDate = day
+				nav.saved = .init(day: day)
 			}
 		case .detail(let event):
 			EventDetailView(event: event, onToggle: {
@@ -300,35 +303,116 @@ struct MacMainView: View {
 		}
 	}
 
-	@ViewBuilder private var feedback: some View {
-		if let item = store.lastCompleted {
-			HStack {
-				Label("„\(item.summary)“ erledigt", systemImage: "checkmark.circle.fill").lineLimit(1)
-				Spacer()
-				Button("Rückgängig") { store.undo() }
-					.accessibilityIdentifier("task.undo")
-				Button("Ausblenden", systemImage: "xmark") { store.dismissUndo() }.labelStyle(.iconOnly)
-			}.padding(DS.Space.md).background(DS.card)
-		} else if let date = nav.createdDate {
-			HStack {
-				Label("Gespeichert für \(date.formatted(date: .abbreviated, time: .omitted))", systemImage: "checkmark.circle")
-				Spacer()
-				Button("Im Kalender zeigen") {
-					nav.date = date
-					nav.select(.calendar)
-					nav.createdDate = nil
-					if !nav.hiddenCalendars.isEmpty {
-						nav.hiddenCalendars.removeAll()
-						store.actionError = "Zum Anzeigen wurden die Kalenderfilter in diesem Fenster zurückgesetzt."
-					}
-				}
-				Button("Ausblenden", systemImage: "xmark") { nav.createdDate = nil }.labelStyle(.iconOnly)
-			}
-			.padding(DS.Space.md).background(DS.card)
-			.task(id: date) {
-				do { try await Task.sleep(for: .seconds(12)) } catch { return }
-				nav.createdDate = nil
+	/// Über der Startseite schwebt die Meldung oberhalb der Eingabezeile.
+	private var feedbackInset: CGFloat {
+		nav.section == .horizon && !nav.isSearching ? 88 : DS.Space.lg
+	}
+
+	private func messageTransition(from edge: Edge) -> AnyTransition {
+		reduceMotion ? .opacity : .opacity.combined(with: .move(edge: edge))
+	}
+
+	private var failure: some View {
+		ZStack {
+			if let error = store.actionError {
+				FloatingMessage(text: error, icon: "exclamationmark.triangle.fill", tint: DS.danger,
+				                close: { store.actionError = nil })
+					.transition(messageTransition(from: .top))
 			}
 		}
+		.animation(.easeOut(duration: 0.2), value: store.actionError)
+		.padding(.top, DS.Space.sm)
+		.padding(.horizontal, DS.Space.xl)
+	}
+
+	private var feedback: some View {
+		ZStack {
+			if let item = store.lastCompleted {
+				FloatingMessage(text: "„\(item.summary)“ erledigt", close: { store.dismissUndo() }) {
+					Button("Rückgängig") { store.undo() }
+						.accessibilityIdentifier("task.undo")
+				}
+				.transition(messageTransition(from: .bottom))
+			} else if let saved = nav.saved {
+				FloatingMessage(
+					text: saved.day.map { "Gespeichert für \($0.formatted(date: .abbreviated, time: .omitted))" }
+						?? "Gespeichert",
+					close: { nav.saved = nil }
+				) {
+					// Aufgaben ohne Datum stehen nicht im Kalender.
+					if let day = saved.day {
+						Button("Im Kalender zeigen") { showInCalendar(day) }
+					}
+				}
+				.transition(messageTransition(from: .bottom))
+				.task(id: saved.id) {
+					do { try await Task.sleep(for: .seconds(12)) } catch { return }
+					nav.saved = nil
+				}
+			}
+		}
+		.lineLimit(1)
+		.animation(.easeOut(duration: 0.2), value: store.lastCompleted?.id)
+		.animation(.easeOut(duration: 0.2), value: nav.saved?.id)
+		.padding(.bottom, feedbackInset)
+		.padding(.horizontal, DS.Space.xl)
+	}
+
+	private func showInCalendar(_ day: Date) {
+		nav.date = day
+		nav.select(.calendar)
+		nav.saved = nil
+		if !nav.hiddenCalendars.isEmpty {
+			nav.hiddenCalendars.removeAll()
+			store.actionError = "Zum Anzeigen wurden die Kalenderfilter in diesem Fenster zurückgesetzt."
+		}
+	}
+}
+
+/// Kompakte Meldung, die über dem Inhalt schwebt und nichts verschiebt.
+private struct FloatingMessage<Actions: View>: View {
+	let text: String
+	var icon = "checkmark.circle.fill"
+	var tint = DS.success
+	let close: () -> Void
+	@ViewBuilder var actions: Actions
+
+	var body: some View {
+		HStack(spacing: DS.Space.md) {
+			HStack(spacing: DS.Space.sm) {
+				Image(systemName: icon).foregroundStyle(tint).accessibilityHidden(true)
+				Text(text).foregroundStyle(DS.textPrimary)
+			}
+			actions
+				.fontWeight(.semibold)
+				.foregroundStyle(DS.accent)
+				.fixedSize()
+			Button(action: close) {
+				Image(systemName: "xmark")
+					.font(.caption.weight(.semibold))
+					.foregroundStyle(DS.textSecondary)
+					.frame(width: 24, height: 24)
+					.contentShape(Rectangle())
+			}
+			.help("Meldung schließen")
+			.accessibilityLabel("Meldung schließen")
+		}
+		.font(.callout)
+		.buttonStyle(.plain)
+		.padding(.leading, DS.Space.lg)
+		.padding(.trailing, DS.Space.sm)
+		.padding(.vertical, DS.Space.sm)
+		.background(DS.cardElevated, in: shape)
+		.overlay(shape.strokeBorder(DS.border))
+		.shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+		.frame(maxWidth: 560)
+	}
+
+	private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 20, style: .circular) }
+}
+
+extension FloatingMessage where Actions == EmptyView {
+	init(text: String, icon: String, tint: Color, close: @escaping () -> Void) {
+		self.init(text: text, icon: icon, tint: tint, close: close) { EmptyView() }
 	}
 }

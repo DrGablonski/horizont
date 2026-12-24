@@ -9,6 +9,8 @@ struct EventRowView: View {
 	var onSelect: (() -> Void)? = nil
 	/// Heute bereits beendeter Termin, der Titel tritt zurück.
 	var isPast: Bool = false
+	/// Datum unter dem Titel, für Listen über mehrere Tage.
+	var dateText: String? = nil
 
 	@Environment(AppStore.self) private var store
 	@FocusState private var detailsFocused: Bool
@@ -63,13 +65,20 @@ struct EventRowView: View {
 
 	private var rowContent: some View {
 		HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
-			Text(event.summary)
-				.font(DS.Typo.entry)
-				.foregroundStyle(isDone || isPast ? DS.textTertiary : DS.textPrimary)
-				.strikethrough(isDone)
-				.lineLimit(2)
-				.accessibilityValue(isTask ? (isDone ? "Erledigt" : "Offen") : "")
-				.layoutPriority(1)
+			VStack(alignment: .leading, spacing: DS.Space.xxs) {
+				Text(event.summary)
+					.font(DS.Typo.entry)
+					.foregroundStyle(isDone || isPast ? DS.textTertiary : DS.textPrimary)
+					.strikethrough(isDone)
+					.lineLimit(2)
+					.accessibilityValue(isTask ? (isDone ? "Erledigt" : "Offen") : "")
+				if let dateText {
+					Text(dateText)
+						.font(DS.Typo.meta)
+						.foregroundStyle(DS.textSecondary)
+				}
+			}
+			.layoutPriority(1)
 			Spacer(minLength: 0)
 			if !timeText.isEmpty {
 				Text(timeText)
@@ -92,7 +101,7 @@ struct EventRowView: View {
 	}
 
 	/// Innerhalb der letzten Woche genügt der Wochentag.
-	private static func shortDay(_ date: Date) -> String {
+	static func shortDay(_ date: Date) -> String {
 		let days = Calendar.current.dateComponents([.day], from: date, to: .now).day ?? 0
 		let style = days < 7
 			? Date.FormatStyle.dateTime.weekday(.abbreviated)

@@ -22,15 +22,15 @@ fileprivate enum WorkflowLiveColor {
 	static func accent(_ state: WorkflowActivityState) -> Color { hex(state.accent) }
 
 	/// Hintergrund der Aktivität (Entwurf „Fokus").
-	static let background = hex(0x222329)
+	static let background = hex(0x0A1329)
 	/// Sekundärtext (Titel, Zähler, „Danach").
-	static let muted = hex(0x9A9CA5)
+	static let muted = hex(0xB9C3D8)
 	/// Haupttext (aktueller Schritt).
-	static let text = hex(0xF5F5F7)
+	static let text = hex(0xF4F6FB)
 	/// Offenes Segment im Fortschrittsbalken.
-	static let segmentOpen = hex(0x3A3C44)
+	static let segmentOpen = hex(0x2C3767)
 	/// Text auf dem Knopf (dunkel auf Akzent).
-	static let buttonLabel = hex(0x1A1206)
+	static let buttonLabel = hex(0x291A16)
 }
 
 // MARK: – Einzelne Elemente
@@ -93,7 +93,7 @@ fileprivate struct WorkflowLiveNextLine: View {
 }
 
 /// Segmentierter Fortschrittsbalken: je Schritt ein Segment.
-/// Erledigt = Akzent, aktuell = Akzent mit Deckkraft 0.45, offen = #3A3C44.
+/// Erledigt = Akzent, aktuell = Akzent mit Deckkraft 0.45, offen = gedämpftes Blau.
 fileprivate struct WorkflowLiveSegmentsBar: View {
 	let state: WorkflowActivityState
 

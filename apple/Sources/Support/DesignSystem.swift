@@ -20,6 +20,9 @@ enum DS {
 		static let xxl: CGFloat = 32
 	}
 
+	/// Seitenrand der Hauptansichten.
+	static let pageInset: CGFloat = 44
+
 	enum Radius {
 		static let sm: CGFloat = 6
 		static let md: CGFloat = 8
@@ -73,7 +76,6 @@ enum DS {
 		/// Überschriften der Startseite, wie auf der Website.
 		static let display = Font.custom("Manrope-Bold", size: 34)
 		static let displayAccent = Font.custom("Georgia-Italic", size: 24)
-		static let pageTitle = Font.title2.weight(.semibold)      // Bereichs-Titel
 		static let cardTitle = Font.headline                       // Panel-/Workflow-Titel
 		static let entry = Font.system(size: 15)                   // Termine und Aufgaben
 		static let rowTitle = Font.body                            // Event-/Schritt-Titel
@@ -157,6 +159,38 @@ struct Chip: View {
 		.background(Capsule().fill(color.opacity(0.16)))
 		.accessibilityElement(children: .combine)
 	}
+}
+
+// MARK: – Eingabefelder
+
+/// Gemeinsamer Stil für ein- und mehrzeilige Eingabefelder. Der Rahmen zeigt
+/// den Fokus in der Akzentfarbe.
+struct FieldStyle: ViewModifier {
+	@Environment(\.isEnabled) private var isEnabled
+	@FocusState private var focused: Bool
+
+	func body(content: Content) -> some View {
+		let shape = RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
+		content
+			.textFieldStyle(.plain)
+			// Sonst zeichnet TextEditor seine Systemfläche.
+			.scrollContentBackground(.hidden)
+			.foregroundStyle(isEnabled ? DS.textPrimary : DS.textSecondary)
+			.focused($focused)
+			.padding(.horizontal, 10)
+			.padding(.vertical, 7)
+			.background(DS.fillSubtle, in: shape)
+			.overlay {
+				shape.strokeBorder(focused ? DS.accent : DS.border, lineWidth: focused ? 1.5 : 1)
+					.allowsHitTesting(false)
+			}
+			.animation(.easeOut(duration: 0.12), value: focused)
+	}
+}
+
+extension View {
+	/// Für TextField, SecureField und TextEditor, immer direkt am einzelnen Feld.
+	func dsField() -> some View { modifier(FieldStyle()) }
 }
 
 // MARK: – Buttons

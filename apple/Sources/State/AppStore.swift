@@ -172,10 +172,11 @@ final class AppStore {
 	}
 
 	/// Task anlegen und Timeline neu laden. Fehler als String zurück (Dialog zeigt ihn).
+	/// Ohne `dueKey` hat die Aufgabe keine Fälligkeit.
 	func createTask(summary: String, calendarId: String, category: String?, dueKey: String?) async -> String? {
 		do {
 			_ = try await client.createTask(summary: summary, calendarId: calendarId,
-			                                category: category, dueKey: dueKey)
+			                                category: category, dueKey: dueKey, withoutDue: dueKey == nil)
 			await reloadEvents()
 			return nil
 		} catch {

@@ -1,9 +1,8 @@
 import HorizontKit
 import SwiftUI
 
-/// Startseite: Vergangenheit, Jetzt und Zukunft liegen übereinander wie die
-/// Landschaft dahinter. Sichtbar ist immer ein Zeitraum, die Zeilen am oberen
-/// und unteren Rand führen zum früheren und späteren.
+/// Startseite: Vergangenheit, Jetzt und Zukunft liegen nebeneinander. Zu sehen
+/// ist immer ein Zeitraum, Scrollen, Pfeiltasten und die Pfeile oben wechseln.
 struct HomeView: View {
 	private struct Day: Identifiable {
 		let key: String
@@ -15,6 +14,10 @@ struct HomeView: View {
 	@Environment(AppStore.self) private var store
 	@Environment(MacNavigation.self) private var nav
 	@Environment(\.openSettings) private var openSettings
+	@State private var metrics = PeriodListMetrics()
+	@State private var naming = false
+
+	private static let space = "home"
 
 	var body: some View {
 		Group {
@@ -68,40 +71,39 @@ struct HomeView: View {
 		let filteredEmpty = visible.isEmpty && groups.values.contains { !$0.isEmpty }
 
 		return VStack(alignment: .leading, spacing: 0) {
-			Group {
-				switch nav.period {
-				case .past: Color.clear
-				case .now: edge(.past, count: entryCount(past), icon: "chevron.up")
-				case .future: edge(.now, icon: "chevron.up")
+			ZStack(alignment: .leading) {
+				ForEach(nav.pager.visible, id: \.self) { index in
+					title(index, home: home, today: today)
 				}
 			}
-			.frame(height: 44)
-			.padding(.top, DS.Space.sm)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.overlay(alignment: .trailing) { neighbours }
+			.padding(.top, 116)
+			.padding(.bottom, DS.Space.md)
 
-			title(home, today: today)
-				.padding(.top, 64)
-				.padding(.bottom, DS.Space.md)
-
-			ScrollView {
-				VStack(alignment: .leading, spacing: DS.Space.lg) {
-					status(home)
-					if filteredEmpty {
-						notice("Keine Einträge in den ausgewählten Kalendern.") {
-							Button("Filter zurücksetzen") { nav.hiddenCalendars.removeAll() }
-						}
-					} else {
-						switch nav.period {
-						case .past: dayGrid(past, empty: "In diesem Zeitraum gibt es keine Einträge.")
-						case .now: currentDays(days(currentKeys), now: now)
-						case .future: dayGrid(future, empty: "Danach ist noch nichts geplant.")
+			ZStack {
+				ForEach(nav.pager.visible, id: \.self) { index in
+					page(index) {
+						status(home)
+						if filteredEmpty {
+							notice("Keine Einträge in den ausgewählten Kalendern.") {
+								Button("Filter zurücksetzen") { nav.hiddenCalendars.removeAll() }
+							}
+							.periodFlight(nav.pager, index: index)
+						} else {
+							switch MacNavigation.Period.allCases[index] {
+							case .past: dayGrid(past, index: index, empty: "In diesem Zeitraum gibt es keine Einträge.")
+							case .now: currentDays(days(currentKeys), index: index, now: now)
+							case .future: dayGrid(future, index: index, empty: "Danach ist noch nichts geplant.")
+							}
 						}
 					}
 				}
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.bottom, DS.Space.lg)
 			}
-			.id(nav.period)
-			.scrollBounceBehavior(.basedOnSize)
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+			// Bis an den Fensterrand, damit Einträge dort und nicht davor verschwinden.
+			.padding(.horizontal, -DS.pageInset)
+			.background { measure { metrics.frame = $0 } }
 			// Lange Listen laufen vor der Eingabezeile weich aus.
 			.mask {
 				VStack(spacing: 0) {
@@ -113,107 +115,142 @@ struct HomeView: View {
 
 			EntryComposer()
 				.padding(.top, DS.Space.sm)
-
-			Group {
-				switch nav.period {
-				case .past: edge(.now, icon: "chevron.down")
-				case .now: edge(.future, count: entryCount(future), icon: "chevron.down")
-				case .future: Color.clear
-				}
-			}
-			.frame(height: 44)
-			.padding(.vertical, DS.Space.sm)
+				.padding(.bottom, 28)
 		}
-		.padding(.horizontal, 44)
+		.padding(.horizontal, DS.pageInset)
+		.coordinateSpace(.named(Self.space))
+		.background { PeriodScrollCatcher(pager: nav.pager, metrics: metrics) }
+		.clipped()
 		.onExitCommand { nav.period = .now }
 	}
 
-	private func title(_ home: MainEventsResponse, today: Date) -> some View {
-		HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
-			Text("\(nav.period.rawValue).")
+	private func page(_ index: Int, @ViewBuilder content: () -> some View) -> some View {
+		ScrollView {
+			VStack(alignment: .leading, spacing: DS.Space.lg, content: content)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.horizontal, DS.pageInset)
+				.padding(.bottom, DS.Space.lg)
+				.background { measure { metrics.contents[index] = $0 } }
+		}
+		.scrollBounceBehavior(.basedOnSize)
+	}
+
+	private func measure(_ update: @escaping (CGRect) -> Void) -> some View {
+		GeometryReader { geometry in
+			Color.clear.onChange(of: geometry.frame(in: .named(Self.space)), initial: true) { _, frame in
+				update(frame)
+			}
+		}
+	}
+
+	private func title(_ index: Int, home: MainEventsResponse, today: Date) -> some View {
+		let period = MacNavigation.Period.allCases[index]
+		return HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
+			Text("\(period.rawValue).")
 				.font(DS.Typo.display)
 				.tracking(-1.2)
 				.foregroundStyle(DS.textPrimary)
 				.accessibilityAddTraits(.isHeader)
-			Text(nav.period == .now ? dateLabel(today, weekday: true)
-			     : home.panels.first { $0.id == nav.period.panelID }?.subtitle ?? "")
+			Text(period == .now ? dateLabel(today, weekday: true)
+			     : home.panels.first { $0.id == period.panelID }?.subtitle ?? "")
 				.font(DS.Typo.displayAccent)
 				.foregroundStyle(DS.accent)
-				.lineLimit(1)
+				.periodAccentFade(nav.pager, index: index)
 		}
+		.lineLimit(1)
+		.periodTitleFlight(nav.pager, index: index)
 	}
 
-	/// Zeile am Rand, die einen Zeitraum weiter nach oben oder unten führt.
-	private func edge(_ period: MacNavigation.Period, count: Int? = nil, icon: String) -> some View {
-		Button {
-			nav.period = period
-		} label: {
-			HStack(spacing: DS.Space.sm) {
-				Image(systemName: icon).font(.caption.weight(.semibold))
-				Text(period.rawValue)
-				if let count {
-					Text(count, format: .number)
-						.font(.callout.monospacedDigit())
-						.foregroundStyle(DS.textTertiary)
-						.accessibilityLabel(count == 1 ? "1 Eintrag" : "\(count) Einträge")
-				}
-			}
-			.font(.system(size: 15))
-			.foregroundStyle(DS.textSecondary)
-			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-			.contentShape(Rectangle())
+	/// Pfeile zu den Nachbarn. Ihre Namen erscheinen erst unter dem Mauszeiger.
+	private var neighbours: some View {
+		HStack(spacing: DS.Space.xxs) {
+			neighbour(nav.pager.goal - 1, icon: "chevron.left", leading: true)
+			neighbour(nav.pager.goal + 1, icon: "chevron.right", leading: false)
 		}
-		.buttonStyle(.plain)
-		.accessibilityIdentifier("period.\(period.rawValue)")
+		.onHover { naming = $0 }
+		.animation(.easeOut(duration: 0.2), value: naming)
+		// Der Pfeil selbst steht bündig mit dem Inhalt.
+		.padding(.trailing, -DS.Space.sm)
+	}
+
+	@ViewBuilder
+	private func neighbour(_ index: Int, icon: String, leading: Bool) -> some View {
+		let periods = MacNavigation.Period.allCases
+		if periods.indices.contains(index) {
+			Button {
+				nav.period = periods[index]
+			} label: {
+				HStack(spacing: 6) {
+					if leading { Image(systemName: icon) }
+					if naming { Text(periods[index].rawValue).transition(.opacity) }
+					if !leading { Image(systemName: icon) }
+				}
+				.font(.system(size: 14))
+				.foregroundStyle(naming ? DS.textSecondary : DS.textTertiary)
+				.frame(minWidth: 14, minHeight: 20)
+			}
+			.ghostButton()
+			.help(periods[index].rawValue)
+			.accessibilityLabel(periods[index].rawValue)
+			.accessibilityIdentifier("period.\(periods[index].rawValue)")
+		} else {
+			Color.clear.frame(width: 30, height: 32)
+		}
 	}
 
 	// MARK: – Tage
 
-	private func currentDays(_ days: [Day], now: Date) -> some View {
+	private func currentDays(_ days: [Day], index: Int, now: Date) -> some View {
 		let nowMs = Int(now.timeIntervalSince1970 * 1000)
 		return WeightedColumns(weights: [1.35, 1, 1], spacing: 36) {
-			ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
-				let name = index == 0 ? "Heute" : index == 1 ? "Morgen" : weekday(day.date)
-				dayColumn(name, day: day, emphasized: index == 0, endedBefore: index == 0 ? nowMs : nil)
+			ForEach(Array(days.enumerated()), id: \.element.id) { column, day in
+				let name = column == 0 ? "Heute" : column == 1 ? "Morgen" : weekday(day.date)
+				dayColumn(name, day: day, index: index, column: column,
+				          emphasized: column == 0, endedBefore: column == 0 ? nowMs : nil)
 			}
 		}
 	}
 
 	@ViewBuilder
-	private func dayGrid(_ days: [Day], empty: String) -> some View {
+	private func dayGrid(_ days: [Day], index: Int, empty: String) -> some View {
 		if days.isEmpty {
-			Text(empty).foregroundStyle(DS.textSecondary)
+			Text(empty).foregroundStyle(DS.textSecondary).periodFlight(nav.pager, index: index)
 		} else {
 			LazyVGrid(
 				columns: [GridItem(.adaptive(minimum: 230), spacing: 36, alignment: .top)],
 				alignment: .leading, spacing: DS.Space.xl
 			) {
-				ForEach(days) { day in
-					dayColumn("\(weekday(day.date)), \(dateLabel(day.date, weekday: false))", day: day)
+				ForEach(Array(days.enumerated()), id: \.element.id) { number, day in
+					dayColumn("\(weekday(day.date)), \(dateLabel(day.date, weekday: false))", day: day,
+					          index: index, column: number % 3)
 				}
 			}
 		}
 	}
 
-	private func dayColumn(_ name: String, day: Day, emphasized: Bool = false, endedBefore: Int? = nil) -> some View {
+	private func dayColumn(_ name: String, day: Day, index: Int, column: Int,
+	                       emphasized: Bool = false, endedBefore: Int? = nil) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
 			Text(name)
 				.font(.system(size: 15, weight: .medium))
 				.foregroundStyle(emphasized ? DS.textPrimary : DS.textSecondary)
 				.accessibilityAddTraits(.isHeader)
 				.padding(.bottom, DS.Space.xs)
+				.periodFlight(nav.pager, index: index, column: column)
 			if day.events.isEmpty {
 				Text("Nichts geplant")
 					.font(DS.Typo.entry)
 					.foregroundStyle(DS.textTertiary)
 					.frame(height: 36)
+					.periodFlight(nav.pager, index: index, column: column, row: 1)
 			}
-			ForEach(day.events) { event in
+			ForEach(Array(day.events.enumerated()), id: \.element.id) { row, event in
 				EventRowView(
 					event: event,
 					onToggle: { await store.toggleTask(event) },
 					onSelect: { nav.showDetail(event) },
 					isPast: event.kind != "task" && !event.allDay && endedBefore.map { event.endMs < $0 } == true)
+					.periodFlight(nav.pager, index: index, column: column, row: row + 1)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .topLeading)
@@ -236,8 +273,6 @@ struct HomeView: View {
 	private func isOpenEntry(_ event: EventItem) -> Bool {
 		event.kind != "task" || event.completed != true
 	}
-
-	private func entryCount(_ days: [Day]) -> Int { days.reduce(0) { $0 + $1.events.count } }
 
 	// MARK: – Hinweise
 

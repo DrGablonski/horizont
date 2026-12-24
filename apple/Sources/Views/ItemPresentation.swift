@@ -61,7 +61,6 @@ struct ItemTaskStatus: View {
 
 struct ItemTaskToggle: View {
 	let event: EventItem
-	var showsTitle = false
 	let action: () async -> Void
 
 	@State private var toggling = false
@@ -71,12 +70,9 @@ struct ItemTaskToggle: View {
 
 	var body: some View {
 		Button(action: toggle) {
-			HStack(spacing: DS.Space.sm) {
-				ItemTaskStatus(completed: event.itemCompleted)
-				if showsTitle { Text(title) }
-			}
-			.frame(minWidth: 24, minHeight: 24)
-			.contentShape(Rectangle())
+			ItemTaskStatus(completed: event.itemCompleted)
+				.frame(minWidth: 24, minHeight: 24)
+				.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
 		.focused($focused)

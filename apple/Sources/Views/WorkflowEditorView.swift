@@ -2,7 +2,7 @@ import HorizontKit
 import SwiftUI
 
 /// Anlegen-/Bearbeiten-Dialog für Workflows als Sheet-Inhalt.
-/// Ohne Workflow-Argument = Anlegen (Titel + Schritte, einer pro Zeile – wie in
+/// Ohne Workflow-Argument = Anlegen (Titel + Schritte, einer pro Zeile, wie in
 /// der Web-App); mit Workflow = Bearbeiten (Titel + Notizen, via PATCH).
 /// Speichert über store.createWorkflow bzw. store.updateWorkflowEdit; bei
 /// Erfolg schließt sich der Dialog, sonst erscheint ein ErrorBanner.
@@ -17,15 +17,13 @@ struct WorkflowEditorView: View {
 
 	@Environment(AppStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
+	@FocusState private var titleFocused: Bool
 
 	@State private var title: String
 	@State private var stepsText: String
 	@State private var notes: String
 	@State private var error: String?
 	@State private var saving = false
-	@State private var confirmDiscard = false
-
-	@FocusState private var titleFocused: Bool
 
 	private var isCreate: Bool { workflow == nil }
 
@@ -37,91 +35,44 @@ struct WorkflowEditorView: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: DS.Space.lg) {
-			Text(isCreate ? "Neuer Workflow" : "Workflow bearbeiten")
-				.font(DS.Typo.cardTitle)
-				.foregroundStyle(DS.textPrimary)
-
-			VStack(alignment: .leading, spacing: DS.Space.xs) {
-				fieldLabel("Titel")
-				TextField("z. B. Projektabschluss – Woche 12", text: $title)
+		ItemEditor(title: isCreate ? "Neuer Workflow" : "Workflow bearbeiten",
+		           saveTitle: isCreate ? "Workflow anlegen" : "Workflow speichern",
+		           saveIdentifier: "workflow.save", saving: saving, canSave: canSave,
+		           hasChanges: hasChanges, error: error, save: save) {
+			ItemField(title: "Titel") {
+				TextField("Titel", text: $title, prompt: dsPrompt("z. B. Umzug vorbereiten"))
+					.dsField()
 					.focused($titleFocused)
 			}
-			.disabled(saving)
-
 			if isCreate {
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					fieldLabel("Schritte (einer pro Zeile)")
-					TextEditor(text: $stepsText)
-						.font(.callout)
-						.scrollContentBackground(.hidden)
-						.frame(height: 130)
-						.fieldChrome()
-					Text("Leerzeilen werden ignoriert – du kannst Schritte auch später ergänzen.")
-						.font(DS.Typo.meta)
-						.foregroundStyle(DS.textTertiary)
-				}
-				.disabled(saving)
-			} else {
-				VStack(alignment: .leading, spacing: DS.Space.xs) {
-					fieldLabel("Notizen")
-					TextEditor(text: $notes)
-						.font(.callout)
-						.scrollContentBackground(.hidden)
-						.frame(height: 130)
-						.fieldChrome()
-				}
-				.disabled(saving)
-			}
-
-			if let error {
-				ErrorBanner(message: error)
-			}
-
-			HStack(spacing: DS.Space.sm) {
-				Button("Abbrechen") {
-					guard !saving else { return }
-					if hasChanges { confirmDiscard = true } else { dismiss() }
-				}
-				.ghostButton()
-				.keyboardShortcut(.cancelAction)
-				.disabled(saving)
-				Spacer(minLength: DS.Space.sm)
-				Button(action: save) {
-					Group {
-						if saving {
-							HStack(spacing: DS.Space.xs) {
-								ProgressView().controlSize(.small)
-								Text(isCreate ? "Wird angelegt …" : "Wird gespeichert …")
-							}
-						} else {
-							Text(isCreate ? "Workflow anlegen" : "Workflow speichern")
-						}
+				ItemField(title: "Schritte") {
+					VStack(alignment: .leading, spacing: DS.Space.sm) {
+						textArea("Schritte", text: $stepsText)
+						Text("Ein Schritt pro Zeile. Du kannst später weitere ergänzen.")
+							.font(DS.Typo.meta)
+							.foregroundStyle(DS.textSecondary)
 					}
-					.padding(.horizontal, DS.Space.lg)
 				}
-				.keyboardShortcut(.defaultAction)
-				.primaryButton()
-				.disabled(saving || !canSave)
-				.fixedSize()
-			}
-			.padding(.top, DS.Space.xxs)
-		}
-		.padding(DS.Space.xl)
-		.frame(width: 420)
-		.background(DS.card)
-		.interactiveDismissDisabled(saving || hasChanges)
-		.alert("Entwurf verwerfen?", isPresented: $confirmDiscard) {
-			Button("Weiter bearbeiten", role: .cancel) {}
-			Button("Verwerfen", role: .destructive) { dismiss() }
-		}
-		.onAppear {
-			// Fokus, sobald das Sheet aufgebaut ist.
-			Task { @MainActor in
-				try? await Task.sleep(for: .milliseconds(120))
-				titleFocused = true
+			} else {
+				ItemField(title: "Notizen") {
+					textArea("Notizen", text: $notes)
+				}
 			}
 		}
+		.defaultFocus($titleFocused, true)
+	}
+
+	private func textArea(_ label: String, text: Binding<String>) -> some View {
+		TextEditor(text: text)
+			.font(DS.Typo.rowTitle)
+			// Gleicht den Innenabstand von TextEditor aus, damit der Text wie in den
+			// einzeiligen Feldern beginnt.
+			.padding(.horizontal, -5)
+			.frame(height: 130)
+			.dsField()
+			// TextEditor meldet keine Textgrundlinie, die Beschriftung stünde sonst unten.
+			.alignmentGuide(.firstTextBaseline) { $0[.top] + 20 }
+			.accessibilityLabel(label)
 	}
 
 	// MARK: – Speichern
@@ -161,11 +112,5 @@ struct WorkflowEditorView: View {
 				dismiss()
 			}
 		}
-	}
-
-	private func fieldLabel(_ text: String) -> some View {
-		Text(text)
-			.font(DS.Typo.metaStrong)
-			.foregroundStyle(DS.textSecondary)
 	}
 }

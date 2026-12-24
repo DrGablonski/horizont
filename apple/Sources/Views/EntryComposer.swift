@@ -9,7 +9,9 @@ struct EntryComposer: View {
 	@FocusState private var focused: Bool
 
 	@State private var text = ""
-	@State private var day: Date?
+	/// Ohne eigene Auswahl gilt heute, auch wenn das Fenster über Mitternacht offen bleibt.
+	@State private var pickedDay: Date?
+	@State private var undated = false
 	@State private var time: Date?
 	@State private var picksDay = false
 	@State private var picksTime = false
@@ -17,6 +19,7 @@ struct EntryComposer: View {
 
 	private var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 	private var isTask: Bool { time == nil }
+	private var day: Date? { undated ? nil : pickedDay ?? Calendar.current.startOfDay(for: .now) }
 
 	var body: some View {
 		HStack(spacing: DS.Space.md) {
@@ -55,20 +58,25 @@ struct EntryComposer: View {
 
 	private var dayButton: some View {
 		Button {
-			if day == nil { day = Calendar.current.startOfDay(for: .now) }
 			picksDay = true
 		} label: {
-			pickerLabel("calendar", value: day.map(Self.dayLabel))
+			pickerLabel("calendar", value: day.map(Self.dayLabel) ?? "Ohne Datum", active: day != nil)
 		}
 		.help("Datum")
-		.accessibilityLabel(day.map { "Datum: \(Self.dayLabel($0))" } ?? "Datum setzen")
+		.accessibilityLabel("Datum: \(day.map(Self.dayLabel) ?? "Ohne Datum")")
 		.popover(isPresented: $picksDay, arrowEdge: .top) {
 			VStack(spacing: DS.Space.sm) {
-				DatePicker("Datum", selection: Binding(get: { day ?? .now }, set: { day = $0 }), displayedComponents: .date)
+				DatePicker("Datum", selection: Binding(get: { day ?? .now }, set: { pick($0) }), displayedComponents: .date)
 					.datePickerStyle(.graphical)
 					.labelsHidden()
-				Button("Ohne Datum") {
-					day = nil
+				Button(undated ? "Heute" : "Ohne Datum") {
+					if undated {
+						pick(nil)
+					} else {
+						// Eine Uhrzeit setzt immer einen Tag voraus.
+						undated = true
+						time = nil
+					}
 					picksDay = false
 				}
 			}
@@ -78,10 +86,10 @@ struct EntryComposer: View {
 
 	private var timeButton: some View {
 		Button {
-			if time == nil { time = Calendar.current.dateInterval(of: .hour, for: .now)?.end }
+			if time == nil { suggestTime() }
 			picksTime = true
 		} label: {
-			pickerLabel("clock", value: time.map { $0.formatted(date: .omitted, time: .shortened) })
+			pickerLabel("clock", value: time.map { $0.formatted(date: .omitted, time: .shortened) }, active: time != nil)
 		}
 		.help("Uhrzeit. Damit wird der Eintrag ein Termin.")
 		.accessibilityLabel(time.map { "Uhrzeit: \($0.formatted(date: .omitted, time: .shortened))" } ?? "Uhrzeit setzen")
@@ -99,12 +107,29 @@ struct EntryComposer: View {
 		}
 	}
 
-	private func pickerLabel(_ icon: String, value: String?) -> some View {
+	/// `nil` steht für heute.
+	private func pick(_ day: Date?) {
+		pickedDay = day
+		undated = false
+	}
+
+	/// Nächste volle Stunde. Nach 23 Uhr liegt sie am Folgetag, dann wandert „Heute“ mit.
+	private func suggestTime() {
+		let calendar = Calendar.current
+		guard let next = calendar.dateInterval(of: .hour, for: .now)?.end else { return }
+		time = next
+		if undated { pick(nil) }
+		if let day, calendar.isDateInToday(day), !calendar.isDateInToday(next) {
+			pick(calendar.startOfDay(for: next))
+		}
+	}
+
+	private func pickerLabel(_ icon: String, value: String?, active: Bool) -> some View {
 		HStack(spacing: DS.Space.xs) {
 			Image(systemName: icon)
 			if let value { Text(value).font(.callout.monospacedDigit()) }
 		}
-		.foregroundStyle(value == nil ? DS.textSecondary : DS.accent)
+		.foregroundStyle(active ? DS.accent : DS.textSecondary)
 		.frame(minWidth: 20, minHeight: 28)
 		.contentShape(Rectangle())
 	}
@@ -115,7 +140,7 @@ struct EntryComposer: View {
 		return day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
 	}
 
-	/// Gewählter Tag samt Uhrzeit, ohne Datum gilt heute.
+	/// Beginn eines Termins: gewählter Tag samt Uhrzeit.
 	private var moment: Date {
 		let base = day ?? .now
 		guard let time else { return base }
@@ -125,7 +150,7 @@ struct EntryComposer: View {
 	}
 
 	private func openEditor() {
-		nav.sheet = .create(event: !isTask, date: moment, title: title, exactTime: !isTask)
+		nav.sheet = .create(event: !isTask, date: isTask ? day : moment, title: title, exactTime: !isTask)
 		reset()
 	}
 
@@ -153,11 +178,13 @@ struct EntryComposer: View {
 			} else {
 				reset()
 				// Außerhalb von „Jetzt“ wäre der neue Eintrag nicht zu sehen.
+				// Aufgaben ohne Datum stehen dort bei heute.
 				let today = Calendar.current.startOfDay(for: .now)
-				let target = Calendar.current.startOfDay(for: moment)
+				let savedDay = isTask ? dueDay : moment
+				let target = Calendar.current.startOfDay(for: savedDay ?? today)
 				if let end = Calendar.current.date(byAdding: .day, value: 2, to: today),
 				   nav.period != .now || target > end || target < today {
-					nav.createdDate = target
+					nav.saved = .init(day: savedDay)
 				}
 			}
 			focused = true
@@ -166,7 +193,7 @@ struct EntryComposer: View {
 
 	private func reset() {
 		text = ""
-		day = nil
+		pick(nil)
 		time = nil
 	}
 }

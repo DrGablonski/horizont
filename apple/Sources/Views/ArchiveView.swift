@@ -6,7 +6,9 @@ struct ArchiveView: View {
 	@Environment(MacNavigation.self) private var nav
 	@State private var response: (request: Request, payload: Payload)?
 	@State private var retryID = 0
-	@State private var showsDay = false
+
+	/// So hoch wie die oberste Zeile der Startseite samt Abstand.
+	static let topMargin: CGFloat = 52
 
 	private enum Scope: Equatable {
 		case month(String)
@@ -65,65 +67,38 @@ struct ArchiveView: View {
 			days[group.dayKey] = group.events.filter { nav.isIncluded($0.calendarId) }
 		}
 		let events = entries[Fmt.dayKeyFormatter.string(from: nav.date)] ?? []
-		let grid = { (fillsHeight: Bool) in
-			CalendarGrid(date: $nav.date, weekly: $nav.weekly, entries: entries, fillsHeight: fillsHeight) {
-				showsDay = true
-			}
-		}
-		let dayPane = dayPane(events: events, loading: payload == nil, configured: month?.configured,
-		                      incomplete: failure(payload) != nil || month?.error != nil)
-
 		return GeometryReader { geometry in
-			let wide = geometry.size.width >= 720
-			VStack(alignment: .leading, spacing: DS.Space.md) {
+			let width = geometry.size.width - 2 * DS.pageInset
+			VStack(alignment: .leading, spacing: DS.Space.lg) {
+				CalendarHeader(date: $nav.date, weekly: $nav.weekly)
 				if let error = failure(payload) ?? month?.error {
 					ErrorBanner(message: error, retry: retry)
 				}
-				if wide {
-					HStack(alignment: .top, spacing: DS.Space.lg) {
-						grid(true)
-						dayPane
-							.frame(width: min(320, geometry.size.width * 0.36))
-					}
-					.frame(maxHeight: .infinity)
-				} else if showsDay {
-					Button {
-						showsDay = false
-					} label: {
-						Label("Zum Kalender", systemImage: "chevron.left")
-					}
-					.ghostButton()
-					dayPane
-				} else {
-					ScrollView {
-						grid(false)
-						Button("Tag anzeigen") { showsDay = true }
-							.ghostButton()
-							.padding(.top, DS.Space.sm)
-					}
+				HStack(alignment: .top, spacing: 36) {
+					CalendarGrid(date: $nav.date, weekly: nav.weekly, entries: entries)
+						// Zahlen und Zeichen stehen bündig unter der Überschrift.
+						.padding(.leading, -DS.Space.xs)
+					dayPane(events: events, loading: payload == nil, configured: month?.configured,
+					        incomplete: failure(payload) != nil || month?.error != nil)
+						.frame(width: min(320, width * 0.3))
 				}
 			}
-			.padding(DS.Space.lg)
+			.padding(.top, Self.topMargin)
+			.padding(.horizontal, DS.pageInset)
+			.padding(.bottom, DS.Space.xl)
 		}
 	}
 
 	private func dayPane(events: [EventItem], loading: Bool, configured: Bool?, incomplete: Bool) -> some View {
-		VStack(alignment: .leading, spacing: DS.Space.md) {
+		let today = Calendar.current.isDateInToday(nav.date)
+		return VStack(alignment: .leading, spacing: DS.Space.xs) {
 			HStack {
-				Text(CalendarGrid.dayTitle(nav.date))
-					.font(DS.Typo.cardTitle)
+				Text(dayHeading(today: today))
+					.font(.system(size: 15, weight: .medium))
 					.foregroundStyle(DS.textPrimary)
+					.accessibilityAddTraits(.isHeader)
 				Spacer(minLength: DS.Space.sm)
-				if !events.isEmpty {
-					Button {
-						nav.newEvent(on: nav.date)
-					} label: {
-						Label("Neuer Termin", systemImage: "plus")
-							.labelStyle(.iconOnly)
-					}
-					.ghostButton()
-					.help("Neuer Termin")
-				}
+				addMenu.disabled(configured == false)
 			}
 			if loading {
 				HStack(spacing: DS.Space.sm) {
@@ -134,28 +109,49 @@ struct ArchiveView: View {
 				.accessibilityElement(children: .combine)
 			} else if !events.isEmpty {
 				ScrollView {
-					LazyVStack(spacing: DS.Space.xs) {
-						ForEach(events) { event in CalendarEventRow(event: event) }
+					TimelineView(.periodic(from: .now, by: 60)) { context in
+						LazyVStack(spacing: 0) {
+							ForEach(events) { event in
+								CalendarEventRow(event: event, endedBefore: today ? context.date : nil)
+							}
+						}
 					}
 				}
+				.scrollBounceBehavior(.basedOnSize)
 				.id(Fmt.dayKeyFormatter.string(from: nav.date))
 			} else if configured == false {
 				dayMessage("Kein Kalender eingerichtet.")
 			} else if incomplete {
 				dayMessage("Einträge für diesen Tag sind möglicherweise unvollständig.")
-				Button("Termin anlegen") { nav.newEvent(on: nav.date) }
 			} else {
-				dayMessage("Keine Einträge an diesem Tag.")
-				Button("Termin anlegen") { nav.newEvent(on: nav.date) }
+				dayMessage("Nichts geplant")
 			}
 		}
-		.padding(DS.Space.lg)
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-		.dsCard()
+	}
+
+	private func dayHeading(today: Bool) -> String {
+		let day = Date.FormatStyle.dateTime.day().month(.wide).locale(CalendarGrid.locale)
+		return today ? "Heute, " + nav.date.formatted(day) : nav.date.formatted(day.weekday(.wide))
+	}
+
+	private var addMenu: some View {
+		Menu {
+			Button("Neue Aufgabe") { nav.newTask(on: nav.date) }
+			Button("Neuer Termin") { nav.newEvent(on: nav.date) }
+		} label: {
+			Image(systemName: "plus").foregroundStyle(DS.textSecondary)
+		}
+		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+		.help("Neuer Eintrag an diesem Tag")
+		.accessibilityLabel("Neuer Eintrag an diesem Tag")
 	}
 
 	private func dayMessage(_ text: String) -> some View {
-		Text(text).font(.callout).foregroundStyle(DS.textSecondary)
+		Text(text)
+			.font(DS.Typo.entry)
+			.foregroundStyle(DS.textTertiary)
+			.frame(minHeight: 36)
 	}
 
 	private func monthResult(_ payload: Payload?) -> ArchiveMonth? {
@@ -202,12 +198,20 @@ struct CalendarEventRow: View {
 	@Environment(AppStore.self) private var store
 	@Environment(MacNavigation.self) private var nav
 	let event: EventItem
+	var dateText: String? = nil
+	/// Termine, die vor diesem Zeitpunkt endeten, treten zurück.
+	var endedBefore: Date? = nil
+
+	private var isPast: Bool {
+		guard let endedBefore, event.kind != "task", !event.allDay else { return false }
+		return EventItem.itemDate(event.endMs) < endedBefore
+	}
 
 	var body: some View {
 		EventRowView(event: event, onToggle: {
 			await store.toggleTask(event)
 		}, onSelect: {
 			nav.showDetail(event)
-		})
+		}, isPast: isPast, dateText: dateText)
 	}
 }

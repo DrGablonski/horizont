@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Anmelde-Maske: Ambient-Hintergrund + zentrierte Marke-Karte mit
-/// Server-, Benutzer- und Passwortfeld (Fokusringe in Akzentfarbe).
+/// Anmelde-Maske: Marke, darunter Server-, Benutzer- und Passwortfeld.
 struct LoginView: View {
 	@Environment(AuthStore.self) private var auth
 
@@ -17,7 +16,7 @@ struct LoginView: View {
 	}
 
 	private let serverHint =
-		"Adresse mit http:// oder https://. Ohne Angabe wird HTTPS verwendet – im Heimnetz meist http://."
+		"Adresse mit http:// oder https://. Ohne Angabe wird HTTPS verwendet. Im Heimnetz ist es meist http://."
 
 	private var canSubmit: Bool {
 		!busy && !server.isEmpty && !username.isEmpty && !password.isEmpty
@@ -33,14 +32,11 @@ struct LoginView: View {
 						header
 
 						VStack(spacing: DS.Space.md) {
-							FieldRow(title: "Server", systemImage: "globe",
-							         focused: focusedField == .server) {
+							FieldRow(title: "Server") {
 								TextField("Server-URL", text: $server,
 								          prompt: dsPrompt("http://server.example:3001"))
 									.autocorrectionDisabled()
-									#if os(iOS)
-									.textInputAutocapitalization(.never)
-									#endif
+									.dsField()
 									.focused($focusedField, equals: .server)
 									.accessibilityIdentifier("login.server")
 									.accessibilityHint(serverHint)
@@ -51,22 +47,19 @@ struct LoginView: View {
 								.foregroundStyle(DS.textSecondary)
 								.fixedSize(horizontal: false, vertical: true)
 								.frame(maxWidth: .infinity, alignment: .leading)
-							FieldRow(title: "Benutzername", systemImage: "person",
-							         focused: focusedField == .user) {
+							FieldRow(title: "Benutzername") {
 								TextField("Benutzername", text: $username,
 								          prompt: dsPrompt("Benutzername"))
 									.autocorrectionDisabled()
-									#if os(iOS)
-									.textInputAutocapitalization(.never)
-									#endif
+									.dsField()
 									.focused($focusedField, equals: .user)
 									.accessibilityIdentifier("login.username")
 									.onSubmit { focusedField = .password }
 							}
-							FieldRow(title: "Passwort", systemImage: "lock",
-							         focused: focusedField == .password) {
+							FieldRow(title: "Passwort") {
 								SecureField("Passwort", text: $password,
 								           prompt: dsPrompt("Passwort"))
+									.dsField()
 									.focused($focusedField, equals: .password)
 									.accessibilityIdentifier("login.password")
 									.onSubmit { submit() }
@@ -83,7 +76,7 @@ struct LoginView: View {
 							if busy {
 								ProgressView()
 									.controlSize(.regular)
-									.tint(.white)
+									.tint(DS.onAccent)
 									.frame(maxWidth: .infinity, minHeight: 20)
 							} else {
 								Text("Anmelden")
@@ -95,8 +88,6 @@ struct LoginView: View {
 					}
 					.padding(DS.Space.xxl)
 					.padding(.top, DS.Space.lg)
-					.frame(maxWidth: 380)
-					.dsCard()
 					.frame(maxWidth: 380)
 					.padding(.vertical, DS.Space.xl)
 				}
@@ -120,16 +111,19 @@ struct LoginView: View {
 			BrandTile(size: 60)
 				.padding(.bottom, DS.Space.sm)
 			Text("Horizont")
-				.font(.system(size: 26, weight: .bold))
+				.font(DS.Typo.display)
+				.tracking(-1.2)
 				.foregroundStyle(DS.textPrimary)
-			Text("Vergangenheit · Jetzt · Zukunft")
-				.font(DS.Typo.meta)
-				.foregroundStyle(DS.textSecondary)
+			Text("Vergangenheit, Jetzt, Zukunft")
+				.font(DS.Typo.displayAccent)
+				.foregroundStyle(DS.accent)
+				.lineLimit(1)
+				.minimumScaleFactor(0.7)
 		}
 	}
 
 	private var footnote: some View {
-		Text("Selbst gehosteter CalDAV-Kalender")
+		Text("Dein Kalender auf deinem eigenen Server")
 			.font(DS.Typo.chip)
 			.foregroundStyle(DS.textTertiary)
 			.accessibilityHidden(true)
@@ -157,27 +151,17 @@ struct LoginView: View {
 	}
 }
 
-/// Beschriftetes Eingabefeld mit Icon und Akzent-Fokusring (Login).
+/// Eingabefeld mit Beschriftung darüber.
 private struct FieldRow<Content: View>: View {
 	let title: String
-	let systemImage: String
-	var focused: Bool = false
-	@ViewBuilder var content: () -> Content
+	@ViewBuilder var content: Content
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: DS.Space.xs) {
 			Text(title)
 				.font(DS.Typo.metaStrong)
 				.foregroundStyle(DS.textSecondary)
-			HStack(spacing: DS.Space.sm) {
-				Image(systemName: systemImage)
-					.font(.system(size: 12, weight: .medium))
-					.foregroundStyle(focused ? DS.accent : DS.textTertiary)
-					.frame(width: 14)
-				content()
-					.textFieldStyle(.plain)
-			}
-			.fieldChrome(focused: focused)
+			content
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 	}

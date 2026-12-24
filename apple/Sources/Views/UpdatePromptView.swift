@@ -3,7 +3,7 @@ import HorizontKit
 import SwiftUI
 
 /// Dialog für den Update-Hinweis: zeigt die Release-Notes und installiert nach
-/// Bestätigung selbst – oder verlinkt die Release-Seite, wenn der App-Ordner
+/// Bestätigung selbst oder verlinkt die Release-Seite, wenn der App-Ordner
 /// nicht schreibbar ist oder die Installation/Signaturprüfung scheitert.
 struct UpdatePromptView: View {
 	@Environment(MacUpdater.self) private var updater
@@ -14,10 +14,10 @@ struct UpdatePromptView: View {
 			case .available(let release):
 				availableView(release)
 			case .downloading:
-				ProgressView("Lade Update …")
+				ProgressView("Wird geladen …")
 					.frame(maxWidth: .infinity)
 			case .installing:
-				ProgressView("Installiere …")
+				ProgressView("Wird installiert …")
 					.frame(maxWidth: .infinity)
 			case .failed(let message):
 				Text(message)
@@ -26,6 +26,8 @@ struct UpdatePromptView: View {
 				HStack {
 					Spacer()
 					Button("Schließen") { updater.showPrompt = false }
+						.keyboardShortcut(.defaultAction)
+						.updateButton()
 				}
 			case .manual(let release, let message):
 				Text("Manuell installieren")
@@ -33,15 +35,17 @@ struct UpdatePromptView: View {
 				Text(message)
 					.font(DS.Typo.rowTitle)
 					.fixedSize(horizontal: false, vertical: true)
-				HStack {
-					Spacer()
+				HStack(spacing: DS.Space.sm) {
 					Button("Schließen") { updater.showPrompt = false }
+						.ghostButton()
+						.keyboardShortcut(.cancelAction)
+					Spacer()
 					Button("Release-Seite öffnen") {
 						NSWorkspace.shared.open(release.pageURL)
 						updater.showPrompt = false
 					}
 					.keyboardShortcut(.defaultAction)
-					.primaryButton()
+					.updateButton()
 				}
 			case .idle, .checking, .upToDate:
 				// Kann bei offenem Sheet nicht auftreten (Phase ist dort
@@ -51,6 +55,7 @@ struct UpdatePromptView: View {
 		}
 		.padding(DS.Space.xl)
 		.frame(width: 460)
+		.background(DS.card)
 	}
 
 	@ViewBuilder
@@ -68,6 +73,7 @@ struct UpdatePromptView: View {
 				.font(DS.Typo.rowTitle)
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.textSelection(.enabled)
+				.padding(DS.Space.md)
 		}
 		.frame(maxHeight: 180)
 		.background(
@@ -75,22 +81,25 @@ struct UpdatePromptView: View {
 				.fill(DS.fillSubtle)
 		)
 
-		HStack(spacing: DS.Space.md) {
+		HStack(spacing: DS.Space.sm) {
 			Button("Später") { updater.showPrompt = false }
-			Button("Diese Version überspringen") { updater.skip(release) }
+				.ghostButton()
+				.keyboardShortcut(.cancelAction)
+			Button("Version überspringen") { updater.skip(release) }
+				.ghostButton()
 			Spacer()
 			if updater.canInstall {
 				Button("Installieren und neu starten") {
 					Task { await updater.install(release) }
 				}
 				.keyboardShortcut(.defaultAction)
-				.primaryButton()
+				.updateButton()
 			} else {
 				Button("Release-Seite öffnen") {
 					NSWorkspace.shared.open(release.pageURL)
 				}
 				.keyboardShortcut(.defaultAction)
-				.primaryButton()
+				.updateButton()
 			}
 		}
 		if !updater.canInstall {
@@ -107,4 +116,9 @@ struct UpdatePromptView: View {
 		let build = info?["CFBundleVersion"] as? String ?? "1"
 		return "\(short) (\(build))"
 	}
+}
+
+private extension View {
+	/// Hauptknopf rechts unten, so breit wie sein Text.
+	func updateButton() -> some View { primaryButton().fixedSize() }
 }

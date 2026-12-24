@@ -160,15 +160,33 @@ struct ItemCategoryField: View {
 	}
 }
 
-struct ItemDueDateField: View {
+/// Fälligkeit einer Aufgabe, abschaltbar.
+struct ItemDueField: View {
+	@Binding var hasDueDate: Bool
 	@Binding var date: Date
+	/// Bestehende Frist mit Uhrzeit. Sie lässt sich hier nur entfernen.
+	var fixedTime: Date? = nil
 
 	var body: some View {
-		HStack(spacing: DS.Space.sm) {
-			DatePicker("Fällig am", selection: $date, displayedComponents: .date)
-				.labelsHidden()
-			if Calendar.current.isDateInToday(date) {
-				Text("Heute").font(DS.Typo.meta).foregroundStyle(DS.textSecondary)
+		ItemField(title: "Fälligkeit") {
+			VStack(alignment: .leading, spacing: DS.Space.sm) {
+				Toggle("Fälligkeit", isOn: $hasDueDate)
+					.toggleStyle(.switch)
+					.controlSize(.small)
+				if !hasDueDate {
+					Text("Ohne Fälligkeit").foregroundStyle(DS.textSecondary)
+				} else if let fixedTime {
+					Text(fixedTime.formatted(date: .abbreviated, time: .shortened))
+						.accessibilityLabel("Fällig am \(fixedTime.formatted(date: .long, time: .shortened))")
+				} else {
+					HStack(spacing: DS.Space.sm) {
+						DatePicker("Fällig am", selection: $date, displayedComponents: .date)
+							.labelsHidden()
+						if Calendar.current.isDateInToday(date) {
+							Text("Heute").font(DS.Typo.meta).foregroundStyle(DS.textSecondary)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -180,7 +198,8 @@ struct ItemEventFields: View {
 
 	var body: some View {
 		ItemField(title: "Ort") {
-			TextField("Ort", text: $location, prompt: Text("Optional"))
+			TextField("Ort", text: $location, prompt: dsPrompt("Optional"))
+				.dsField()
 		}
 
 		ItemField(title: "Ganztägig") {

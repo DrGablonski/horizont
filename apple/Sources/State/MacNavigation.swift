@@ -14,7 +14,7 @@ final class MacNavigation {
 	}
 
 	/// Zeitraum der Startseite.
-	enum Period: String {
+	enum Period: String, CaseIterable {
 		case past = "Vergangenheit"
 		case now = "Jetzt"
 		case future = "Zukunft"
@@ -30,7 +30,8 @@ final class MacNavigation {
 	}
 
 	enum Sheet: Identifiable {
-		case create(event: Bool, date: Date, title: String = "", exactTime: Bool = false)
+		/// Ohne `date` startet eine Aufgabe ohne Fälligkeit.
+		case create(event: Bool, date: Date?, title: String = "", exactTime: Bool = false)
 		case detail(EventItem)
 		case edit(EventItem)
 		case workflow
@@ -45,8 +46,18 @@ final class MacNavigation {
 		}
 	}
 
+	/// Rückmeldung nach dem Anlegen. Aufgaben ohne Fälligkeit haben keinen Tag.
+	struct Saved {
+		let id = UUID()
+		let day: Date?
+	}
+
 	var section: Section = .horizon
-	var period: Period = .now
+	let pager = PeriodPager()
+	var period: Period {
+		get { Period.allCases[pager.goal] }
+		set { pager.go(to: Period.allCases.firstIndex(of: newValue) ?? 1) }
+	}
 	var date = Date()
 	var weekly = false
 	var query = ""
@@ -55,7 +66,7 @@ final class MacNavigation {
 	var reloadID = 0
 	var searchRequest = 0
 	var sheet: Sheet?
-	var createdDate: Date?
+	var saved: Saved?
 	var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 	var targetDay: Date { section == .calendar && !isSearching ? date : .now }
 
@@ -68,7 +79,7 @@ final class MacNavigation {
 	func isIncluded(_ calendarId: String) -> Bool { !hiddenCalendars.contains(calendarId) }
 
 	func showDetail(_ event: EventItem) { sheet = .detail(event) }
-	func newTask() { sheet = .create(event: false, date: targetDay) }
+	func newTask(on date: Date? = nil) { sheet = .create(event: false, date: date ?? targetDay) }
 	func newEvent(on date: Date) { sheet = .create(event: true, date: date) }
 	func newWorkflow() { sheet = .workflow }
 

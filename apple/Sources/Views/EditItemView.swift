@@ -43,7 +43,8 @@ struct EditItemView: View {
 		           saveIdentifier: "itemedit.save", saving: saving, canSave: canSave,
 		           hasChanges: hasChanges, error: error ?? writeRestriction, save: save) {
 			ItemField(title: "Titel") {
-				TextField("Titel", text: $summary)
+				TextField("Titel", text: $summary, prompt: dsPrompt("Titel"))
+					.dsField()
 					.focused($summaryFocused)
 			}
 			ItemField(title: "Kalender") {
@@ -52,7 +53,8 @@ struct EditItemView: View {
 			}
 			if isTask {
 				ItemCategoryField(categories: store.categories, category: $category)
-				dueField
+				ItemDueField(hasDueDate: $hasDueDate, date: $dueDate,
+				             fixedTime: event.dueMs == nil ? nil : originalDueDate)
 			} else {
 				ItemEventFields(location: $location, draft: $draft)
 				if event.recurring == true {
@@ -64,26 +66,6 @@ struct EditItemView: View {
 			}
 		}
 		.defaultFocus($summaryFocused, true)
-	}
-
-	private var dueField: some View {
-		ItemField(title: "Fälligkeit") {
-			VStack(alignment: .leading, spacing: DS.Space.sm) {
-				Toggle("Fälligkeit", isOn: $hasDueDate)
-					.toggleStyle(.switch)
-					.controlSize(.small)
-				if hasDueDate {
-					if let originalDueDate, event.dueMs != nil {
-						Text(originalDueDate.formatted(date: .abbreviated, time: .shortened))
-							.accessibilityLabel("Fällig am \(originalDueDate.formatted(date: .long, time: .shortened))")
-					} else {
-						ItemDueDateField(date: $dueDate)
-					}
-				} else {
-					Text("Ohne Fälligkeit").foregroundStyle(DS.textSecondary)
-				}
-			}
-		}
 	}
 
 	private var hasChanges: Bool {

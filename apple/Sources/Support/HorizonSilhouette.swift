@@ -3,6 +3,10 @@ import SwiftUI
 /// Bergketten im Abendrot hinter der Startseite. Die Konturen entstehen wie auf
 /// der Website (site/pages/_home/Landscape.astro) aus demselben Startwert.
 struct HorizonSilhouette: View {
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	/// Beim Wechsel des Zeitraums ziehen die Ketten mit, die vorderen weiter.
+	let pager: PeriodPager
+
 	/// Unterkante der Landschaft, gemessen ab der Fensteroberkante.
 	static let height: CGFloat = 212
 
@@ -23,20 +27,23 @@ struct HorizonSilhouette: View {
 	}()
 
 	var body: some View {
+		let shift: CGFloat = reduceMotion ? 0 : 1 - pager.position
 		Canvas { context, size in
 			context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(DS.background))
 			context.fill(
 				Path(CGRect(x: 0, y: 0, width: size.width, height: Self.height)),
 				with: .linearGradient(
 					Gradient(stops: Self.sky), startPoint: .zero, endPoint: CGPoint(x: 0, y: Self.height)))
-			for ridge in Self.ridges {
+			// Etwas breiter als das Fenster, damit beim Mitziehen kein Rand aufgeht.
+			let width = size.width * 1.1
+			for (ridge, drift) in zip(Self.ridges, [8, 20, 38] as [CGFloat]) {
+				let left = (size.width - width) / 2 + shift * drift
 				var path = Path()
-				path.move(to: CGPoint(x: 0, y: Self.height + 1))
 				path.addLines(ridge.points.map {
-					CGPoint(x: $0.x / 1600 * size.width, y: 62 + ($0.y + ridge.drop) * 0.3)
+					CGPoint(x: left + $0.x / 1600 * width, y: 62 + ($0.y + ridge.drop) * 0.3)
 				})
-				path.addLine(to: CGPoint(x: size.width, y: Self.height + 1))
-				path.addLine(to: CGPoint(x: 0, y: Self.height + 1))
+				path.addLine(to: CGPoint(x: left + width, y: Self.height + 1))
+				path.addLine(to: CGPoint(x: left, y: Self.height + 1))
 				path.closeSubpath()
 				context.fill(path, with: .color(ridge.color))
 			}

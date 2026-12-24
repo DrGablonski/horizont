@@ -1,8 +1,8 @@
 import HorizontKit
 import SwiftUI
 
-/// Workflows als zweigliedrige Ansicht: links die Liste mit
-/// Fortschrittstext, rechts der gewählte Workflow mit seinen Schritten.
+/// Workflows als zweigliedrige Ansicht: links die Liste, rechts der gewählte
+/// Workflow mit seinen Schritten.
 /// Auswahl und „Neu“ laufen über die Fenster-Navigation (MacNavigation).
 struct WorkflowsView: View {
 	@Environment(AppStore.self) private var store
@@ -23,11 +23,13 @@ struct WorkflowsView: View {
 					actionTitle: "Neuer Workflow",
 					action: { nav.newWorkflow() })
 			} else {
-				HStack(spacing: 0) {
+				HStack(spacing: 36) {
 					listColumn
-					Divider().overlay(DS.border)
 					detailColumn
 				}
+				// Gleicher Rand wie auf der Startseite.
+				.padding(.horizontal, DS.pageInset)
+				.padding(.top, DS.Space.xxl)
 			}
 		}
 		.task {
@@ -39,7 +41,7 @@ struct WorkflowsView: View {
 
 	// MARK: – Linke Spalte
 
-	/// Schmale Spalte mit Titel und Fortschrittstext pro Workflow.
+	/// Schmale Spalte mit Titel und Schrittzähler pro Workflow.
 	private var listColumn: some View {
 		ScrollView {
 			VStack(spacing: DS.Space.xxs) {
@@ -61,11 +63,13 @@ struct WorkflowsView: View {
 				.foregroundStyle(DS.textSecondary)
 				.accessibilityIdentifier("workflow.new")
 			}
-			.padding(DS.Space.sm)
+			.padding(.bottom, DS.Space.lg)
 		}
-		.frame(width: 264)
+		.scrollBounceBehavior(.basedOnSize)
+		.frame(width: 236)
 		.frame(maxHeight: .infinity)
-		.background(DS.sidebar)
+		// Der Text der Zeilen beginnt am Seitenrand, nicht ihre Hover-Fläche.
+		.padding(.leading, -DS.Space.sm)
 	}
 
 	// MARK: – Rechte Spalte
@@ -109,26 +113,9 @@ private extension Workflow {
 	}
 }
 
-/// Fortschritt als eine Textzeile (Liste und Detailkopf).
-private struct WorkflowProgressText: View {
-	let workflow: Workflow
-
-	var body: some View {
-		HStack(spacing: DS.Space.xs) {
-			if workflow.allStepsDone {
-				Image(systemName: "checkmark.circle.fill")
-					.foregroundStyle(DS.success)
-			}
-			Text(workflow.progressLabel)
-				.foregroundStyle(DS.textSecondary)
-		}
-		.font(DS.Typo.meta)
-	}
-}
-
 // MARK: – Zeile in der Liste
 
-/// Workflow-Zeile: Titel und Fortschrittstext.
+/// Workflow-Zeile: Titel, rechts erledigte und alle Schritte.
 private struct WorkflowRow: View {
 	let workflow: Workflow
 	let isSelected: Bool
@@ -138,15 +125,19 @@ private struct WorkflowRow: View {
 
 	var body: some View {
 		Button(action: action) {
-			VStack(alignment: .leading, spacing: DS.Space.xxs) {
+			HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
 				Text(workflow.title)
-					.font(.callout.weight(isSelected ? .semibold : .medium))
+					.font(DS.Typo.entry.weight(isSelected ? .medium : .regular))
 					.foregroundStyle(isSelected ? DS.textPrimary : DS.textSecondary)
 					.lineLimit(2)
 					.multilineTextAlignment(.leading)
-				WorkflowProgressText(workflow: workflow)
+				Spacer(minLength: 0)
+				if !workflow.steps.isEmpty {
+					Text("\(workflow.steps.filter(\.done).count)/\(workflow.steps.count)")
+						.font(.callout.monospacedDigit())
+						.foregroundStyle(workflow.allStepsDone ? DS.success : DS.textTertiary)
+				}
 			}
-			.frame(maxWidth: .infinity, alignment: .leading)
 			.padding(.horizontal, DS.Space.sm)
 			.padding(.vertical, DS.Space.sm)
 			.background(
@@ -193,11 +184,13 @@ struct WorkflowDetailView: View {
 	var body: some View {
 		Group {
 			if let wf = store.workflow(workflowId) {
-				VStack(spacing: 0) {
+				VStack(alignment: .leading, spacing: DS.Space.lg) {
 					detailHeader(wf)
-					Divider().overlay(DS.border)
 					detailBody(wf)
 				}
+				// Balken und Schritte teilen sich Breite und linke Kante.
+				.frame(maxWidth: 640, alignment: .leading)
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 				.sheet(isPresented: $editing) {
 					WorkflowEditorView(workflow: wf)
 				}
@@ -269,9 +262,11 @@ struct WorkflowDetailView: View {
 		let pinned = focusWorkflowId == wf.id
 
 		VStack(alignment: .leading, spacing: DS.Space.sm) {
-			HStack(alignment: .center, spacing: DS.Space.sm) {
+			HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
 				Text(wf.title)
-					.font(.title2.weight(.semibold))
+					.font(DS.Typo.display)
+					.tracking(-1.2)
+					.lineLimit(3)
 					.foregroundStyle(DS.textPrimary)
 					.accessibilityAddTraits(.isHeader)
 
@@ -293,7 +288,9 @@ struct WorkflowDetailView: View {
 				workflowMenu(wf)
 			}
 
-			WorkflowProgressText(workflow: wf)
+			Text(wf.progressLabel)
+				.font(DS.Typo.displayAccent)
+				.foregroundStyle(DS.accent)
 
 			if !wf.steps.isEmpty {
 				ProgressView(value: wf.progress)
@@ -302,9 +299,6 @@ struct WorkflowDetailView: View {
 					.accessibilityLabel("Fortschritt")
 			}
 		}
-		.padding(.horizontal, DS.Space.xl)
-		.padding(.top, DS.Space.lg)
-		.padding(.bottom, DS.Space.md)
 	}
 
 	/// Seltene Aktionen für den ganzen Workflow.
@@ -354,39 +348,19 @@ struct WorkflowDetailView: View {
 				}
 
 				if !wf.notes.isEmpty {
-					notesCard(wf.notes)
+					Text(wf.notes)
+						.font(.callout)
+						.foregroundStyle(DS.textSecondary)
+						.textSelection(.enabled)
 				}
 
-				stepsCard(wf, nextStepId: nextID)
-
-				if wf.allStepsDone {
-					completionBanner
-				}
+				stepList(wf, nextStepId: nextID)
 			}
-			.padding(DS.Space.xl)
-			.frame(maxWidth: 720, alignment: .leading)
 			.frame(maxWidth: .infinity, alignment: .topLeading)
+			.padding(.bottom, DS.Space.xl)
 		}
+		.scrollBounceBehavior(.basedOnSize)
 		.refreshable { await store.loadWorkflows() }
-	}
-
-	/// Notizen als block-zitierte, dezente Fläche.
-	@ViewBuilder
-	private func notesCard(_ notes: String) -> some View {
-		HStack(alignment: .top, spacing: DS.Space.md) {
-			RoundedRectangle(cornerRadius: DS.Radius.pill)
-				.fill(DS.border)
-				.frame(width: 3)
-			Text(notes)
-				.font(.callout)
-				.foregroundStyle(DS.textSecondary)
-		}
-		.padding(DS.Space.md)
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.background(
-			RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-				.fill(DS.fillSubtle)
-		)
 	}
 
 	/// Der nächste offene Schritt: bevorzugt `activeStepId`, sonst der erste
@@ -400,32 +374,30 @@ struct WorkflowDetailView: View {
 		return wf.steps.first(where: { !$0.done })?.id
 	}
 
-	/// Alle Schritte samt Eingabezeile in einer Karte.
-	private func stepsCard(_ wf: Workflow, nextStepId: String?) -> some View {
-		VStack(spacing: 0) {
+	/// Alle Schritte samt Eingabezeile, wie die Einträge der Startseite.
+	private func stepList(_ wf: Workflow, nextStepId: String?) -> some View {
+		VStack(alignment: .leading, spacing: 0) {
 			ForEach(wf.steps, id: \.id) { step in
 				stepRow(wf, step: step, isNext: step.id == nextStepId)
-				Divider().overlay(DS.border)
 			}
 			addStepRow(wf)
 		}
-		// Zeilenflächen an den runden Ecken der Karte abschneiden.
-		.clipShape(RoundedRectangle(cornerRadius: DS.Radius.lg, style: .continuous))
-		.dsCard()
+		// Haken stehen bündig unter der Überschrift.
+		.padding(.leading, -4)
 	}
 
 	/// Eine Schritt-Zeile: Haken-Kreis, Titel (inline umbenennbar) und
 	/// ein Menü für die übrigen Aktionen.
 	@ViewBuilder
 	private func stepRow(_ wf: Workflow, step: WorkflowStep, isNext: Bool) -> some View {
-		HStack(spacing: DS.Space.md) {
+		HStack(spacing: 6) {
 			Button {
 				actionError = nil
 				Task { await store.toggleStep(workflowId: wf.id, stepId: step.id) }
 			} label: {
-				Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
-					.font(.title3)
-					.foregroundStyle(step.done ? DS.success : DS.textTertiary)
+				ItemTaskStatus(completed: step.done)
+					.frame(width: 24, height: 24)
+					.contentShape(Rectangle())
 			}
 			.buttonStyle(.plain)
 			.help(step.done ? "Als offen markieren" : "Als erledigt markieren")
@@ -435,15 +407,15 @@ struct WorkflowDetailView: View {
 				renameControls(wf)
 			} else {
 				Text(step.title)
-					.font(DS.Typo.rowTitle)
+					.font(DS.Typo.entry.weight(isNext ? .semibold : .regular))
 					.strikethrough(step.done)
-					.foregroundStyle(step.done ? DS.textSecondary : DS.textPrimary)
+					.foregroundStyle(step.done ? DS.textTertiary : DS.textPrimary)
 
 				Spacer(minLength: DS.Space.sm)
 
 				if isNext {
 					Text("Als Nächstes")
-						.font(DS.Typo.metaStrong)
+						.font(DS.Typo.meta)
 						.foregroundStyle(DS.accent)
 				}
 
@@ -463,10 +435,8 @@ struct WorkflowDetailView: View {
 				.accessibilityLabel("Aktionen für „\(step.title)“")
 			}
 		}
-		.padding(.horizontal, DS.Space.md)
-		.padding(.vertical, DS.Space.sm)
-		.frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-		.background(isNext ? DS.tintSoft : Color.clear)
+		.padding(.vertical, DS.Space.xs)
+		.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
 		.contentShape(Rectangle())
 		.contextMenu {
 			if editingStepId != step.id {
@@ -486,8 +456,9 @@ struct WorkflowDetailView: View {
 	/// Eingabefeld samt Übernehmen/Abbrechen während des Umbenennens.
 	@ViewBuilder
 	private func renameControls(_ wf: Workflow) -> some View {
-		TextField("Schrittstitel", text: $stepDraft)
-			.font(DS.Typo.rowTitle)
+		TextField("Schritttitel", text: $stepDraft)
+			.font(DS.Typo.entry)
+			.dsField()
 			.focused($renameFocused)
 			.disabled(renameBusy)
 			.onSubmit { commitStepRename(wf) }
@@ -517,19 +488,20 @@ struct WorkflowDetailView: View {
 		}
 	}
 
-	/// Letzte Zeile der Karte: Feld für den nächsten Schritt (Enter speichert).
+	/// Letzte Zeile der Liste: Feld für den nächsten Schritt (Enter speichert).
 	@ViewBuilder
 	private func addStepRow(_ wf: Workflow) -> some View {
-		HStack(spacing: DS.Space.md) {
+		HStack(spacing: 6) {
 			Image(systemName: "plus")
-				.font(.title3)
+				.font(.system(size: 15))
 				.foregroundStyle(DS.textTertiary)
+				.frame(width: 24, height: 24)
 				.accessibilityHidden(true)
 			TextField(
 				wf.steps.isEmpty ? "Ersten Schritt hinzufügen" : "Schritt hinzufügen",
 				text: $newStepTitle)
 				.textFieldStyle(.plain)
-				.font(DS.Typo.rowTitle)
+				.font(DS.Typo.entry)
 				.onSubmit { addStep(wf) }
 			if stepBusy {
 				ProgressView().controlSize(.small)
@@ -546,21 +518,8 @@ struct WorkflowDetailView: View {
 				.accessibilityLabel("Schritt hinzufügen")
 			}
 		}
-		.padding(.horizontal, DS.Space.md)
-		.padding(.vertical, DS.Space.sm)
-		.frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-	}
-
-	/// Schlichte Abschlusszeile, wenn alle Schritte erledigt sind.
-	private var completionBanner: some View {
-		HStack(spacing: DS.Space.sm) {
-			Image(systemName: "checkmark.seal.fill")
-				.foregroundStyle(DS.success)
-			Text("Komplett erledigt")
-				.foregroundStyle(DS.textSecondary)
-		}
-		.font(.callout)
-		.padding(.horizontal, DS.Space.md)
+		.padding(.vertical, DS.Space.xs)
+		.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
 	}
 
 	// MARK: – Schritt-Aktionen

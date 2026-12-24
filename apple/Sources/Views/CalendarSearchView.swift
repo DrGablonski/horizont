@@ -11,11 +11,7 @@ struct CalendarSearchView: View {
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: DS.Space.lg) {
-				Text("Suche")
-					.font(DS.Typo.pageTitle)
-				Text("Termine von einem Jahr zurück bis ein Jahr voraus. Aufgaben und Workflows ohne Zeitgrenze.")
-					.font(.callout)
-					.foregroundStyle(DS.textSecondary)
+				CalendarPageTitle(title: "Suche.")
 
 				switch term.utf16.count {
 				case 0..<2:
@@ -33,14 +29,19 @@ struct CalendarSearchView: View {
 				}
 			}
 			.frame(maxWidth: 760, alignment: .leading)
-			.padding(DS.Space.xl)
-			.frame(maxWidth: .infinity)
+			.padding(.top, ArchiveView.topMargin)
+			.padding(.horizontal, DS.pageInset)
+			.padding(.bottom, DS.Space.xl)
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
 
 	@ViewBuilder
 	private func hits(_ results: CalendarResults) -> some View {
 		let events = results.events.filter { nav.isIncluded($0.calendarId) }
+		let appointments = events.filter { $0.kind != "task" }
+		// Gleiche Grenze wie auf dem Server: Laufende Termine zählen als kommend.
+		let now = Date()
 		if let error = results.error {
 			ErrorBanner(message: "Die Suchergebnisse sind möglicherweise unvollständig. \(error)", retry: retry)
 		}
@@ -53,49 +54,64 @@ struct CalendarSearchView: View {
 		if events.isEmpty && results.workflows.isEmpty && results.error == nil {
 			message("Keine sichtbaren Treffer für „\(term)“.")
 		}
-		if !events.isEmpty {
-			VStack(alignment: .leading, spacing: DS.Space.sm) {
-				Text("Termine und Aufgaben").font(DS.Typo.cardTitle)
-				LazyVStack(alignment: .leading, spacing: DS.Space.md) {
-					ForEach(events) { event in
-						VStack(alignment: .leading, spacing: 0) {
-							Text(eventDay(event))
-								.font(DS.Typo.meta)
-								.foregroundStyle(DS.textSecondary)
-								.padding(.horizontal, DS.Space.sm)
-							CalendarEventRow(event: event)
-						}
-					}
-				}
-			}
-			.padding(DS.Space.lg)
-			.dsCard()
-		}
+		eventGroup("Kommend", appointments.filter { EventItem.itemDate($0.endMs) >= now })
+		eventGroup("Vergangen", appointments.filter { EventItem.itemDate($0.endMs) < now })
+		eventGroup("Aufgaben", events.filter { $0.kind == "task" })
 		if !results.workflows.isEmpty {
-			VStack(alignment: .leading, spacing: DS.Space.sm) {
-				Text("Workflows").font(DS.Typo.cardTitle)
-				ForEach(results.workflows) { workflow in
-					Button {
-						nav.query = ""
-						nav.selectWorkflow(workflow.id)
-					} label: {
-						HStack {
-							Label(workflow.title, systemImage: "checklist")
-								.font(DS.Typo.rowTitle)
-							Spacer(minLength: DS.Space.sm)
-							Image(systemName: "chevron.right")
-								.foregroundStyle(DS.textSecondary)
-								.accessibilityHidden(true)
-						}
-						.frame(maxWidth: .infinity, alignment: .leading)
-						.contentShape(Rectangle())
-					}
-					.ghostButton()
-				}
+			group("Workflows") {
+				ForEach(results.workflows) { workflowRow($0) }
 			}
-			.padding(DS.Space.lg)
-			.dsCard()
 		}
+		Text("Termine von einem Jahr zurück bis ein Jahr voraus. Aufgaben und Workflows ohne Zeitgrenze.")
+			.font(DS.Typo.meta)
+			.foregroundStyle(DS.textTertiary)
+	}
+
+	@ViewBuilder
+	private func eventGroup(_ title: String, _ events: [EventItem]) -> some View {
+		if !events.isEmpty {
+			group(title) {
+				ForEach(events) { CalendarEventRow(event: $0, dateText: eventDay($0)) }
+			}
+		}
+	}
+
+	private func group<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+		LazyVStack(alignment: .leading, spacing: 0) {
+			Text(title)
+				.font(.system(size: 15, weight: .medium))
+				.foregroundStyle(DS.textSecondary)
+				.accessibilityAddTraits(.isHeader)
+				.padding(.bottom, DS.Space.xs)
+			rows()
+		}
+	}
+
+	/// Gleiche Spalten wie `EventRowView`.
+	private func workflowRow(_ workflow: Workflow) -> some View {
+		Button {
+			nav.query = ""
+			nav.selectWorkflow(workflow.id)
+		} label: {
+			HStack(spacing: 6) {
+				Image(systemName: "checklist")
+					.foregroundStyle(DS.textSecondary)
+					.frame(width: 24, height: 36)
+					.accessibilityHidden(true)
+				Text(workflow.title)
+					.font(DS.Typo.entry)
+					.foregroundStyle(DS.textPrimary)
+				Spacer(minLength: DS.Space.sm)
+				Image(systemName: "chevron.right")
+					.font(.caption)
+					.foregroundStyle(DS.textTertiary)
+					.accessibilityHidden(true)
+			}
+			.padding(.trailing, 6)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(HoverableRowStyle())
+		.padding(.leading, -4)
 	}
 
 	private func message(_ text: String) -> some View {
@@ -103,14 +119,7 @@ struct CalendarSearchView: View {
 	}
 
 	private func eventDay(_ event: EventItem) -> String {
-		let start = Date(timeIntervalSince1970: Double(event.startMs) / 1000)
-		if event.kind == "task" {
-			if let date = event.dueKey.flatMap(Fmt.dayKey) {
-				return "Fällig am " + CalendarGrid.dayTitle(date)
-			}
-			guard event.startMs != 0 else { return "Ohne Fälligkeit" }
-			return "Fällig am " + CalendarGrid.dayTitle(start) + " um " + Fmt.time(event.startMs)
-		}
-		return CalendarGrid.dayTitle(start)
+		guard event.kind == "task" else { return CalendarGrid.dayTitle(EventItem.itemDate(event.startMs)) }
+		return event.taskDueDate.map { "Fällig am " + CalendarGrid.dayTitle($0) } ?? "Ohne Fälligkeit"
 	}
 }

@@ -55,16 +55,32 @@ struct EventDetailView: View {
 	}
 
 	private var header: some View {
-		VStack(alignment: .leading, spacing: DS.Space.xs) {
-			Text(event.summary)
-				.font(.title3.weight(.semibold))
-				.foregroundStyle(isDone ? DS.textSecondary : DS.textPrimary)
-				.strikethrough(isDone)
-				.accessibilityAddTraits(.isHeader)
-			ItemCalendarLabel(name: event.calendarName, color: event.calendarColor,
-			                  connection: calendar?.connectionName)
-				.font(DS.Typo.meta)
-				.foregroundStyle(DS.textSecondary)
+		HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
+			if isTask {
+				if writeRestriction == nil {
+					ItemTaskToggle(event: event) {
+						toggling = true
+						toggleError = nil
+						await onToggle()
+						toggleError = store.actionError
+						toggling = false
+					}
+				} else {
+					ItemTaskStatus(completed: isDone)
+				}
+			}
+			VStack(alignment: .leading, spacing: DS.Space.xs) {
+				Text(event.summary)
+					.font(.title3.weight(.semibold))
+					.foregroundStyle(isDone ? DS.textSecondary : DS.textPrimary)
+					.strikethrough(isDone)
+					.accessibilityAddTraits(.isHeader)
+					.accessibilityValue(isTask ? (isDone ? "Erledigt" : "Offen") : "")
+				ItemCalendarLabel(name: event.calendarName, color: event.calendarColor,
+				                  connection: calendar?.connectionName)
+					.font(DS.Typo.meta)
+					.foregroundStyle(DS.textSecondary)
+			}
 		}
 	}
 
@@ -75,12 +91,8 @@ struct EventDetailView: View {
 				Label(location, systemImage: "mappin")
 			}
 			if event.recurring == true { Label("Serientermin", systemImage: "repeat") }
-			if isTask {
-				HStack(spacing: DS.Space.md) {
-					HStack(spacing: DS.Space.xs) {
-						if writeRestriction != nil { ItemTaskStatus(completed: isDone) }
-						Text(isDone ? "Erledigt" : "Offen")
-					}
+			if isTask, event.category != nil || event.overdue == true {
+				HStack(spacing: DS.Space.sm) {
 					if let category = event.category {
 						Chip(text: category, color: Color(hex: event.categoryColor))
 					}
@@ -95,37 +107,32 @@ struct EventDetailView: View {
 	}
 
 	private var footer: some View {
-		HStack(spacing: DS.Space.md) {
-			if writeRestriction == nil {
-				if event.recurring != true {
-					Button(role: .destructive) { onRequestDelete(event) } label: {
-						Label("Löschen", systemImage: "trash").labelStyle(.iconOnly)
-					}
-					.ghostButton()
-					.help("Löschen")
-					.disabled(toggling)
-				}
-				Button("Bearbeiten") {
-					if isTask && store.categories.isEmpty { Task { await store.loadCategories() } }
-					onEdit(event)
+		HStack(spacing: DS.Space.sm) {
+			if writeRestriction == nil && event.recurring != true {
+				Button(role: .destructive) { onRequestDelete(event) } label: {
+					Label("Löschen …", systemImage: "trash").labelStyle(.iconOnly)
 				}
 				.ghostButton()
-				.disabled(toggling)
-				if isTask {
-					ItemTaskToggle(event: event, showsTitle: true) {
-						toggling = true
-						toggleError = nil
-						await onToggle()
-						toggleError = store.actionError
-						toggling = false
-					}
-				}
+				.help("Löschen …")
 			}
 			Spacer(minLength: 0)
 			Button("Schließen") { dismiss() }
+				.ghostButton()
+				.foregroundStyle(DS.textSecondary)
 				.keyboardShortcut(.cancelAction)
-				.disabled(toggling)
+			if writeRestriction == nil {
+				Button {
+					if isTask && store.categories.isEmpty { Task { await store.loadCategories() } }
+					onEdit(event)
+				} label: {
+					Text("Bearbeiten").padding(.horizontal, DS.Space.lg)
+				}
+				.primaryButton()
+				.fixedSize()
+				.keyboardShortcut(.defaultAction)
+			}
 		}
+		.disabled(toggling)
 	}
 
 	private var dateText: String {

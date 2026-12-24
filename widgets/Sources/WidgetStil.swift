@@ -6,7 +6,7 @@ import HorizontKit
 // Bewusst eigenständig: keine Abhängigkeit von `DS`, `Theme`, `Chrome` oder
 // `AmbientBackground` der einzelnen Apps – die Widget-Extension soll aus
 // `widgets/Sources` alleinbaubar bleiben und auf iOS 17 und macOS 14 laufen.
-// Die Farbwerte entsprechen denen des DesignSystems der Apps.
+// Die Farbwerte entsprechen `apple/Sources/Support/DesignSystem.swift`.
 // Kein UIKit/AppKit: nur `Color(.sRGB, …)` und `ColorScheme`.
 
 /// Abstände im 4-Punkt-Raster (wie `DS.Space` in den Apps).
@@ -52,15 +52,15 @@ struct WidgetFarben {
 		func pair(_ light: UInt64, _ darkValue: UInt64) -> Color {
 			WidgetFarben.sRGB(dark ? darkValue : light)
 		}
-		textPrimary = pair(0x1B1D22, 0xEEF0F4)
-		textSecondary = pair(0x5B606B, 0xA8ACB8)
-		textTertiary = pair(0x8A8F9B, 0x767B88)
-		surface = pair(0xFFFFFF, 0x1C1E25)
-		border = dark ? Color.white.opacity(0.09) : Color.black.opacity(0.10)
-		fillSubtle = dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05)
-		success = pair(0x059669, 0x34D399)
-		danger = pair(0xDC2626, 0xF87171)
-		warning = pair(0xD97706, 0xFBBF24)
+		textPrimary = pair(0x152341, 0xF4F6FB)
+		textSecondary = pair(0x46526A, 0xB9C3D8)
+		textTertiary = pair(0x5B667D, 0x93A0BA)
+		surface = pair(0xFFFDFA, 0x111C37)
+		border = dark ? Color.white.opacity(0.11) : WidgetFarben.sRGB(0x152341, opacity: 0.13)
+		fillSubtle = dark ? Color.white.opacity(0.06) : WidgetFarben.sRGB(0x152341, opacity: 0.05)
+		success = pair(0x047553, 0x5FD6A8)
+		danger = pair(0xA62F14, 0xFF9F8C)
+		warning = pair(0x954C06, 0xFBC56B)
 		accent = WidgetFarben.sRGB(dark ? snapAccent.dark : snapAccent.light)
 	}
 
