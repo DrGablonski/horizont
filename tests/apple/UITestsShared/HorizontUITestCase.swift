@@ -46,7 +46,7 @@ class HorizontUITestCase: XCTestCase {
 	#if os(macOS)
 	/// Auf den CI-Macs öffnet SwiftUI beim Start per XCUITest kein Fenster der
 	/// WindowGroup (die App läuft nur mit Menüleiste + MenuBarExtra). Dann wie
-	/// ein Benutzer über „Ablage → Neues Horizont-Fenster“ eines öffnen.
+	/// ein Benutzer über „Ablage → Neues Fenster“ eines öffnen.
 	private func ensureMainWindow() {
 		if app.windows.firstMatch.waitForExistence(timeout: 5) { return }
 		app.activate()
@@ -55,14 +55,14 @@ class HorizontUITestCase: XCTestCase {
 		if fileMenu.waitForExistence(timeout: 5) {
 			fileMenu.click()
 			let newWindow = fileMenu.menuItems
-				.matching(NSPredicate(format: "title CONTAINS 'Horizont'")).firstMatch
+				.matching(NSPredicate(format: "title == 'Neues Fenster'")).firstMatch
 			if newWindow.waitForExistence(timeout: 5) {
 				newWindow.click()
 			}
 		}
 		if !app.windows.firstMatch.waitForExistence(timeout: 10) {
-			// Letzter Versuch: ⌘N öffnet ohne Fenster ein neues Hauptfenster.
-			app.typeKey("n", modifierFlags: .command)
+			// Letzter Versuch: ⌥⌘N ist das Kürzel für „Neues Fenster“.
+			app.typeKey("n", modifierFlags: [.command, .option])
 		}
 		XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10), "Kein Hauptfenster")
 	}
