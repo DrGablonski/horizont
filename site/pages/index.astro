@@ -3,6 +3,7 @@ import PageLayout from "blume/components/layout/PageLayout.astro";
 import data from "blume:data";
 import Hero from "./_home/Hero.astro";
 import Mid from "./_home/Mid.astro";
+import Install from "./_home/Install.astro";
 import Closing from "./_home/Closing.astro";
 import Footer from "./_home/Footer.astro";
 
@@ -50,6 +51,7 @@ const jsonLd = JSON.stringify({
 	<script type="application/ld+json" set:html={jsonLd} />
 	<Hero base={base} />
 	<Mid base={base} />
+	<Install base={base} />
 	<Closing base={base} />
 	<Footer slot="footer" base={base} />
 </PageLayout>

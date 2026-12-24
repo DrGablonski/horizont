@@ -1,0 +1,63 @@
+---
+import Icon from "./Icon.astro";
+const steps = ["Route herunterladen", "Trinkflasche füllen", "Wanderschuhe schnüren", "Bereit für die Tour!"];
+---
+<div class="phone">
+	<div class="display">
+		<div class="status" aria-hidden="true">07:15 <i></i> <span>▰▰▰</span></div>
+		<horizont-focus>
+			<div class="label"><Icon name="focus"/> Morgenwanderung</div>
+			<div aria-live="polite">
+				{steps.map((step,i) => <div data-step hidden={i!==0}>
+					<div class="dial" style={`--angle:${120*i}deg`}><span>{i===3 ? <Icon name="check" size={40}/> : `${i+1}/3`}</span></div>
+					<b>{step}</b>
+				</div>)}
+			</div>
+			<button type="button" hidden>Erledigt</button>
+		</horizont-focus>
+		<svg viewBox="0 0 300 150" aria-hidden="true">
+			<circle cx="169" cy="113" r="56" fill="#ffdb9c"/>
+			<path fill="#655272" d="M0 39 36 66 64 54 119 110 192 82 226 91 300 45V150H0Z"/>
+			<path fill="#332f53" d="M0 70 68 87 111 80 170 115 207 94 225 98 300 70V150H0Z"/>
+			<path fill="#121931" d="M0 91 69 117 115 109 174 124 242 103 300 112V150H0Z"/>
+			<rect x="94" y="136" width="112" height="5" rx="3" fill="white"/>
+		</svg>
+	</div>
+</div>
+<style>
+	.phone {
+		width: min(17rem, 100%);
+		padding: .62rem;
+		background: #06070b;
+		border-radius: 3rem;
+		box-shadow: 0 0 0 2px #8c8686, 0 0 0 4px #433e41, 0 0 0 6px #cac4bd, 0 30px 45px -8px #2c172968;
+		color: #fff;
+		transform: rotate(-5deg);
+	}
+	.display { overflow: hidden; border-radius: 2.45rem; background: linear-gradient(#0b152b, #222b50 46%, #815376 75%, #ffac76 92%); }
+	.status { display: flex; justify-content: space-between; align-items: center; font: 600 .72rem system-ui; padding: .6rem 1.6rem; }
+	i { width: 5.25rem; height: 1.55rem; border-radius: 2rem; background: radial-gradient(circle at 85%, #28283b 2px, black 4px); }
+	horizont-focus { display: block; text-align: center; padding: 2.5rem .3rem .5rem; }
+	.label { display: flex; justify-content: center; align-items: center; gap: .5rem; color: #ffce9d; font-size: .92rem; }
+	.dial { margin: 2rem auto 1.5rem; padding: 6px; width: 7rem; background: conic-gradient(#ffc294 var(--angle), #ffffff33 0); border-radius: 50%; }
+	.dial span { display: grid; place-items: center; aspect-ratio: 1; background: #192134; border-radius: 50%; font-size: 1.5rem; font-weight: 600; }
+	button { margin-top: 1.6rem; padding: .75rem 1.8rem; border: 0; cursor: pointer; border-radius: 2rem; color: #241a1e; background: #ffd1a5; font-weight: 600; }
+	button:hover { background: #ffe7c9; }
+	svg { display: block; width: 100%; }
+	@media(max-width: 44rem) { .phone { transform: none; } }
+</style>
+<script>
+	class HorizontFocus extends HTMLElement {
+		connectedCallback() {
+			const button = this.querySelector("button")!;
+			const steps = Array.from(this.querySelectorAll<HTMLElement>("[data-step]"));
+			button.hidden = false;
+			button.onclick = () => {
+				const next = (steps.findIndex(step => !step.hidden) + 1) % steps.length;
+				steps.forEach((step,i) => step.hidden = i !== next);
+				button.textContent = next === steps.length - 1 ? "Noch einmal" : "Erledigt";
+			};
+		}
+	}
+	if (!customElements.get("horizont-focus")) customElements.define("horizont-focus", HorizontFocus);
+</script>

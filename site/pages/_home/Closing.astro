@@ -5,30 +5,28 @@ const { base } = Astro.props;
 
 <section class="faq" id="faq">
 	<div class="wrap">
-		<h2>Fragen</h2>
+		<h2>Häufige Fragen.</h2>
 		<div class="list">
 			<details>
-				<summary>Was ist Horizont?<span class="pm" aria-hidden="true"></span></summary>
-				<p>Ein Kalender für genau eine Person. Er zeigt Vergangenheit, Jetzt und Zukunft auf einen Blick und läuft auf deinem eigenen Server.</p>
+				<summary>Kann ich Horizont mit anderen nutzen?<span class="pm" aria-hidden="true"></span></summary>
+				<p>Jede Instanz hat ein persönliches Konto. Für eine zweite Person kannst du einen zweiten Container starten.</p>
 			</details>
 			<details>
 				<summary>Wo liegen meine Termine?<span class="pm" aria-hidden="true"></span></summary>
 				<p>
-					In deinen eigenen CalDAV-Kalendern, z. B. Radicale, Baïkal, Nextcloud, iCloud oder Fastmail. Horizont speichert nur
-					Einstellungen. <a href={`${base}/docs/server/caldav-server`}>Eigenen CalDAV-Server hosten</a>
+					Termine und Aufgaben liegen bei deinem CalDAV-Anbieter. Dein Horizont-Server speichert unter anderem Zugangsdaten, Einstellungen und Workflows. <a href={`${base}/docs/server/caldav-server`}>Eigenen CalDAV-Server hosten</a>
 				</p>
 			</details>
 			<details>
-				<summary>Wie installiere ich Horizont?<span class="pm" aria-hidden="true"></span></summary>
+				<summary>Was brauche ich für den Server?<span class="pm" aria-hidden="true"></span></summary>
 				<p>
-					Mit Docker: Repository klonen, <code>docker compose up -d --build</code> ausführen und dann
-					<code>http://localhost:8917</code> öffnen. <a href={`${base}/docs/server/docker`}>Installationsanleitung</a>
+					Einen Rechner mit Git und Docker Compose, den deine Geräte erreichen können. Für unterwegs kannst du beispielsweise ein VPN ins Heimnetz verwenden. <a href={`${base}/docs/server/docker`}>Installationsanleitung</a>
 				</p>
 			</details>
 			<details>
 				<summary>Welche Apps gibt es?<span class="pm" aria-hidden="true"></span></summary>
 				<p>
-					Native Apps für macOS, iPhone und iPad. Sie verbinden sich mit deinem Server.
+					Die Mac-App läuft ab macOS Sonoma auf Apple Silicon. Auf iPhone und iPad brauchst du mindestens Version 17 und installierst die App per Sideloading oder Xcode.
 					<a href={`${base}/docs/apps/macos`}>macOS</a> · <a href={`${base}/docs/apps/ios`}>iPhone &amp; iPad</a>
 				</p>
 			</details>
@@ -38,7 +36,7 @@ const { base } = Astro.props;
 			</details>
 			<details>
 				<summary>Was kostet Horizont?<span class="pm" aria-hidden="true"></span></summary>
-				<p>Nichts. Horizont ist Open Source unter der MIT-Lizenz.</p>
+				<p>Die Software ist kostenlos und steht unter der MIT-Lizenz. Für deinen Server können Kosten anfallen.</p>
 			</details>
 		</div>
 	</div>
@@ -46,14 +44,14 @@ const { base } = Astro.props;
 
 <style>
 	.faq {
-		background: #07080c;
-		color: #f4f1ec;
+		background: #fff8f0;
+		color: #152341;
 	}
 	.wrap {
 		width: min(100% - 2.5rem, 67rem);
 		margin-inline: auto;
 		padding-block: clamp(5rem, 10vw, 8rem);
-		border-top: 1px solid rgb(255 255 255 / 0.1);
+		border-top: 1px solid #15234126;
 		display: grid;
 		grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
 		gap: 3rem;
@@ -65,10 +63,10 @@ const { base } = Astro.props;
 		font-size: clamp(2.25rem, 4.5vw, 3.5rem);
 		line-height: 1.05;
 		letter-spacing: -0.05em;
-		color: #f4f1ec;
+		color: #152341;
 	}
 	details {
-		border-bottom: 1px solid rgb(255 255 255 / 0.1);
+		border-bottom: 1px solid #15234126;
 	}
 	summary {
 		list-style: none;
@@ -87,12 +85,12 @@ const { base } = Astro.props;
 		display: none;
 	}
 	summary:focus-visible {
-		outline: 2px solid #e8975a;
+		outline: 2px solid #893e18;
 		outline-offset: 4px;
 		border-radius: 0.25rem;
 	}
 	summary:hover {
-		color: #fff;
+		color: #893e18;
 	}
 	/* Plus aus zwei Strichen, wird beim Öffnen zum Minus */
 	.pm {
@@ -124,17 +122,17 @@ const { base } = Astro.props;
 		max-width: 38rem;
 		font-size: 1.05rem;
 		line-height: 1.65;
-		color: rgb(244 241 236 / 0.62);
+		color: #46526a;
 	}
 	details a {
-		color: #e8975a;
+		color: #893e18;
 		text-underline-offset: 0.2em;
 	}
 	details code {
 		padding: 0.1rem 0.35rem;
 		border-radius: 0.3rem;
-		background: #181b22;
-		color: #f4f1ec;
+		background: #f5e8db;
+		color: #152341;
 		font-size: 0.9em;
 	}
 	@media (max-width: 52rem) {

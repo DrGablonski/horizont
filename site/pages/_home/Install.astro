@@ -1,0 +1,54 @@
+---
+import Icon from "./Icon.astro";
+const { base } = Astro.props;
+const commands = `git clone https://github.com/DrGablonski/horizont.git
+cd horizont
+docker compose up -d --build`;
+---
+
+<section>
+
+	<h2 id="installation">Dein Server. <em>Deine Zeit.</em></h2>
+	<p>Starte Horizont mit Git und Docker Compose. Öffne danach auf demselben Rechner <a href="http://localhost:8917/setup" rel="noreferrer">localhost:8917/setup</a> und verbinde deinen Kalender.</p>
+	<div class="terminal">
+		<span><Icon name="terminal"/> Terminal</span>
+		<button type="button" data-copy aria-live="polite">Kopieren</button>
+		<pre tabindex="0" aria-label="Installationsbefehle"><code>{commands}</code></pre>
+	</div>
+	<nav aria-label="Einrichtung">
+		<a href={`${base}/docs/server/docker`}>Docker-Anleitung ↗</a>
+		<a href={`${base}/docs/apps/macos`}>Mac-App ↗</a>
+		<a href={`${base}/docs/apps/ios`}>iPhone &amp; iPad ↗</a>
+	</nav>
+</section>
+<style>
+	section {
+		color: #152341;
+		background: #fff8f0;
+		text-align: center;
+		padding: 0 1.25rem 5rem;
+	}
+	em { font: italic 1.08em Georgia, serif; color: #984e2d; }
+	h2 { scroll-margin-top: min(25vh, 12rem); font: 800 clamp(2.4rem, 5vw, 4.5rem)/1.07 var(--blume-font-display); letter-spacing: -.065em; margin: 0; text-wrap: balance; }
+	p { max-width: 35rem; margin: 1.5rem auto 2rem; font-size: 1.125rem; line-height: 1.6; }
+	a { color: #763a1e; text-underline-offset: .25em; font-weight: 600; }
+	.terminal {
+		max-width: 43rem;
+		margin: auto;
+		background: #101c31;
+		color: #ffe2bd;
+		text-align: left;
+		padding: 1.5rem;
+		border-radius: 1.25rem;
+		box-shadow: 0 1.2rem 3rem #19213b22;
+	}
+	.terminal span { display: inline-flex; gap: .55rem; align-items: center; color: #ccd7e6; line-height: 2rem; }
+	pre { border-top: 1px solid #fff2; padding-top: 1rem; overflow-x: auto; white-space: pre; margin: 1rem 0 0; font: .95rem/1.9 monospace; }
+	button { float: right; border: 1px solid #ffffff44; background: #ffffff10; color: white; padding: .5rem .85rem; border-radius: 2rem; cursor: pointer; }
+	button:hover { background: #ffffff26; }
+	nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem 2rem; margin-top: 2rem; }
+	@media (max-width: 45rem) {
+		.terminal { padding: 1rem; }
+		pre { font-size: .83rem; }
+	}
+</style>

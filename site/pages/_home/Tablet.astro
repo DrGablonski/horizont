@@ -1,0 +1,89 @@
+---
+import { periods, calendars } from "./beispiele";
+const days = ["Mo","Di","Mi","Do","Fr","Sa","So"];
+const events = periods.flatMap((period,i) => period.events.map(([time,title,place,cal]) => ({
+	day: [16,17,20][i], time, title, place, color: calendars[Number(cal)].color,
+})));
+---
+<horizont-tablet>
+	<div class="screen">
+		<div class="status" aria-hidden="true">09:41 <span>▰▰▰</span></div>
+		<h4>Juni 2025</h4>
+		<label>
+			<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+			<input type="search" placeholder="Termine suchen" aria-label="Beispieltermine durchsuchen" disabled/>
+		</label>
+		<div class="week" aria-hidden="true">
+			{days.map((day,i) => <span>{day}<b>{16+i}</b></span>)}
+		</div>
+		<div class="results" tabindex="0" role="region" aria-label="Beispieltermine der Woche">
+			{events.map(({day,time,title,place,color}) => (
+				<div data-event style={`--tint:${color}`}>
+					<small>{days[day-16]}, {day}.</small>
+					<time>{time}</time><b>{title}</b><span>{place}</span>
+				</div>
+			))}
+			<p hidden>Keine passenden Termine.</p>
+		</div>
+	</div>
+</horizont-tablet>
+<style>
+	horizont-tablet {
+		display: block;
+		width: 100%;
+		max-width: 39rem;
+		padding: clamp(.8rem, 1.35vw, 1.2rem);
+		border-radius: 2.2rem;
+		background: linear-gradient(130deg,#23232a,#050507 40%,#101013);
+		box-shadow: 0 0 0 2px #96929b, 0 0 0 4px #413f46, 0 5px 0 3px #76737e, 0 28px 42px -10px #35211856;
+		font-family: system-ui, sans-serif;
+	}
+	.screen { padding: .65rem 1.5rem 1rem; background: #f5f5fa; color: #242537; border-radius: 1.2rem; }
+	.screen::after { display: block; content: ""; margin: .9rem auto -.55rem; background: #121319; height: 4px; width: 30%; border-radius: 4px; }
+	.status { display: flex; justify-content: space-between; font-size: .72rem; font-weight: 650; }
+	h4 { font-size: 1.55rem; font-weight: 750; margin: .55rem 0; letter-spacing: -.05em; }
+	label { display: flex; align-items: center; gap: .4rem; border-radius: .65rem; background: #e6e6ef; padding: .45rem .7rem; }
+	label:focus-within { outline: 2px solid #aa511b; }
+	input { width: 100%; min-width: 0; font-size: 1rem; background: transparent; outline: none; }
+	input::placeholder { color: #585866; }
+	.week { display: grid; grid-template-columns: repeat(7,1fr); margin: 1rem 0; text-align: center; font-size: .8rem; color: #635e67; }
+	.week b { display: block; font-size: .95rem; line-height: 2rem; width: 2rem; border-radius: 50%; margin: .2rem auto 0; color: #222432; }
+	.week span:nth-child(2) b { background: #ac461b; color: white; }
+	.results { height: 12rem; overflow: auto; border-radius: .8rem; background: white; padding-inline: .85rem; }
+	[data-event]:not([hidden]) { display: flex; align-items: center; gap: .75rem; min-height: 3rem; padding-block: .45rem; border-bottom: 1px solid #eee; font-size: .9rem; }
+	small, time, [data-event] span { color: #535568; font-variant-numeric: tabular-nums; }
+	small { width: 3rem; }
+	[data-event] b { padding-left: .65rem; border-left: 3px solid var(--tint); font-weight: 600; }
+	[data-event] span { margin-left: auto; }
+	p { padding: 1rem 0; }
+	@media(max-width: 35rem) {
+		.screen { padding-inline: .65rem; }
+		[data-event] span { display: none; }
+		[data-event]:not([hidden]) { gap: .35rem; font-size: .8rem; }
+		.results { padding-inline: .5rem; }
+		.week b { width: 1.7rem; line-height: 1.7rem; }
+	}
+</style>
+<script>
+	class HorizontTablet extends HTMLElement {
+		connectedCallback() {
+			const input = this.querySelector("input")!;
+			const list = this.querySelector<HTMLElement>(".results")!;
+			const entries = list.querySelectorAll<HTMLElement>("[data-event]");
+			input.disabled = false;
+			const filter = () => {
+				const query = input.value.toLocaleLowerCase("de").trim();
+				let found = false;
+				for (const item of entries) {
+					item.hidden = !(item.textContent ?? "").toLocaleLowerCase("de").includes(query);
+					if (!item.hidden) found = true;
+				}
+				list.querySelector("p")!.hidden = found;
+				list.scrollTop = 0;
+			};
+			input.oninput = filter;
+			filter();
+		}
+	}
+	if (!customElements.get("horizont-tablet")) customElements.define("horizont-tablet", HorizontTablet);
+</script>

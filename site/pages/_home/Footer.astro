@@ -5,12 +5,13 @@ const { base } = Astro.props;
 
 <footer class="foot">
 	<div class="wrap">
-		<a class="brand" href={`${base}/`}>
-			<img src={`${base}/favicon.svg`} width="28" height="28" alt="" />
+		<a class="brand" href="#start">
+			<img src={`${base}/horizont.webp`} width="40" height="40" alt="" />
 			Horizont
 		</a>
 		<nav aria-label="Fußzeile">
 			<a href={`${base}/docs`}>Dokumentation</a>
+			<a href={`${base}/docs/betrieb/datenschutz`}>Datenhaltung</a>
 			<a href="https://github.com/DrGablonski/horizont">GitHub <span aria-hidden="true">↗</span></a>
 			<a href="https://github.com/DrGablonski/horizont/blob/main/LICENSE">Lizenz</a>
 		</nav>
@@ -19,14 +20,14 @@ const { base } = Astro.props;
 
 <style>
 	.foot {
-		background: #07080c;
-		color: #f4f1ec;
+		background: #fff8f0;
+		color: #152341;
 	}
 	.wrap {
 		width: min(100% - 2.5rem, 67rem);
 		margin-inline: auto;
 		padding-block: 2.5rem;
-		border-top: 1px solid rgb(255 255 255 / 0.1);
+		border-top: 1px solid #15234126;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -37,7 +38,7 @@ const { base } = Astro.props;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.6rem;
-		color: #f4f1ec;
+		color: #152341;
 		text-decoration: none;
 		font-family: var(--blume-font-display);
 		font-weight: 700;
@@ -50,15 +51,15 @@ const { base } = Astro.props;
 		flex-wrap: wrap;
 	}
 	nav a {
-		color: rgb(244 241 236 / 0.62);
+		color: #46526a;
 		text-decoration: none;
 		font-weight: 500;
 	}
 	nav a:hover {
-		color: #f4f1ec;
+		color: #152341;
 	}
 	a:focus-visible {
-		outline: 2px solid #e8975a;
+		outline: 2px solid #893e18;
 		outline-offset: 3px;
 		border-radius: 0.25rem;
 	}

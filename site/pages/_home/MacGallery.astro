@@ -1,0 +1,91 @@
+---
+const { base } = Astro.props;
+
+const shots = [
+	{ id: "heute", label: "Dunkel", alt: "Horizont auf dem Mac im Design Graphit mit Laufrunde, Design-Review, Abendessen und einer Aufgabe für morgen" },
+	{ id: "papier", label: "Hell", alt: "Dieselbe Tagesansicht im hellen Design Papier" },
+	{ id: "archiv", label: "Archiv", alt: "Dezemberarchiv mit dem ausgewählten 8. Dezember, Konzeptbesprechung und Kino mit Jonas" },
+	{ id: "workflows", label: "Workflows", alt: "Fortschritt der Workflows für Fotoserie, Wochenplanung und Morgenwanderung" },
+];
+---
+<figure aria-label="Horizont für macOS">
+	<div class="views" role="group" aria-label="Mac-Ansicht wählen">
+		{shots.map(({id, label}, i) => <label><input type="radio" name="mac-view" value={id} checked={i === 0}/>{label}</label>)}
+	</div>
+	<div class="mac">
+		{shots.map(({id,alt}) => (
+			<a class={`shot ${id}`} href={`${base}/mac/${id}.webp`} aria-label={`${alt} – in Originalgröße öffnen`}>
+				<img src={`${base}/mac/${id}.webp`} width="2100" height="1510" loading="lazy" decoding="async" alt={alt}/>
+			</a>
+		))}
+	</div>
+	<figcaption>Originalaufnahme mit Beispieldaten · Zum Vergrößern anklicken</figcaption>
+</figure>
+<style>
+	figure { margin: auto; max-width: 60rem; scroll-margin-top: 3rem; }
+	.views {
+		display: flex;
+		justify-content: center;
+		margin: 0 auto 2.2rem;
+		padding: .3rem;
+		width: fit-content;
+		border: 1px solid #40230817;
+		border-radius: 2rem;
+		background: #f5e9dd;
+	}
+	.views label { position: relative; display: flex; align-items: center; cursor: pointer; font-size: .95rem; min-height: 2.6rem; padding: 0 1.15rem; font-weight: 600; border-radius: 2rem; }
+	.views label:hover { background: #fff8f0; }
+	.views label:has(:checked) { color: white; background: #152341; box-shadow: 0 2px 6px #15234130; }
+	.views label:has(:focus-visible) { outline: 2px solid #893e18; outline-offset: 3px; }
+	input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+	figure:has([value="heute"]:checked) .heute,
+	figure:has([value="papier"]:checked) .papier,
+	figure:has([value="archiv"]:checked) .archiv,
+	figure:has([value="workflows"]:checked) .workflows { display: block; }
+	.shot { display: none; cursor: zoom-in; border-radius: 1rem; overflow: hidden; }
+	.shot img { width: 100%; height: auto; display: block; }
+	.mac {
+		position: relative;
+		margin: auto;
+		background: #090b10;
+		border: 3px solid #676874;
+		border-bottom-width: 0;
+		border-radius: 1.9rem 1.9rem .35rem .35rem;
+		padding: 1rem .85rem 1.3rem;
+		box-shadow: 0 32px 50px -18px #3d261c66, inset 0 2px 2px #fff7;
+	}
+	.mac::before {
+		content: "";
+		position: absolute;
+		inset: 0 auto auto 50%;
+		transform: translateX(-50%);
+		width: 5.2rem;
+		height: .96rem;
+		border-radius: 0 0 .35rem .35rem;
+		background: radial-gradient(circle at center, #284064 1px, #141922 3px, #080a0e 4px);
+		z-index: 1;
+	}
+	.mac::after {
+		content: "";
+		position: absolute;
+		top: 100%;
+		left: -8%;
+		width: 116%;
+		height: 1.4rem;
+		background: linear-gradient(90deg, #5c5b62, #f8f6f7 1%, #a5a4aa 3%, #d2d3d8 40%, #79787e 41%, #a7a5aa 43% 57%, #79787e 59%, #d2d3d8 60%, #a5a4aa 97%, #f8f6f7 99%, #5c5b62);
+		box-shadow: inset 0 -7px 4px #19192688, 0 12px 12px -8px #11142788;
+		border-radius: 2px 2px 1.5rem 1.5rem;
+	}
+	figcaption { text-align: center; font-size: .86rem; color: #665348; margin-top: 3.2rem; }
+	@media (max-width: 72rem) {
+		.mac { width: 87%; }
+	}
+	@media (max-width: 51rem) {
+		.mac { padding: .5rem; border-radius: 1.25rem 1.25rem .25rem .25rem; width: 94%; }
+		.mac::before { height: .5rem; width: 3.4rem; }
+		.mac::after { left: -4%; width: 108%; height: .95rem; }
+		.views label { font-size: clamp(.74rem,2.9vw,.9rem); padding: 0 clamp(.32rem,1.7vw,.75rem); }
+		.views { padding: .18rem; }
+		.shot { border-radius: .65rem; }
+	}
+</style>

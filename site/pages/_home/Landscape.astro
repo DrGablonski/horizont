@@ -1,0 +1,165 @@
+---
+// Die Konturen bleiben bei jedem Build gleich. Die Zwischenpunkte brechen lange Grate.
+let seed = 1729;
+function noise() {
+	seed = (seed * 16807) % 2147483647;
+	return seed / 2147483647;
+}
+function ridge(points: number[][], size: number) {
+	const line: string[] = [];
+	function segment(x: number, y: number, u: number, v: number, amplitude: number) {
+		if (u - x < 5) {
+			line.push(`${Math.round(u)},${Math.round(v)}`);
+			return;
+		}
+		const mx = (x + u) / 2;
+		const my = (y + v) / 2 + (noise() - .5) * amplitude;
+		segment(x,y,mx,my,amplitude*.65);
+		segment(mx,my,u,v,amplitude*.65);
+	}
+	for (let i=1; i<points.length; i++) {
+		const [x,y] = points[i-1];
+		const [u,v] = points[i];
+		segment(x,y,u,v,size);
+	}
+	return `M0,${points[0][1]} ${line.join(" ")} V500 H0Z`;
+}
+const layers = [
+	ridge([[0,140],[186,93],[290,121],[362,88],[413,112],[494,84],[533,111],[566,106],[649,146],[729,128],[810,166],[903,135],[950,146],[1042,112],[1083,125],[1202,65],[1285,92],[1371,71],[1600,130]],24),
+	ridge([[0,85],[160,122],[268,91],[321,123],[355,117],[485,166],[609,125],[674,159],[701,155],[776,180],[835,173],[930,188],[995,150],[1093,157],[1153,116],[1220,137],[1360,112],[1600,142]],20),
+	ridge([[0,77],[86,19],[121,53],[159,41],[198,92],[235,78],[283,124],[352,144],[421,177],[531,169],[668,197],[776,217],[867,222],[976,196],[1051,170],[1191,161],[1336,76],[1371,85],[1450,29],[1493,57],[1528,39],[1600,81]],19),
+	ridge([[0,127],[148,150],[222,134],[243,146],[323,168],[406,202],[492,213],[584,211],[745,248],[946,230],[1100,202],[1265,169],[1315,126],[1388,166],[1500,111],[1600,74]],16),
+];
+const stars = Array.from({length: 192}, () => ({
+	x: (noise()*100).toFixed(2)+"%", y: (noise()*64).toFixed(2)+"%",
+	r: (.45+noise()**5*1.35).toFixed(2), opacity: (.25+noise()*.65).toFixed(2),
+}));
+const glints = Array.from({length: 85}, () => {
+	const depth = noise();
+	return { x: 800 + (noise()-.5)*(90+depth*400), y: 272+depth*190, w: 4+noise()*48 };
+});
+const trees = Array.from({length: 130}, (_, i) => {
+	const x = i * 4.1;
+	const height = (1-x/555)*(.25+noise()**3*1.05);
+	return `translate(${x.toFixed(1)} ${(212+Math.sin(x/54)*8+x*.27).toFixed(1)}) scale(${height.toFixed(2)})`;
+});
+---
+<horizont-sky aria-hidden="true">
+	<div class="light"></div>
+	<svg class="stars" width="100%" height="100%">
+		<defs><linearGradient id="tail"><stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+		{stars.map(({x,y,r,opacity})=><circle cx={x} cy={y} r={r} opacity={opacity} fill="#fffbed"/>)}
+		<svg x="73%" y="11%" width="17%" height="12%" viewBox="0 0 220 90">
+			<path d="M4 86 220 0 6 87Z" fill="url(#tail)"/><circle cx="5" cy="86" r="1.5" fill="#fff"/>
+		</svg>
+	</svg>
+	<div class="sun"></div>
+	<svg class="range" viewBox="0 0 1600 500" preserveAspectRatio="none">
+		<defs>
+			<linearGradient id="far" x2="0" y2="1"><stop stop-color="#c88a91"/><stop offset=".35" stop-color="#ffce9d"/></linearGradient>
+			<linearGradient id="violet" x2="0" y2="1"><stop stop-color="#775e89"/><stop offset=".41" stop-color="#e79d94"/></linearGradient>
+			<linearGradient id="peaks" x2="0" y2="1"><stop stop-color="#323769"/><stop offset=".56" stop-color="#a97a93"/></linearGradient>
+			<linearGradient id="near" x2="0" y2="1"><stop stop-color="#19244a"/><stop offset=".56" stop-color="#605982"/></linearGradient>
+			<linearGradient id="water" x2="0" y2="1"><stop stop-color="#ca91a2"/><stop offset="1" stop-color="#24305b"/></linearGradient>
+			<linearGradient id="shore" x2="0" y2="1"><stop stop-color="#182342"/><stop offset="1" stop-color="#070e22"/></linearGradient>
+			<radialGradient id="mist"><stop stop-color="#ffda92" stop-opacity=".85"/><stop offset="1" stop-color="#ffb28d" stop-opacity="0"/></radialGradient>
+			<clipPath id="snow"><path d={layers[2]}/></clipPath>
+			<path id="pine" d="M0 0-2-9-17-7-8-20-15-17-7-29-12-27-5-40-9-38-4-48-6-47 0-66 6-47 4-48 9-38 5-40 12-27 7-29 15-17 8-20 17-7 2-9 1 0Z"/>
+			<g id="forest">{trees.map(transform=><use href="#pine" transform={transform}/>)}</g>
+		</defs>
+		<path d={layers[0]} fill="url(#far)"/>
+		<path d={layers[1]} fill="url(#violet)"/>
+		<path d={layers[2]} fill="url(#peaks)"/>
+		<g clip-path="url(#snow)">
+			<path fill="#f3a292" d="M86 10 69 60 88 47 140 95 120 58 177 102 161 61 227 131 203 93 284 140 297 122 149 13ZM1450 13 1460 79 1439 55 1391 104 1407 77 1350 106 1334 93 1256 127 1360 29ZM1528 26 1504 84 1474 47Z"/>
+			<path fill="#ffdbbb" d="M86 13 73 44 87 36 123 67 114 44 161 74 159 56 194 82 176 25ZM1450 20 1453 49 1442 40 1418 63 1422 36 1388 77 1390 34Z"/>
+			<path fill="#171f4a" opacity=".48" d="M86 24 20 131 50 114 34 162 0 202V8ZM1453 36 1502 159 1472 136 1481 163 1440 117 1415 129Z"/>
+		</g>
+		<ellipse cx="800" cy="164" rx="576" ry="127" fill="url(#mist)"/>
+		<path d={layers[3]} fill="url(#near)"/>
+		<path fill="url(#water)" d="M0 263H1600V500H0Z"/>
+		<ellipse cx="800" cy="264" rx="275" ry="252" fill="url(#mist)"/>
+		<g fill="#ffdfa5">{glints.map(({x,y,w})=><rect x={Math.round(x-w/2)} y={Math.round(y)} width={Math.round(w)} height="1.4" opacity=".68"/>)}</g>
+		<path fill="#263259" d="M0 128 126 186 293 204 581 244 713 264 576 269Q510 274 554 279L606 288H0ZM1600 125 1420 201 1314 209 984 253 895 264 1074 268Q1125 270 1050 283L989 304H1600Z"/>
+		<g fill="#111b38">
+			<use href="#forest"/><use href="#forest" transform="translate(1600 -14) scale(-1 1)"/>
+			<path d="M0 196 160 241 300 274 484 330 705 357Q734 361 626 369Q510 379 819 418L1021 357Q1086 346 984 340L878 333Q868 327 1125 305L1600 186V500H0Z"/>
+		</g>
+		<path fill="url(#shore)" d="M0 240Q165 312 278 333T670 412L1020 396 1600 215V500H0Z"/>
+		<g fill="#080f21">
+			<use href="#forest" transform="translate(0 -105) scale(1.95)"/>
+			<use href="#forest" transform="translate(1600 -96) scale(-1.85 1.85)"/>
+			<path d="M0 271 230 356 421 391 698 452 881 454 1164 388 1388 349 1600 258V500H0Z"/>
+		</g>
+	</svg>
+	<div class="haze"></div>
+</horizont-sky>
+<style>
+	horizont-sky {
+		--rise: 0;
+		display: block;
+		position: sticky;
+		top: 0;
+		height: 100svh;
+		overflow: hidden;
+		pointer-events: none;
+		background: radial-gradient(ellipse 52% 25% at 50% 73%, #ffb585, transparent 90%),
+			linear-gradient(#050c21, #17295b 42%, #514978 56%, #f8927e 72%, #ffbd87);
+	}
+	.light, .stars, .haze { position: absolute; inset: 0; }
+	.light {
+		background: linear-gradient(#6fadd9, #c0dcf2 32%, #ffebca 62%, #ffc58d);
+		opacity: var(--rise);
+	}
+	.stars { opacity: calc(1 - var(--rise)*2); }
+	.sun {
+		position: absolute;
+		top: 76%;
+		left: 50%;
+		width: clamp(6rem, 17svh, 13rem);
+		aspect-ratio: 1;
+		border-radius: 50%;
+		background: linear-gradient(white, #ffeda3);
+		box-shadow: 0 0 3rem #fff09c, 0 0 8rem 3rem #ffad5caa, 0 0 14rem 5rem #ff924455;
+		transform: translate(-50%, calc(-50% - var(--rise)*48svh));
+	}
+	.range { position: absolute; width: 100%; bottom: -1px; height: 49%; transform: translateY(calc(var(--rise)*5%)); }
+	.haze { background: linear-gradient(transparent 28%, #ffc57d42 65%, #fff8f0 100%); opacity: var(--rise); }
+	@media(max-aspect-ratio: 1/1) {
+		.range { width: 150%; left: -25%; height: 42%; }
+		.sun { top: 79%; width: 23vw; }
+	}
+</style>
+<script>
+	class HorizontSky extends HTMLElement {
+		private frame = 0;
+		private motion = matchMedia("(prefers-reduced-motion: reduce)");
+		private update = () => {
+			if (this.frame) return;
+			this.frame = requestAnimationFrame(() => {
+				this.frame = 0;
+				const scene = this.parentElement!;
+				const { top, height } = scene.getBoundingClientRect();
+				const progress = Math.max(0, Math.min(1, -top / Math.max(1, height - this.offsetHeight)));
+				const rise = this.motion.matches ? 0 : progress;
+				this.style.setProperty("--rise", rise.toFixed(3));
+				scene.style.setProperty("--fade", this.motion.matches ? "1" : String(Math.max(0, 1 - rise*4)));
+				scene.style.setProperty("--active", rise > .25 ? "none" : "auto");
+			});
+		};
+		connectedCallback() {
+			this.update();
+			window.addEventListener("scroll", this.update, {passive:true});
+			window.addEventListener("resize", this.update);
+			this.motion.addEventListener("change", this.update);
+		}
+		disconnectedCallback() {
+			cancelAnimationFrame(this.frame);
+			this.frame = 0;
+			window.removeEventListener("scroll", this.update);
+			window.removeEventListener("resize", this.update);
+			this.motion.removeEventListener("change", this.update);
+		}
+	}
+	if (!customElements.get("horizont-sky")) customElements.define("horizont-sky", HorizontSky);
+</script>

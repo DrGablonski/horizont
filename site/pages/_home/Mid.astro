@@ -1,446 +1,119 @@
 ---
-// „Ein Blick in Horizont“: drei Tabs (nur CSS, Radio-Inputs) mit gezeichnetem App-Fenster.
+import Icon from "./Icon.astro";
+import MacGallery from "./MacGallery.astro";
+import Focus from "./Focus.astro";
+import Tablet from "./Tablet.astro";
 const { base } = Astro.props;
-
-const vergangen = [
-	{ zeit: "08:00", titel: "Laufen", farbe: "#8FC79A" },
-	{ zeit: "10:30", titel: "Zahnarzt", farbe: "#E8975A" },
-];
-const kommend = [
-	{ zeit: "15:00", titel: "Team-Call", ort: "Arbeit", farbe: "#7FA7E0" },
-	{ zeit: "19:30", titel: "Abendessen mit Lea", ort: "Privat", farbe: "#E8975A" },
-	{ zeit: "Mo 09:00", titel: "Steuerberater", ort: "Privat", farbe: "#E8975A" },
-];
-const verbindungen = [
-	{ name: "Radicale · Zuhause", haupt: true, kalender: 3 },
-	{ name: "iCloud", haupt: false, kalender: 2 },
-	{ name: "Fastmail", haupt: false, kalender: 1 },
-];
-const kalender = [
-	{ name: "Privat", farbe: "#E8975A" },
-	{ name: "Arbeit", farbe: "#7FA7E0" },
-	{ name: "Sport", farbe: "#8FC79A" },
-	{ name: "Familie", farbe: "#C9A0DC" },
-];
 ---
-
-<section class="mid" id="funktionen">
+<section id="vorschau">
 	<div class="wrap">
-		<input class="sr" type="radio" name="hz-tab" id="hz-t1" checked />
-		<input class="sr" type="radio" name="hz-tab" id="hz-t2" />
-		<input class="sr" type="radio" name="hz-tab" id="hz-t3" />
-
-		<div class="copy">
-			<h2>Ein Blick in Horizont</h2>
-			<div class="tabs">
-				<label for="hz-t1" class="tab t1">
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16" /><circle cx="12" cy="12" r="3" /></svg>
-					Timeline
-				</label>
-				<label for="hz-t2" class="tab t2">
-					<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
-					Kalender
-				</label>
-				<label for="hz-t3" class="tab t3">
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18.5V7a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 19 7v6.5a2.5 2.5 0 0 1-2.5 2.5H9z" /></svg>
-					Assistent
-				</label>
-			</div>
-			<p class="desc d1">Vergangenes, Heute und Kommendes in einer Ansicht. Erledigtes tritt zurück, das Jetzt steht vorn.</p>
-			<p class="desc d2">Verbinde Radicale, Baïkal, Nextcloud, iCloud oder Fastmail per CalDAV. Deine Termine bleiben, wo sie sind.</p>
-			<p class="desc d3">Über den MCP-Server liest und plant dein KI-Assistent Termine – mit deinem eigenen API-Token.</p>
-			<a class="more" href={`${base}/docs/start/was-ist-horizont`}>Mehr über Horizont <span aria-hidden="true">→</span></a>
+		<div class="lead">
+			<small>Horizont für Mac</small>
+			<h2>Dein Tag <em>im Blick.</em></h2>
+			<p>Heute, morgen und übermorgen stehen im Mittelpunkt. Im Archiv findest du vergangene Termine, in den Workflows deinen nächsten Schritt.</p>
+			<a href={`${base}/docs/start/was-ist-horizont`}>So funktioniert die Zeitachse <Icon name="arrow"/></a>
 		</div>
-
-		<div class="window" role="img" aria-label="Darstellung der Horizont-App">
-			<!-- Timeline -->
-			<div class="pane p1">
-				<div class="bar"><span class="bar-title">Heute</span><span class="bar-sub">Sa, 20. Dez.</span></div>
-				<ul class="tl">
-					{vergangen.map((t) => (
-						<li class="ev past"><span class="time">{t.zeit}</span><span class="dot" style={`--c:${t.farbe}`}></span><span class="name">{t.titel}</span></li>
-					))}
-					<li class="now"><span class="time">14:12</span><span class="now-line"></span><span class="now-label">Jetzt</span></li>
-					{kommend.map((t) => (
-						<li class="ev"><span class="time">{t.zeit}</span><span class="dot" style={`--c:${t.farbe}`}></span><span class="name">{t.titel}</span><span class="meta">{t.ort}</span></li>
-					))}
-				</ul>
+		<MacGallery base={base}/>
+		<article id="funktionen">
+			<div class="copy">
+				<small>Fokus auf dem iPhone</small>
+				<h3>Ein Schritt <em>nach dem anderen.</em></h3>
+				<p>Mach aus einer Checkliste einen Workflow. Der Fokusmodus zeigt dir nur den aktuellen Schritt. Hake die Vorbereitungen für die Morgenwanderung ab.</p>
+				<a href={`${base}/docs/apps/ios`}>iPhone-App einrichten <Icon name="arrow"/></a>
 			</div>
-
-			<!-- Kalender -->
-			<div class="pane p2">
-				<div class="bar"><span class="bar-title">CalDAV-Verbindungen</span></div>
-				<ul class="conn">
-					{verbindungen.map((v) => (
-						<li>
-							<span class="status"></span>
-							<span class="name">{v.name}</span>
-							{v.haupt && <span class="badge">Haupt</span>}
-							<span class="meta">{v.kalender} Kalender · verbunden</span>
-						</li>
-					))}
-				</ul>
-				<div class="cal-head">Kalender</div>
-				<ul class="cals">
-					{kalender.map((k) => (
-						<li><span class="sw" style={`--c:${k.farbe}`}></span>{k.name}</li>
-					))}
-				</ul>
+			<div class="phone-stage"><Focus/></div>
+		</article>
+		<article class="tablet">
+			<div class="copy">
+				<small>Kalendersuche auf dem iPad</small>
+				<h3>Wann war <em>das noch?</em></h3>
+				<p>Finde einen Termin wieder, auch wenn du das Datum vergessen hast. Such in der Beispielwoche nach „Bouldern“ oder „Lea“.</p>
+				<a href={`${base}/docs/apps/ios`}>iPad-App einrichten <Icon name="arrow"/></a>
 			</div>
-
-			<!-- Assistent -->
-			<div class="pane p3">
-				<div class="bar"><span class="bar-title">Assistent</span><span class="bar-sub">über MCP</span></div>
-				<div class="chat">
-					<p class="msg me">Hab ich Freitag Abend Zeit?</p>
-					<p class="msg ai">Ja, ab 18 Uhr ist frei. Soll ich „Kino mit Jonas“ um 20:00 eintragen?</p>
-					<p class="msg me">Ja, bitte.</p>
-					<p class="done"><span class="check" aria-hidden="true">✓</span> Termin angelegt · Privat</p>
+			<Tablet/>
+		</article>
+		<div class="panels">
+			<div>
+				<div class="visual chat" aria-label="Beispiel für einen Chat mit einem KI-Assistenten">
+					<div class="bubble">Wann habe ich am Freitag Zeit zum Bouldern?</div>
+					<div class="reply"><Icon name="spark"/> Ab 17 Uhr ist dein Nachmittag frei.</div>
+					<div class="bubble">Trag mir 17:30 Uhr ein.</div>
+					<div class="reply"><Icon name="check"/> Bouldern · Fr, 17:30 Uhr</div>
 				</div>
-				<div class="input">Nachricht…</div>
+				<h4>Frag deinen Kalender.</h4>
+				<p>Verbinde deinen KI-Assistenten über den optionalen MCP-Server. Er kann freie Zeiten finden, Termine eintragen und Aufgaben abhaken.</p>
+				<a href={`${base}/docs/integration/mcp`}>MCP einrichten <Icon name="arrow"/></a>
+			</div>
+			<div>
+				<div class="visual stack" aria-hidden="true">
+					<div class="layers">
+						<div></div><div></div><div><Icon name="calendar" size={76}/></div>
+					</div>
+				</div>
+				<h4>Deine Kalender bleiben bei dir.</h4>
+				<p>Verbinde mehrere Konten über CalDAV. Termine und Aufgaben bleiben bei iCloud, Nextcloud, Fastmail oder auf deinem eigenen CalDAV-Server.</p>
+				<a href={`${base}/docs/integration/caldav`}>Kalender verbinden <Icon name="arrow"/></a>
 			</div>
 		</div>
 	</div>
 </section>
-
 <style>
-	.mid {
-		background: #07080c;
-		color: #f4f1ec;
-		padding-block: clamp(5rem, 10vw, 8rem);
-	}
-	.wrap {
-		width: min(100% - 2.5rem, 67rem);
-		margin-inline: auto;
+	section { background: #fff8f0; color: #152341; padding: 4rem 1.25rem clamp(5rem,10vw,10rem); }
+	.wrap { max-width: 70rem; margin: auto; }
+	.lead { max-width: 39rem; text-align: center; margin: 0 auto 3.5rem; }
+	small { display: block; color: #984e2d; font-weight: 650; margin-bottom: 1.2rem; font-size: .96rem; }
+	h2, h3, h4 { font-family: var(--blume-font-display); letter-spacing: -.055em; line-height: 1.06; margin: 0; font-weight: 800; }
+	h2 { font-size: clamp(2.6rem, 5.5vw, 5.2rem); }
+	em { font: italic 1.08em/1.05 Georgia, serif; color: #984e2d; }
+	h3 { font-size: clamp(2.55rem,4.6vw,4.4rem); }
+	h3 em { display: block; }
+	h4 { font-size: clamp(1.7rem, 2.45vw, 2.2rem); font-weight: 700; text-wrap: balance; }
+	p { color: #46526a; margin: 1.2rem 0; font-size: 1.1rem; line-height: 1.65; text-wrap: pretty; }
+	a { display: inline-flex; gap: .55rem; align-items: center; color: #893e18; text-decoration: none; font-weight: 650; }
+	a:hover { text-decoration: underline; text-underline-offset: .25em; }
+	article, .panels { display: grid; align-items: center; gap: clamp(2rem,6vw,6rem); margin-top: clamp(5rem, 11vw, 11rem); scroll-margin-top: 4rem; }
+	article { grid-template-columns: 1.2fr 1fr; }
+	.copy { max-width: 29rem; }
+	.phone-stage {
+		grid-area: 1/1;
 		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
-		gap: 3rem;
-		align-items: center;
+		justify-items: center;
+		min-width: 0;
+		background: radial-gradient(ellipse closest-side, #eea47a80, transparent);
 	}
-	.sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-		white-space: nowrap;
-	}
-
-	h2 {
-		margin: 0;
-		font-family: var(--blume-font-display);
-		font-weight: 700;
-		font-size: clamp(2.25rem, 4.5vw, 3.5rem);
-		line-height: 1.05;
-		letter-spacing: -0.05em;
-		color: #f4f1ec;
-	}
-
-	.tabs {
-		display: flex;
-		gap: 1.5rem;
-		margin-top: 2rem;
-		border-bottom: 1px solid rgb(255 255 255 / 0.08);
-	}
-	.tab {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45rem;
-		padding-bottom: 0.75rem;
-		margin-bottom: -1px;
-		border-bottom: 2px solid transparent;
-		color: rgb(244 241 236 / 0.62);
-		font-weight: 600;
-		cursor: pointer;
-		transition: color 0.15s ease;
-	}
-	.tab:hover {
-		color: #f4f1ec;
-	}
-	.tab svg {
-		width: 1.1rem;
-		height: 1.1rem;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.8;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
-	#hz-t1:checked ~ .copy .t1,
-	#hz-t2:checked ~ .copy .t2,
-	#hz-t3:checked ~ .copy .t3 {
-		color: #e8975a;
-		border-bottom-color: #e8975a;
-	}
-	#hz-t1:focus-visible ~ .copy .t1,
-	#hz-t2:focus-visible ~ .copy .t2,
-	#hz-t3:focus-visible ~ .copy .t3 {
-		outline: 2px solid #e8975a;
-		outline-offset: 4px;
-		border-radius: 0.25rem;
-	}
-
-	.desc {
-		display: none;
-		margin: 1.5rem 0 0;
-		max-width: 24rem;
-		font-size: 1.125rem;
-		line-height: 1.6;
-		color: rgb(244 241 236 / 0.62);
-	}
-	#hz-t1:checked ~ .copy .d1,
-	#hz-t2:checked ~ .copy .d2,
-	#hz-t3:checked ~ .copy .d3 {
-		display: block;
-	}
-	.more {
-		display: inline-block;
-		margin-top: 1.5rem;
-		color: #e8975a;
-		font-weight: 600;
-		text-decoration: none;
-	}
-	.more:hover {
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-	}
-
-	/* App-Fenster */
-	.window {
-		position: relative;
-		min-height: 24rem;
-		border-radius: 1rem;
-		background: #111318;
-		border: 1px solid rgb(255 255 255 / 0.08);
-		box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.8);
-		font-family: system-ui, sans-serif;
-		font-size: 0.95rem;
-		overflow: hidden;
-	}
-	.pane {
-		display: none;
-		min-height: 24rem;
-		flex-direction: column;
-	}
-	#hz-t1:checked ~ .window .p1,
-	#hz-t2:checked ~ .window .p2,
-	#hz-t3:checked ~ .window .p3 {
-		display: flex;
-	}
-	.bar {
-		display: flex;
-		align-items: baseline;
-		gap: 0.6rem;
-		padding: 1rem 1.5rem;
-		border-bottom: 1px solid rgb(255 255 255 / 0.07);
-	}
-	.bar-title {
-		font-weight: 700;
-	}
-	.bar-sub {
-		color: rgb(244 241 236 / 0.5);
-		font-size: 0.85rem;
-	}
-	ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-
-	/* Timeline */
-	.tl {
-		padding: 1rem 1.5rem 1.5rem;
-	}
-	.tl li {
-		display: flex;
-		align-items: center;
-		gap: 0.85rem;
-		padding: 0.7rem 0;
-	}
-	.time {
-		width: 4.75rem;
-		flex: none;
-		color: rgb(244 241 236 / 0.55);
-		font-variant-numeric: tabular-nums;
-		font-size: 0.85rem;
-	}
-	.dot {
-		width: 0.6rem;
-		height: 0.6rem;
-		border-radius: 50%;
-		background: var(--c);
-		flex: none;
-	}
-	.name {
-		font-weight: 500;
-	}
-	.meta {
-		margin-left: auto;
-		color: rgb(244 241 236 / 0.45);
-		font-size: 0.82rem;
-	}
-	.ev.past {
-		opacity: 0.4;
-	}
-	.ev.past .name {
-		text-decoration: line-through;
-		text-decoration-color: rgb(244 241 236 / 0.35);
-	}
-	.now .time {
-		color: #e8975a;
-		font-weight: 700;
-	}
-	.now-line {
-		flex: 1;
-		height: 2px;
-		background: #e8975a;
-		border-radius: 2px;
-		position: relative;
-	}
-	.now-line::before {
-		content: "";
-		position: absolute;
-		left: -0.3rem;
-		top: 50%;
-		width: 0.6rem;
-		height: 0.6rem;
-		border-radius: 50%;
-		background: #e8975a;
-		transform: translateY(-50%);
-	}
-	.now-label {
-		color: #e8975a;
-		font-weight: 700;
-		font-size: 0.85rem;
-	}
-
-	/* Kalender */
-	.conn {
-		padding: 0.75rem 1.5rem 0.5rem;
-	}
-	.conn li {
-		display: flex;
-		align-items: center;
-		gap: 0.7rem;
-		padding: 0.8rem 0;
-		border-bottom: 1px solid rgb(255 255 255 / 0.06);
-	}
-	.status {
-		width: 0.5rem;
-		height: 0.5rem;
-		border-radius: 50%;
-		background: #8fc79a;
-		flex: none;
-	}
-	.badge {
-		padding: 0.15rem 0.5rem;
-		border-radius: 999px;
-		background: rgb(232 151 90 / 0.16);
-		color: #e8975a;
-		font-size: 0.75rem;
-		font-weight: 600;
-	}
-	.cal-head {
-		padding: 1rem 1.5rem 0.25rem;
-		color: rgb(244 241 236 / 0.5);
-		font-size: 0.82rem;
-		font-weight: 600;
-	}
-	.cals {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.5rem;
-		padding: 0.5rem 1.5rem 1.5rem;
-	}
-	.cals li {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		padding: 0.6rem 0.75rem;
-		border-radius: 0.6rem;
-		background: #181b22;
-	}
-	.sw {
-		width: 0.75rem;
-		height: 0.75rem;
-		border-radius: 0.25rem;
-		background: var(--c);
-	}
-
-	/* Assistent */
-	.chat {
-		flex: 1;
+	.tablet { grid-template-columns: 1fr 1.45fr; }
+	.panels { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; }
+	.visual {
+		border-radius: 1.65rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.7rem;
-		padding: 1.25rem 1.5rem;
+		align-items: center;
+		justify-content: center;
+		min-height: 23rem;
+		padding: 1.25rem;
+		margin-bottom: 1.8rem;
+		color: white;
 	}
-	.msg {
-		margin: 0;
-		max-width: 80%;
-		padding: 0.65rem 0.9rem;
-		border-radius: 0.9rem;
-		line-height: 1.45;
+	.chat { gap: 1rem; padding-inline: clamp(1.25rem,3vw,3rem); background: radial-gradient(ellipse at 100% 0, #354f87, transparent 75%), linear-gradient(140deg,#1d2841,#12172b); }
+	.bubble, .reply { padding: .85rem 1.05rem; max-width: 86%; font-size: .96rem; line-height: 1.4; box-shadow: 0 8px 18px #02061b25; }
+	.bubble { background: #3564c3; align-self: flex-end; border-radius: 1.3rem 1.3rem .3rem 1.3rem; }
+	.reply { display: flex; align-items: center; gap: .6rem; background: #ffffff10; border: 1px solid #fff2; align-self: flex-start; border-radius: 1.3rem 1.3rem 1.3rem .3rem; }
+	.reply :global(svg) { flex-shrink: 0; color: #ffd19f; }
+	.reply:last-child :global(svg) { color: #83f6c4; }
+	.stack { background: radial-gradient(ellipse at bottom, #ffc89c, #be7783 44%, #28345d 93%); }
+	.layers { position: relative; width: 10rem; height: 10rem; transform: rotateX(56deg) rotateZ(-42deg); transform-style: preserve-3d; }
+	.layers div {
+		position: absolute; inset: 0; border-radius: 2rem; border: 2px solid #fff9;
+		background: linear-gradient(140deg,#495c91,#141d36);
+		transform: translateZ(-64px); box-shadow: -4px 5px #0f172e, -20px 24px 40px #1e132c66;
 	}
-	.msg.me {
-		align-self: flex-end;
-		background: #e8975a;
-		color: #16181d;
-		border-bottom-right-radius: 0.3rem;
-	}
-	.msg.ai {
-		align-self: flex-start;
-		background: #181b22;
-		border-bottom-left-radius: 0.3rem;
-	}
-	.done {
-		margin: 0.25rem 0 0;
-		align-self: center;
-		color: rgb(244 241 236 / 0.55);
-		font-size: 0.82rem;
-	}
-	.check {
-		color: #8fc79a;
-	}
-	.input {
-		margin: 0 1.25rem 1.25rem;
-		padding: 0.75rem 1rem;
-		border-radius: 0.75rem;
-		background: #181b22;
-		color: rgb(244 241 236 / 0.4);
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		.pane {
-			animation: fade 0.25s ease;
-		}
-		@keyframes fade {
-			from {
-				opacity: 0;
-				transform: translateY(4px);
-			}
-		}
-	}
-
-	@media (max-width: 52rem) {
-		.wrap {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
-	@media (max-width: 30rem) {
-		.tabs {
-			gap: 1rem;
-		}
-		.meta {
-			display: none;
-		}
-		.bar,
-		.tl,
-		.conn,
-		.cals,
-		.chat {
-			padding-inline: 1rem;
-		}
+	.layers div:nth-child(2) { transform: none; background: linear-gradient(145deg,#96bdfb,#5871b8); }
+	.layers div:last-child { transform: translateZ(64px); display: grid; place-items: center; background: linear-gradient(130deg,#ffe4b9,#f69372); color: #582732; }
+	@media(max-width: 54rem) {
+		.wrap { max-width: 39rem; }
+		article, .tablet, .panels { grid-template-columns: minmax(0,1fr); gap: 3rem; }
+		.phone-stage { grid-area: auto; }
+		.copy { margin: auto; text-align: center; }
+		.visual { min-height: 21rem; }
 	}
 </style>
