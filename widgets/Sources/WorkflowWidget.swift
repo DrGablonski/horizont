@@ -230,9 +230,11 @@ struct WorkflowAccessoryView: View {
 		let accent = WidgetFarben(accent: entry.accent, scheme: scheme).accent
 		let fortschritt = flow.map(workflowFortschritt) ?? 0
 		ZStack {
+			// Die Linie bleibt im Rahmen, sonst schneidet das System sie an.
 			Circle()
-				.stroke(Color.primary.opacity(0.25), lineWidth: 3)
+				.strokeBorder(Color.primary.opacity(0.25), lineWidth: 3)
 			Circle()
+				.inset(by: 1.5)
 				.trim(from: 0, to: fortschritt)
 				.stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
 				.rotationEffect(.degrees(-90))

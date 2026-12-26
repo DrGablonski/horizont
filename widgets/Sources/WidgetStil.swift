@@ -216,6 +216,9 @@ struct WidgetZeile: View {
 				Text(HorizontZeit.zeitText(item))
 					.font(.system(size: 10).monospacedDigit())
 					.foregroundStyle(item.allDay ? farben.textTertiary : farben.textSecondary)
+					// „ganztägig“ ist etwas breiter als die Spalte.
+					.lineLimit(1)
+					.minimumScaleFactor(0.8)
 					.frame(width: 42, alignment: .leading)
 			}
 			Text(item.summary)

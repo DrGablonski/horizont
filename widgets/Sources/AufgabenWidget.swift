@@ -38,8 +38,7 @@ struct CompleteTaskIntent: AppIntent {
 private func aufgabenMaxZeilen(_ family: WidgetFamily) -> Int {
 	switch family {
 	case .systemLarge: return 7
-	case .systemMedium: return 3
-	default: return 3
+	default: return 2
 	}
 }
 

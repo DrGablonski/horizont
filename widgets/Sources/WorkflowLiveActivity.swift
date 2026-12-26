@@ -155,9 +155,11 @@ fileprivate struct WorkflowLiveProgressRing: View {
 
 	var body: some View {
 		ZStack {
+			// Die Linie bleibt im Rahmen, sonst schneidet das System sie an.
 			Circle()
-				.stroke(WorkflowLiveColor.segmentOpen, lineWidth: 3)
+				.strokeBorder(WorkflowLiveColor.segmentOpen, lineWidth: 3)
 			Circle()
+				.inset(by: 1.5)
 				.trim(from: 0, to: fraction)
 				.stroke(WorkflowLiveColor.accent(state),
 						style: StrokeStyle(lineWidth: 3, lineCap: .round))
