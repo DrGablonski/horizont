@@ -1,31 +1,73 @@
 import AppKit
 import SwiftUI
 
-/// Bewegt die Startseite zwischen Vergangenheit (0), Jetzt (1) und Zukunft (2).
+/// Weg der Landschaft. Alle Bereiche teilen ihn, damit sie beim Wechsel stehen bleibt.
+@MainActor
+@Observable
+final class LandscapeTravel {
+	fileprivate(set) var distance = 0.0
+}
+
+/// Bewegt eine Ansicht zwischen nebeneinanderliegenden Seiten: den Zeiträumen der
+/// Startseite, Monaten oder Wochen im Kalender und den Workflows.
 /// Beim Scrollen hängt die Stelle am Finger, danach federt sie auf ein Ziel ein.
 @MainActor
 @Observable
 final class PeriodPager {
-	static let last = 2
+	/// Aktuelle Stelle, während der Bewegung auch zwischen zwei Seiten.
+	private(set) var position: Double
+	/// Seite, die gilt oder gerade angesteuert wird.
+	private(set) var goal: Int
+	/// Seiten, die gerade zu sehen sind. Ändert sich nur an den Übergängen.
+	private(set) var visible: ClosedRange<Int>
 
-	/// Aktuelle Stelle, während der Bewegung auch zwischen zwei Zeiträumen.
-	private(set) var position: Double = 1
-	/// Zeitraum, der gilt oder gerade angesteuert wird.
-	private(set) var goal = 1
-	/// Zeiträume, die gerade zu sehen sind. Ändert sich nur an den Übergängen.
-	private(set) var visible = 1...1
-
+	/// Erste und letzte Seite. Ohne Angabe geht es in beide Richtungen weiter.
+	@ObservationIgnored var limits: (() -> ClosedRange<Int>)?
+	/// Meldet, um wie viele Seiten geblättert wurde.
+	@ObservationIgnored var onTurn: ((Int) -> Void)?
+	@ObservationIgnored private let travel: LandscapeTravel
+	/// Bei einem Sprung über mehrere Seiten erscheint nur das Ziel.
+	@ObservationIgnored private var jumping = false
 	@ObservationIgnored private var velocity = 0.0
 	@ObservationIgnored private var lastFrame: CFTimeInterval = 0
 	@ObservationIgnored private var link: CADisplayLink?
 	/// Ansicht, die den Bildtakt liefert. Ohne sie wird sofort gewechselt.
 	@ObservationIgnored weak var host: NSView?
 
+	init(start: Int, travel: LandscapeTravel) {
+		position = Double(start)
+		goal = start
+		visible = start...start
+		self.travel = travel
+	}
+
+	var range: ClosedRange<Int> { limits?() ?? (goal - 1000)...(goal + 1000) }
+
 	func go(to index: Int, push: Double = 0) {
-		goal = min(max(index, 0), Self.last)
+		let range = range
+		let next = min(max(index, range.lowerBound), range.upperBound)
+		let turned = next - goal
+		goal = next
+		if turned != 0 { onTurn?(turned) }
+		travelToGoal(push: push)
+	}
+
+	/// Sprung zu einer Seite, die der Aufrufer schon als neue Seite gesetzt hat.
+	func jump(by pages: Int) {
+		guard pages != 0 else { return }
+		stop()
+		goal += pages
+		if abs(pages) > 1 {
+			jumping = true
+			move(to: Double(goal) - (pages > 0 ? 0.9 : -0.9), travelling: false)
+		}
+		travelToGoal(push: 0)
+	}
+
+	private func travelToGoal(push: Double) {
 		guard let host, let window = host.window, window.occlusionState.contains(.visible) else {
 			stop()
-			move(to: Double(goal))
+			move(to: Double(goal), travelling: false)
 			return
 		}
 		if push != 0 { velocity = push }
@@ -39,13 +81,15 @@ final class PeriodPager {
 	/// Folgt dem Finger, an den Enden mit kleinem Spielraum.
 	func drag(to value: Double) {
 		stop()
-		move(to: min(max(value, -0.07), Double(Self.last) + 0.07))
+		let range = range
+		move(to: min(max(value, Double(range.lowerBound) - 0.07), Double(range.upperBound) + 0.07))
 	}
 
 	func stop() {
 		link?.invalidate()
 		link = nil
 		velocity = 0
+		jumping = false
 	}
 
 	@objc private func step() {
@@ -64,10 +108,12 @@ final class PeriodPager {
 		}
 	}
 
-	private func move(to value: Double) {
+	private func move(to value: Double, travelling: Bool = true) {
+		if travelling { travel.distance += value - position }
 		position = value
-		let bounded = min(max(value, 0), Double(Self.last))
-		let range = Int(bounded.rounded(.down))...Int(bounded.rounded(.up))
+		let limits = self.range
+		let bounded = min(max(value, Double(limits.lowerBound)), Double(limits.upperBound))
+		let range = jumping ? goal...goal : Int(bounded.rounded(.down))...Int(bounded.rounded(.up))
 		if range != visible { visible = range }
 	}
 }
@@ -94,7 +140,7 @@ private struct PeriodFlight: ViewModifier {
 	}
 }
 
-/// Überschrift eines Zeitraums, kommt klein herein und wächst auf volle Größe.
+/// Überschrift einer Seite, kommt klein herein und wächst auf volle Größe.
 private struct PeriodTitleFlight: ViewModifier {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	let pager: PeriodPager
@@ -138,14 +184,36 @@ extension View {
 
 /// Maße der Listen. Passt nicht alles hinein, scrollt zuerst sie.
 struct PeriodListMetrics: Equatable {
-	/// Lage der Liste in der Startseite.
+	/// Lage der Liste in der Ansicht.
 	var frame: CGRect = .zero
-	/// Lage des Inhalts je Zeitraum, bewegt sich beim Scrollen.
+	/// Lage des Inhalts je Seite, bewegt sich beim Scrollen.
 	var contents: [Int: CGRect] = [:]
+	/// Feststehende Liste neben den Seiten samt ihrem Inhalt.
+	var sideFrame: CGRect = .zero
+	var sideContent: CGRect = .zero
 
-	func hasRoom(_ direction: Double, in period: Int) -> Bool {
-		guard let content = contents[period] else { return false }
-		return direction > 0 ? content.maxY > frame.maxY + 1 : content.minY < frame.minY - 1
+	/// `true`: An dieser Stelle liegt eine Liste, die in diese Richtung noch scrollen kann.
+	func scrolls(_ direction: Double, at point: CGPoint, page: Int) -> Bool {
+		if sideFrame.contains(point) { return Self.hasRoom(direction, sideContent, in: sideFrame) }
+		guard frame.contains(point), let content = contents[page] else { return false }
+		return Self.hasRoom(direction, content, in: frame)
+	}
+
+	private static func hasRoom(_ direction: Double, _ content: CGRect, in frame: CGRect) -> Bool {
+		direction > 0 ? content.maxY > frame.maxY + 1 : content.minY < frame.minY - 1
+	}
+}
+
+extension View {
+	/// Meldet die Lage der Ansicht im benannten Koordinatenraum.
+	func onFrame(in space: String, _ update: @escaping (CGRect) -> Void) -> some View {
+		background {
+			GeometryReader { geometry in
+				Color.clear.onChange(of: geometry.frame(in: .named(space)), initial: true) { _, frame in
+					update(frame)
+				}
+			}
+		}
 	}
 }
 
@@ -255,7 +323,7 @@ final class PeriodScrollView: NSView {
 		let sideways = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
 		let delta = -Double(sideways ? event.scrollingDeltaX : event.scrollingDeltaY)
 		if case .undecided = gesture, delta != 0 {
-			gesture = !sideways && metrics.frame.contains(point) && metrics.hasRoom(delta, in: pager.goal)
+			gesture = !sideways && metrics.scrolls(delta, at: point, page: pager.goal)
 				? .list : .turning(from: pager.goal)
 		}
 		switch gesture {
@@ -266,7 +334,7 @@ final class PeriodScrollView: NSView {
 			let next = min(max(pager.position + delta / 520, origin - 1), origin + 1)
 			pager.drag(to: next)
 			let target = start + (next > origin ? 1 : -1)
-			if abs(next - origin) > 0.4, (0...PeriodPager.last).contains(target) {
+			if abs(next - origin) > 0.4, pager.range.contains(target) {
 				gesture = .finished
 				pager.go(to: target, push: next > origin ? 2 : -2)
 			}
@@ -281,7 +349,7 @@ final class PeriodScrollView: NSView {
 		guard delta != 0 else { return true }
 		let pause = event.timestamp - lastWheel
 		lastWheel = event.timestamp
-		if !sideways, metrics.frame.contains(point), metrics.hasRoom(delta, in: pager.goal) {
+		if !sideways, metrics.scrolls(delta, at: point, page: pager.goal) {
 			// Am Ende der Liste erst nach kurzer Pause weiterblättern.
 			lastTurn = event.timestamp
 			wheelSum = 0

@@ -1,7 +1,7 @@
 import HorizontKit
 import SwiftUI
 
-/// Eingabezeile der Startseite. Ohne Uhrzeit entsteht eine Aufgabe, mit Uhrzeit
+/// Eingabezeile von Startseite und Kalender. Ohne Uhrzeit entsteht eine Aufgabe, mit Uhrzeit
 /// ein Termin. Alles Weitere (Ort, Serie, anderer Kalender) steht im Editor.
 struct EntryComposer: View {
 	@Environment(AppStore.self) private var store
@@ -9,7 +9,8 @@ struct EntryComposer: View {
 	@FocusState private var focused: Bool
 
 	@State private var text = ""
-	/// Ohne eigene Auswahl gilt heute, auch wenn das Fenster über Mitternacht offen bleibt.
+	/// Ohne eigene Auswahl gilt der gewählte Kalendertag, sonst heute, auch wenn
+	/// das Fenster über Mitternacht offen bleibt.
 	@State private var pickedDay: Date?
 	@State private var undated = false
 	@State private var time: Date?
@@ -19,7 +20,8 @@ struct EntryComposer: View {
 
 	private var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 	private var isTask: Bool { time == nil }
-	private var day: Date? { undated ? nil : pickedDay ?? Calendar.current.startOfDay(for: .now) }
+	private var standardDay: Date { Calendar.current.startOfDay(for: nav.targetDay) }
+	private var day: Date? { undated ? nil : pickedDay ?? standardDay }
 
 	var body: some View {
 		HStack(spacing: DS.Space.md) {
@@ -45,16 +47,11 @@ struct EntryComposer: View {
 			timeButton
 		}
 		.buttonStyle(.plain)
-		.padding(.horizontal, DS.Space.lg)
-		.frame(height: 44)
-		.background(DS.fillSubtle, in: shape)
-		.overlay(shape.strokeBorder(focused ? DS.accent : DS.borderStrong))
-		.contentShape(shape)
+		.composerField(focused: focused)
 		.onTapGesture { focused = true }
+		// Ein Klick auf einen anderen Kalendertag gilt auch hier.
+		.onChange(of: nav.date) { pick(nil) }
 	}
-
-	/// Capsule zeichnet mit Kontur an den Enden kleine Striche.
-	private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .circular) }
 
 	private var dayButton: some View {
 		Button {
@@ -69,7 +66,7 @@ struct EntryComposer: View {
 				DatePicker("Datum", selection: Binding(get: { day ?? .now }, set: { pick($0) }), displayedComponents: .date)
 					.datePickerStyle(.graphical)
 					.labelsHidden()
-				Button(undated ? "Heute" : "Ohne Datum") {
+				Button(undated ? Self.dayLabel(standardDay) : "Ohne Datum") {
 					if undated {
 						pick(nil)
 					} else {
@@ -107,7 +104,7 @@ struct EntryComposer: View {
 		}
 	}
 
-	/// `nil` steht für heute.
+	/// `nil` steht für den vorgegebenen Tag.
 	private func pick(_ day: Date?) {
 		pickedDay = day
 		undated = false
@@ -177,18 +174,21 @@ struct EntryComposer: View {
 				store.actionError = failure
 			} else {
 				reset()
-				// Außerhalb von „Jetzt“ wäre der neue Eintrag nicht zu sehen.
-				// Aufgaben ohne Datum stehen dort bei heute.
-				let today = Calendar.current.startOfDay(for: .now)
 				let savedDay = isTask ? dueDay : moment
-				let target = Calendar.current.startOfDay(for: savedDay ?? today)
-				if let end = Calendar.current.date(byAdding: .day, value: 2, to: today),
-				   nav.period != .now || target > end || target < today {
-					nav.saved = .init(day: savedDay)
-				}
+				if !isVisible(savedDay) { nav.saved = .init(day: savedDay) }
 			}
 			focused = true
 		}
+	}
+
+	/// Steht der neue Eintrag schon auf der gezeigten Seite?
+	private func isVisible(_ day: Date?) -> Bool {
+		if nav.section == .calendar { return day.map(nav.calendarShows) ?? false }
+		// Aufgaben ohne Datum stehen unter „Jetzt“ bei heute.
+		let today = Calendar.current.startOfDay(for: .now)
+		let target = Calendar.current.startOfDay(for: day ?? today)
+		guard nav.period == .now, let end = Calendar.current.date(byAdding: .day, value: 2, to: today) else { return false }
+		return (today...end).contains(target)
 	}
 
 	private func reset() {

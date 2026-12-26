@@ -111,11 +111,7 @@ struct MacMainView: View {
 			.toolbar { bar }
 			.toolbarBackground(.hidden, for: .windowToolbar)
 			.background {
-				if nav.section == .horizon && !nav.isSearching {
-					HorizonSilhouette(pager: nav.pager).ignoresSafeArea()
-				} else {
-					DS.background.ignoresSafeArea()
-				}
+				HorizonSilhouette(travel: nav.landscape).ignoresSafeArea()
 			}
 			.environment(nav)
 	}
@@ -140,7 +136,9 @@ struct MacMainView: View {
 	}
 
 	@ViewBuilder private var content: some View {
-		if nav.isSearching || nav.section == .calendar {
+		if nav.isSearching {
+			CalendarSearchView()
+		} else if nav.section == .calendar {
 			ArchiveView()
 		} else if nav.section == .horizon {
 			HomeView()
@@ -303,10 +301,8 @@ struct MacMainView: View {
 		}
 	}
 
-	/// Über der Startseite schwebt die Meldung oberhalb der Eingabezeile.
-	private var feedbackInset: CGFloat {
-		nav.section == .horizon && !nav.isSearching ? 88 : DS.Space.lg
-	}
+	/// Die Meldung schwebt oberhalb der Eingabezeile.
+	private var feedbackInset: CGFloat { nav.isSearching ? DS.Space.lg : 88 }
 
 	private func messageTransition(from edge: Edge) -> AnyTransition {
 		reduceMotion ? .opacity : .opacity.combined(with: .move(edge: edge))
@@ -359,7 +355,7 @@ struct MacMainView: View {
 	}
 
 	private func showInCalendar(_ day: Date) {
-		nav.date = day
+		nav.show(day)
 		nav.select(.calendar)
 		nav.saved = nil
 		if !nav.hiddenCalendars.isEmpty {

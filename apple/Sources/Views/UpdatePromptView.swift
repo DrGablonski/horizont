@@ -80,6 +80,8 @@ struct UpdatePromptView: View {
 			RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
 				.fill(DS.fillSubtle)
 		)
+		// Der Laufbalken bleibt innerhalb der runden Ecken.
+		.clipShape(RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous))
 
 		HStack(spacing: DS.Space.sm) {
 			Button("Später") { updater.showPrompt = false }

@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Bergketten im Abendrot hinter der Startseite. Die Konturen entstehen wie auf
+/// Bergketten im Abendrot hinter allen Bereichen. Die Konturen entstehen wie auf
 /// der Website (site/pages/_home/Landscape.astro) aus demselben Startwert.
 struct HorizonSilhouette: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	/// Beim Wechsel des Zeitraums ziehen die Ketten mit, die vorderen weiter.
-	let pager: PeriodPager
+	/// Beim Blättern ziehen die Ketten mit, die vorderen weiter.
+	let travel: LandscapeTravel
 
 	/// Unterkante der Landschaft, gemessen ab der Fensteroberkante.
 	static let height: CGFloat = 212
@@ -27,23 +27,29 @@ struct HorizonSilhouette: View {
 	}()
 
 	var body: some View {
-		let shift: CGFloat = reduceMotion ? 0 : 1 - pager.position
+		let shift: CGFloat = reduceMotion ? 0 : -travel.distance
 		Canvas { context, size in
 			context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(DS.background))
 			context.fill(
 				Path(CGRect(x: 0, y: 0, width: size.width, height: Self.height)),
 				with: .linearGradient(
 					Gradient(stops: Self.sky), startPoint: .zero, endPoint: CGPoint(x: 0, y: Self.height)))
-			// Etwas breiter als das Fenster, damit beim Mitziehen kein Rand aufgeht.
+			// Jede zweite Kachel ist gespiegelt, so geht die Kette endlos weiter.
 			let width = size.width * 1.1
 			for (ridge, drift) in zip(Self.ridges, [8, 20, 38] as [CGFloat]) {
 				let left = (size.width - width) / 2 + shift * drift
 				var path = Path()
-				path.addLines(ridge.points.map {
-					CGPoint(x: left + $0.x / 1600 * width, y: 62 + ($0.y + ridge.drop) * 0.3)
+				let tiles = Int((-left / width).rounded(.down))...Int(((size.width - left) / width).rounded(.down))
+				path.addLines(tiles.flatMap { tile in
+					let mirrored = !tile.isMultiple(of: 2)
+					let start = left + CGFloat(tile) * width
+					return (mirrored ? ridge.points.reversed() : ridge.points).map {
+						CGPoint(x: start + (mirrored ? 1600 - $0.x : $0.x) / 1600 * width,
+						        y: 62 + ($0.y + ridge.drop) * 0.3)
+					}
 				})
-				path.addLine(to: CGPoint(x: left + width, y: Self.height + 1))
-				path.addLine(to: CGPoint(x: left, y: Self.height + 1))
+				path.addLine(to: CGPoint(x: left + CGFloat(tiles.upperBound + 1) * width, y: Self.height + 1))
+				path.addLine(to: CGPoint(x: left + CGFloat(tiles.lowerBound) * width, y: Self.height + 1))
 				path.closeSubpath()
 				context.fill(path, with: .color(ridge.color))
 			}

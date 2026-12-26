@@ -1,100 +1,71 @@
 import HorizontKit
 import SwiftUI
 
-/// Überschrift einer Seite im Stil der Startseite.
-struct CalendarPageTitle: View {
-	let title: String
-	var accent: String? = nil
+/// Bedienelemente neben der Überschrift: Heute, Ansicht, Datum und Blättern.
+struct CalendarControls: View {
+	@Environment(MacNavigation.self) private var nav
 
 	var body: some View {
-		HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
-			Text(title)
-				.font(DS.Typo.display)
-				.tracking(-1.2)
-				.foregroundStyle(DS.textPrimary)
-				.accessibilityAddTraits(.isHeader)
-			if let accent {
-				Text(accent)
-					.font(DS.Typo.displayAccent)
+		HStack(spacing: DS.Space.md) {
+			if !nav.calendarShows(.now) {
+				Button("Heute") { nav.show(.now) }
+					.ghostButton()
 					.foregroundStyle(DS.accent)
 			}
+			HStack(spacing: 0) {
+				mode("Woche", weekly: true)
+				mode("Monat", weekly: false)
+			}
+			HStack(spacing: DS.Space.xxs) {
+				DateJumpButton()
+				PageArrows(pager: nav.calendarPager, showsNames: false) { index in
+					let next = index > nav.calendarPager.goal
+					return nav.weekly ? (next ? "Nächste Woche" : "Vorherige Woche")
+						: (next ? "Nächster Monat" : "Vorheriger Monat")
+				}
+			}
 		}
-		.lineLimit(1)
-		.minimumScaleFactor(0.7)
+	}
+
+	/// Gleiche Auszeichnung wie die Reiter in der Titelleiste.
+	private func mode(_ title: String, weekly: Bool) -> some View {
+		let selected = nav.weekly == weekly
+		return Button { nav.weekly = weekly } label: {
+			Text(title)
+				.font(.system(size: 14, weight: selected ? .semibold : .regular))
+				.foregroundStyle(selected ? DS.textPrimary : DS.textSecondary)
+		}
+		.ghostButton()
+		.accessibilityAddTraits(selected ? .isSelected : [])
 	}
 }
 
-/// Gezeigter Zeitraum, rechts Umschalter und Blättern.
-struct CalendarHeader: View {
-	@Binding var date: Date
-	@Binding var weekly: Bool
-
-	private var calendar: Calendar { CalendarGrid.calendar }
-
-	var body: some View {
-		let period = periodTitle
-		HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
-			CalendarPageTitle(title: period.title, accent: period.year)
-			Spacer(minLength: DS.Space.sm)
-			Picker("Zeitraum", selection: $weekly) {
-				Text("Woche").tag(true)
-				Text("Monat").tag(false)
-			}
-			.pickerStyle(.segmented)
-			.labelsHidden()
-			.fixedSize()
-			HStack(spacing: DS.Space.xs) {
-				arrow(-1)
-				Button("Heute") { date = .now }
-					.ghostButton()
-				arrow(1)
-				DateJumpButton(date: $date, calendar: calendar)
-			}
-			.foregroundStyle(DS.textSecondary)
-			.fixedSize()
-		}
-		.environment(\.calendar, calendar)
-		.environment(\.locale, CalendarGrid.locale)
+/// „Dezember.“ oder „21.–27. Dezember.“, über Monatsgrenzen „30. Nov. – 6. Dez.“.
+func calendarPageTitle(_ date: Date, weekly: Bool) -> PageTitle {
+	let calendar = CalendarGrid.calendar
+	let year = calendar.component(.year, from: date)
+	guard weekly,
+	      let monday = calendar.dateInterval(of: .weekOfYear, for: date)?.start,
+	      let sunday = calendar.date(byAdding: .day, value: 6, to: monday) else {
+		return PageTitle(title: date.formatted(.dateTime.month(.wide).locale(CalendarGrid.locale)) + ".", accent: "\(year)")
 	}
-
-	/// „Dezember.“ oder „21.–27. Dezember.“, über Monatsgrenzen „30. Nov. – 6. Dez.“.
-	private var periodTitle: (title: String, year: String) {
-		let year = calendar.component(.year, from: date)
-		guard weekly,
-		      let monday = calendar.dateInterval(of: .weekOfYear, for: date)?.start,
-		      let sunday = calendar.date(byAdding: .day, value: 6, to: monday) else {
-			return (date.formatted(.dateTime.month(.wide).locale(CalendarGrid.locale)) + ".", "\(year)")
-		}
-		if calendar.isDate(monday, equalTo: sunday, toGranularity: .month) {
-			let end = sunday.formatted(.dateTime.day().month(.wide).locale(CalendarGrid.locale))
-			return ("\(calendar.component(.day, from: monday)).–\(end).", "\(year)")
-		}
-		let short = Date.FormatStyle.dateTime.day().month(.abbreviated).locale(CalendarGrid.locale)
-		let end = sunday.formatted(short)
-		let years = [monday, sunday].map { calendar.component(.year, from: $0) }
-		return ("\(monday.formatted(short)) – \(end)" + (end.hasSuffix(".") ? "" : "."),
-		        years[0] == years[1] ? "\(years[0])" : "\(years[0])/\(years[1])")
+	if calendar.isDate(monday, equalTo: sunday, toGranularity: .month) {
+		let end = sunday.formatted(.dateTime.day().month(.wide).locale(CalendarGrid.locale))
+		return PageTitle(title: "\(calendar.component(.day, from: monday)).–\(end).", accent: "\(year)")
 	}
-
-	private func arrow(_ delta: Int) -> some View {
-		let title = weekly ? (delta < 0 ? "Vorherige Woche" : "Nächste Woche")
-			: (delta < 0 ? "Vorheriger Monat" : "Nächster Monat")
-		return Button {
-			if let next = calendar.date(byAdding: weekly ? .weekOfYear : .month, value: delta, to: date) {
-				date = next
-			}
-		} label: {
-			Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
-		}
-		.ghostButton()
-		.accessibilityLabel(title)
-		.help(title)
-	}
+	let short = Date.FormatStyle.dateTime.day().month(.abbreviated).locale(CalendarGrid.locale)
+	let end = sunday.formatted(short)
+	let years = [monday, sunday].map { calendar.component(.year, from: $0) }
+	return PageTitle(title: "\(monday.formatted(short)) – \(end)" + (end.hasSuffix(".") ? "" : "."),
+	                 accent: years[0] == years[1] ? "\(years[0])" : "\(years[0])/\(years[1])")
 }
 
 /// Tage als ruhiges Raster, nur feine Linien trennen die Wochen.
 struct CalendarGrid: View {
-	@Binding var date: Date
+	@Environment(MacNavigation.self) private var nav
+	/// Seite im Kalender, `date` ist der dort gewählte Tag.
+	let index: Int
+	let date: Date
 	let weekly: Bool
 	let entries: [String: [EventItem]]
 
@@ -108,7 +79,7 @@ struct CalendarGrid: View {
 
 	private static let lineHeight: CGFloat = 15
 	private static let numberSize: CGFloat = 22
-	private static let minRowHeight: CGFloat = 44
+	private static let minRowHeight: CGFloat = 38
 
 	private var calendar: Calendar { Self.calendar }
 
@@ -128,10 +99,12 @@ struct CalendarGrid: View {
 						.frame(maxWidth: .infinity, alignment: .leading)
 				}
 			}
+			// Die Wochentage gelten für jede Seite und bleiben stehen.
+			.opacity(index == nav.calendarPager.goal ? 1 : 0)
 			GeometryReader { geometry in
 				let rowHeight = max(Self.minRowHeight, geometry.size.height / rows)
 				VStack(spacing: 0) {
-					ForEach(weeks, id: \.self) { week in
+					ForEach(Array(weeks.enumerated()), id: \.element) { row, week in
 						HStack(spacing: DS.Space.xs) {
 							ForEach(week, id: \.self) { day in
 								dayCell(day, height: rowHeight - 2 * DS.Space.xs)
@@ -139,10 +112,11 @@ struct CalendarGrid: View {
 						}
 						.frame(height: rowHeight)
 						.overlay(alignment: .top) {
-							if week != weeks.first {
+							if row > 0 {
 								DS.border.frame(height: 1)
 							}
 						}
+						.periodFlight(nav.calendarPager, index: index, row: row)
 					}
 				}
 			}
@@ -191,7 +165,7 @@ struct CalendarGrid: View {
 		let lines = max(0, Int((height - 2 * DS.Space.xs - Self.numberSize - DS.Space.xxs) / Self.lineHeight))
 
 		return Button {
-			date = day
+			nav.show(day)
 		} label: {
 			VStack(alignment: .leading, spacing: DS.Space.xxs) {
 				HStack(spacing: DS.Space.xs) {
@@ -272,34 +246,30 @@ struct CalendarGrid: View {
 
 /// Sprung zu einem beliebigen Datum über ein Popover.
 private struct DateJumpButton: View {
-	@Binding var date: Date
-	let calendar: Calendar
-	@State fileprivate var presented = false
+	@Environment(MacNavigation.self) private var nav
+	@State private var presented = false
 
 	var body: some View {
 		Button {
 			presented = true
 		} label: {
-			Image(systemName: "calendar.badge.clock")
+			Image(systemName: "calendar.badge.clock").frame(minHeight: 20)
 		}
 		.ghostButton()
 		.accessibilityLabel("Datum wählen")
 		.help("Datum wählen")
 		.popover(isPresented: $presented) {
-			DatePicker("Datum wählen", selection: selection, displayedComponents: .date)
+			DatePicker("Datum wählen", selection: Binding {
+				nav.date
+			} set: { date in
+				nav.show(date)
+				presented = false
+			}, displayedComponents: .date)
 				.datePickerStyle(.graphical)
 				.labelsHidden()
 				.padding(DS.Space.md)
-				.environment(\.calendar, calendar)
-		}
-	}
-
-	private var selection: Binding<Date> {
-		Binding {
-			date
-		} set: { newDate in
-			date = newDate
-			presented = false
+				.environment(\.calendar, CalendarGrid.calendar)
+				.environment(\.locale, CalendarGrid.locale)
 		}
 	}
 }

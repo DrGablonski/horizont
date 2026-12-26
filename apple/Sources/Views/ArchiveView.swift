@@ -1,195 +1,170 @@
 import HorizontKit
 import SwiftUI
 
+/// Kalender: jede Seite ist ein Monat oder eine Woche samt dem gewählten Tag.
+/// Geblättert wird wie auf der Startseite.
 struct ArchiveView: View {
-	@Environment(AppStore.self) private var store
-	@Environment(MacNavigation.self) private var nav
-	@State private var response: (request: Request, payload: Payload)?
-	@State private var retryID = 0
-
-	/// So hoch wie die oberste Zeile der Startseite samt Abstand.
-	static let topMargin: CGFloat = 52
-
-	private enum Scope: Equatable {
-		case month(String)
-		case search(String)
-	}
-
 	private struct Request: Equatable {
-		let scope: Scope
+		let months: [String]
 		let reloadID: Int
 		let revision: Int
 		let retryID: Int
 	}
 
-	private enum Payload {
-		case month(ArchiveMonth)
-		case search(CalendarResults)
-		case failure(String)
-	}
+	@Environment(AppStore.self) private var store
+	@Environment(MacNavigation.self) private var nav
+	/// Geladene Monate bleiben stehen, damit Blättern und Abhaken nicht flackern.
+	@State private var months: [String: ArchiveMonth] = [:]
+	@State private var failures: [String: String] = [:]
+	@State private var retryID = 0
+	@State private var metrics = PeriodListMetrics()
+
+	private static let space = "calendar"
+
+	private var pager: PeriodPager { nav.calendarPager }
 
 	var body: some View {
-		let term = nav.query.trimmingCharacters(in: .whitespacesAndNewlines)
-		let scope: Scope = term.isEmpty ? .month(Fmt.monthKey(nav.date)) : .search(term)
-		let request = Request(scope: scope, reloadID: nav.reloadID, revision: store.revision, retryID: retryID)
-		let payload = visiblePayload(for: request)
-
-		Group {
-			switch scope {
-			case .month:
-				calendar(payload)
-			case .search(let term):
-				CalendarSearchView(
-					term: term, results: searchResults(payload),
-					failure: failure(payload), retry: retry
-				)
+		let shown = monthKeys(nav.date)
+		let request = Request(months: shown, reloadID: nav.reloadID, revision: store.revision, retryID: retryID)
+		VStack(alignment: .leading, spacing: 0) {
+			PagedTitle(pager: pager) { calendarPageTitle(nav.calendarDay(at: $0), weekly: nav.weekly) } controls: {
+				CalendarControls()
 			}
+			if let error = problem(shown) {
+				ErrorBanner(message: error) { retryID += 1 }
+					.padding(.bottom, DS.Space.md)
+			}
+			GeometryReader { geometry in
+				ZStack(alignment: .topLeading) {
+					ForEach(pager.visible, id: \.self) { index in
+						page(index, width: geometry.size.width)
+					}
+				}
+			}
+			EntryComposer().composerPlacement()
 		}
+		.padding(.horizontal, DS.pageInset)
+		.coordinateSpace(.named(Self.space))
+		.background { PeriodScrollCatcher(pager: pager, metrics: metrics) }
+		.clipped()
 		.task(id: request) { await load(request) }
 	}
 
-	/// Gleicher Monat mit neuer Revision oder neuem Ladeversuch: bisherige Einträge
-	/// bleiben bis zur Antwort stehen, damit das Abhaken nicht flackert.
-	private func visiblePayload(for request: Request) -> Payload? {
-		guard let response else { return nil }
-		if response.request == request { return response.payload }
-		if case .month = request.scope, response.request.scope == request.scope,
-		   case .month = response.payload {
-			return response.payload
-		}
-		return nil
-	}
-
-	private func calendar(_ payload: Payload?) -> some View {
-		@Bindable var nav = nav
-		let month = monthResult(payload)
-		let entries = (month?.days ?? []).reduce(into: [String: [EventItem]]()) { days, group in
-			days[group.dayKey] = group.events.filter { nav.isIncluded($0.calendarId) }
-		}
-		let events = entries[Fmt.dayKeyFormatter.string(from: nav.date)] ?? []
-		return GeometryReader { geometry in
-			let width = geometry.size.width - 2 * DS.pageInset
-			VStack(alignment: .leading, spacing: DS.Space.lg) {
-				CalendarHeader(date: $nav.date, weekly: $nav.weekly)
-				if let error = failure(payload) ?? month?.error {
-					ErrorBanner(message: error, retry: retry)
-				}
-				HStack(alignment: .top, spacing: 36) {
-					CalendarGrid(date: $nav.date, weekly: nav.weekly, entries: entries)
-						// Zahlen und Zeichen stehen bündig unter der Überschrift.
-						.padding(.leading, -DS.Space.xs)
-					dayPane(events: events, loading: payload == nil, configured: month?.configured,
-					        incomplete: failure(payload) != nil || month?.error != nil)
-						.frame(width: min(320, width * 0.3))
-				}
-			}
-			.padding(.top, Self.topMargin)
-			.padding(.horizontal, DS.pageInset)
-			.padding(.bottom, DS.Space.xl)
+	private func page(_ index: Int, width: CGFloat) -> some View {
+		let date = nav.calendarDay(at: index)
+		let keys = monthKeys(date)
+		let entries = entries(keys)
+		return HStack(alignment: .top, spacing: 36) {
+			CalendarGrid(index: index, date: date, weekly: nav.weekly, entries: entries)
+				// Zahlen und Zeichen stehen bündig unter der Überschrift.
+				.padding(.leading, -DS.Space.xs)
+			dayPane(index, date: date, events: entries[Fmt.dayKeyFormatter.string(from: date)] ?? [], keys: keys)
+				.frame(width: min(320, width * 0.3))
 		}
 	}
 
-	private func dayPane(events: [EventItem], loading: Bool, configured: Bool?, incomplete: Bool) -> some View {
-		let today = Calendar.current.isDateInToday(nav.date)
+	// MARK: – Gewählter Tag
+
+	private func dayPane(_ index: Int, date: Date, events: [EventItem], keys: [String]) -> some View {
+		let today = Calendar.current.isDateInToday(date)
 		return VStack(alignment: .leading, spacing: DS.Space.xs) {
-			HStack {
-				Text(dayHeading(today: today))
-					.font(.system(size: 15, weight: .medium))
-					.foregroundStyle(DS.textPrimary)
-					.accessibilityAddTraits(.isHeader)
-				Spacer(minLength: DS.Space.sm)
-				addMenu.disabled(configured == false)
-			}
-			if loading {
-				HStack(spacing: DS.Space.sm) {
-					ProgressView()
-						.controlSize(.small)
-					dayMessage("Kalender wird geladen …")
-				}
-				.accessibilityElement(children: .combine)
-			} else if !events.isEmpty {
+			Text(dayHeading(date, today: today))
+				.font(.system(size: 15, weight: .medium))
+				.foregroundStyle(DS.textPrimary)
+				.accessibilityAddTraits(.isHeader)
+				.periodFlight(pager, index: index, column: 2)
+			if !events.isEmpty {
 				ScrollView {
 					TimelineView(.periodic(from: .now, by: 60)) { context in
-						LazyVStack(spacing: 0) {
-							ForEach(events) { event in
+						VStack(spacing: 0) {
+							ForEach(Array(events.enumerated()), id: \.element.id) { row, event in
 								CalendarEventRow(event: event, endedBefore: today ? context.date : nil)
+									.periodFlight(pager, index: index, column: 2, row: row + 1)
 							}
 						}
+						.padding(.bottom, DS.Space.lg)
 					}
+					// Platz für die Haken, die links leicht überstehen.
+					.padding(.leading, DS.Space.xs)
+					.onFrame(in: Self.space) { metrics.contents[index] = $0 }
 				}
 				.scrollBounceBehavior(.basedOnSize)
-				.id(Fmt.dayKeyFormatter.string(from: nav.date))
-			} else if configured == false {
-				dayMessage("Kein Kalender eingerichtet.")
-			} else if incomplete {
-				dayMessage("Einträge für diesen Tag sind möglicherweise unvollständig.")
+				// Einträge fliegen über die Spalte hinaus, oben und unten schneidet die Maske.
+				.scrollClipDisabled()
+				.padding(.leading, -DS.Space.xs)
+				.onFrame(in: Self.space) { metrics.frame = $0 }
+				.fadingBottom(overflow: 2000)
+				.id(Fmt.dayKeyFormatter.string(from: date))
 			} else {
-				dayMessage("Nichts geplant")
+				Text(emptyMessage(keys))
+					.font(DS.Typo.entry)
+					.foregroundStyle(DS.textTertiary)
+					.frame(minHeight: 36)
+					.periodFlight(pager, index: index, column: 2, row: 1)
+					// Ohne Liste blättert jeder Wischer.
+					.onAppear { metrics.contents[index] = nil }
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 	}
 
-	private func dayHeading(today: Bool) -> String {
+	private func dayHeading(_ date: Date, today: Bool) -> String {
 		let day = Date.FormatStyle.dateTime.day().month(.wide).locale(CalendarGrid.locale)
-		return today ? "Heute, " + nav.date.formatted(day) : nav.date.formatted(day.weekday(.wide))
+		return today ? "Heute, " + date.formatted(day) : date.formatted(day.weekday(.wide))
 	}
 
-	private var addMenu: some View {
-		Menu {
-			Button("Neue Aufgabe") { nav.newTask(on: nav.date) }
-			Button("Neuer Termin") { nav.newEvent(on: nav.date) }
-		} label: {
-			Image(systemName: "plus").foregroundStyle(DS.textSecondary)
+	private func emptyMessage(_ keys: [String]) -> String {
+		if keys.contains(where: { months[$0]?.configured == false }) { return "Kein Kalender eingerichtet." }
+		if problem(keys) != nil { return "Einträge für diesen Tag sind möglicherweise unvollständig." }
+		return keys.allSatisfy { months[$0] != nil } ? "Nichts geplant" : "Kalender wird geladen …"
+	}
+
+	// MARK: – Daten
+
+	/// Monate, die eine Seite braucht. Wochen reichen manchmal in zwei.
+	private func monthKeys(_ date: Date) -> [String] {
+		guard nav.weekly, let week = CalendarGrid.calendar.dateInterval(of: .weekOfYear, for: date),
+		      let sunday = CalendarGrid.calendar.date(byAdding: .day, value: 6, to: week.start) else {
+			return [Fmt.monthKey(date)]
 		}
-		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-		.help("Neuer Eintrag an diesem Tag")
-		.accessibilityLabel("Neuer Eintrag an diesem Tag")
+		let keys = [Fmt.monthKey(week.start), Fmt.monthKey(sunday)]
+		return keys[0] == keys[1] ? [keys[0]] : keys
 	}
 
-	private func dayMessage(_ text: String) -> some View {
-		Text(text)
-			.font(DS.Typo.entry)
-			.foregroundStyle(DS.textTertiary)
-			.frame(minHeight: 36)
+	private func entries(_ keys: [String]) -> [String: [EventItem]] {
+		var days: [String: [EventItem]] = [:]
+		for key in keys {
+			for group in months[key]?.days ?? [] where group.dayKey.hasPrefix(key) {
+				days[group.dayKey] = group.events.filter { nav.isIncluded($0.calendarId) }
+			}
+		}
+		return days
 	}
 
-	private func monthResult(_ payload: Payload?) -> ArchiveMonth? {
-		if case .month(let month) = payload { return month }
-		return nil
+	private func problem(_ keys: [String]) -> String? {
+		keys.lazy.compactMap { failures[$0] ?? months[$0]?.error }.first
 	}
 
-	private func searchResults(_ payload: Payload?) -> CalendarResults? {
-		if case .search(let results) = payload { return results }
-		return nil
-	}
-
-	private func failure(_ payload: Payload?) -> String? {
-		if case .failure(let message) = payload { return message }
-		return nil
-	}
-
-	private func retry() { retryID += 1 }
-
-	@MainActor
 	private func load(_ request: Request) async {
-		do {
-			let payload: Payload
-			switch request.scope {
-			case .month(let key):
+		for key in request.months {
+			do {
 				let month = try await store.calendarMonth(key)
 				guard month.monthKey == key else { throw APIError.decoding }
-				payload = .month(month)
-			case .search(let term):
-				guard (2...200).contains(term.utf16.count) else { return }
-				try await Task.sleep(for: .milliseconds(300))
-				payload = .search(try await store.search(term))
+				try Task.checkCancellation()
+				months[key] = month
+				failures[key] = nil
+			} catch {
+				guard !Task.isCancelled else { return }
+				failures[key] = error.localizedDescription
 			}
-			try Task.checkCancellation()
-			response = (request, payload)
-		} catch {
-			guard !Task.isCancelled else { return }
-			response = (request, .failure(error.localizedDescription))
+		}
+		// Nachbarn vorab, damit beim Blättern schon Einträge da sind.
+		for page in [pager.goal + 1, pager.goal - 1] {
+			for key in monthKeys(nav.calendarDay(at: page)) where months[key] == nil {
+				guard let month = try? await store.calendarMonth(key), month.monthKey == key,
+				      !Task.isCancelled else { return }
+				months[key] = month
+			}
 		}
 	}
 }

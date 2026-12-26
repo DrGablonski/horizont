@@ -15,7 +15,6 @@ struct HomeView: View {
 	@Environment(MacNavigation.self) private var nav
 	@Environment(\.openSettings) private var openSettings
 	@State private var metrics = PeriodListMetrics()
-	@State private var naming = false
 
 	private static let space = "home"
 
@@ -71,15 +70,11 @@ struct HomeView: View {
 		let filteredEmpty = visible.isEmpty && groups.values.contains { !$0.isEmpty }
 
 		return VStack(alignment: .leading, spacing: 0) {
-			ZStack(alignment: .leading) {
-				ForEach(nav.pager.visible, id: \.self) { index in
-					title(index, home: home, today: today)
-				}
+			PagedTitle(pager: nav.pager) { index in
+				title(index, home: home, today: today)
+			} controls: {
+				PageArrows(pager: nav.pager) { MacNavigation.Period.allCases[$0].rawValue }
 			}
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.overlay(alignment: .trailing) { neighbours }
-			.padding(.top, 116)
-			.padding(.bottom, DS.Space.md)
 
 			ZStack {
 				ForEach(nav.pager.visible, id: \.self) { index in
@@ -103,19 +98,10 @@ struct HomeView: View {
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 			// Bis an den Fensterrand, damit Einträge dort und nicht davor verschwinden.
 			.padding(.horizontal, -DS.pageInset)
-			.background { measure { metrics.frame = $0 } }
-			// Lange Listen laufen vor der Eingabezeile weich aus.
-			.mask {
-				VStack(spacing: 0) {
-					Color.black
-					LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-						.frame(height: DS.Space.lg)
-				}
-			}
+			.onFrame(in: Self.space) { metrics.frame = $0 }
+			.fadingBottom(overflow: DS.pageInset)
 
-			EntryComposer()
-				.padding(.top, DS.Space.sm)
-				.padding(.bottom, 28)
+			EntryComposer().composerPlacement()
 		}
 		.padding(.horizontal, DS.pageInset)
 		.coordinateSpace(.named(Self.space))
@@ -130,72 +116,17 @@ struct HomeView: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.padding(.horizontal, DS.pageInset)
 				.padding(.bottom, DS.Space.lg)
-				.background { measure { metrics.contents[index] = $0 } }
+				.onFrame(in: Self.space) { metrics.contents[index] = $0 }
 		}
 		.scrollBounceBehavior(.basedOnSize)
 	}
 
-	private func measure(_ update: @escaping (CGRect) -> Void) -> some View {
-		GeometryReader { geometry in
-			Color.clear.onChange(of: geometry.frame(in: .named(Self.space)), initial: true) { _, frame in
-				update(frame)
-			}
-		}
-	}
-
-	private func title(_ index: Int, home: MainEventsResponse, today: Date) -> some View {
+	private func title(_ index: Int, home: MainEventsResponse, today: Date) -> PageTitle {
 		let period = MacNavigation.Period.allCases[index]
-		return HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
-			Text("\(period.rawValue).")
-				.font(DS.Typo.display)
-				.tracking(-1.2)
-				.foregroundStyle(DS.textPrimary)
-				.accessibilityAddTraits(.isHeader)
-			Text(period == .now ? dateLabel(today, weekday: true)
-			     : home.panels.first { $0.id == period.panelID }?.subtitle ?? "")
-				.font(DS.Typo.displayAccent)
-				.foregroundStyle(DS.accent)
-				.periodAccentFade(nav.pager, index: index)
-		}
-		.lineLimit(1)
-		.periodTitleFlight(nav.pager, index: index)
-	}
-
-	/// Pfeile zu den Nachbarn. Ihre Namen erscheinen erst unter dem Mauszeiger.
-	private var neighbours: some View {
-		HStack(spacing: DS.Space.xxs) {
-			neighbour(nav.pager.goal - 1, icon: "chevron.left", leading: true)
-			neighbour(nav.pager.goal + 1, icon: "chevron.right", leading: false)
-		}
-		.onHover { naming = $0 }
-		.animation(.easeOut(duration: 0.2), value: naming)
-		// Der Pfeil selbst steht bündig mit dem Inhalt.
-		.padding(.trailing, -DS.Space.sm)
-	}
-
-	@ViewBuilder
-	private func neighbour(_ index: Int, icon: String, leading: Bool) -> some View {
-		let periods = MacNavigation.Period.allCases
-		if periods.indices.contains(index) {
-			Button {
-				nav.period = periods[index]
-			} label: {
-				HStack(spacing: 6) {
-					if leading { Image(systemName: icon) }
-					if naming { Text(periods[index].rawValue).transition(.opacity) }
-					if !leading { Image(systemName: icon) }
-				}
-				.font(.system(size: 14))
-				.foregroundStyle(naming ? DS.textSecondary : DS.textTertiary)
-				.frame(minWidth: 14, minHeight: 20)
-			}
-			.ghostButton()
-			.help(periods[index].rawValue)
-			.accessibilityLabel(periods[index].rawValue)
-			.accessibilityIdentifier("period.\(periods[index].rawValue)")
-		} else {
-			Color.clear.frame(width: 30, height: 32)
-		}
+		return PageTitle(
+			title: "\(period.rawValue).",
+			accent: period == .now ? dateLabel(today, weekday: true)
+				: home.panels.first { $0.id == period.panelID }?.subtitle)
 	}
 
 	// MARK: – Tage

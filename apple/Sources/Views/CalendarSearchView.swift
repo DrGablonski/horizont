@@ -2,34 +2,65 @@ import HorizontKit
 import SwiftUI
 
 struct CalendarSearchView: View {
+	private struct Request: Equatable {
+		let term: String
+		let reloadID: Int
+		let revision: Int
+		let retryID: Int
+	}
+
+	@Environment(AppStore.self) private var store
 	@Environment(MacNavigation.self) private var nav
-	let term: String
-	let results: CalendarResults?
-	let failure: String?
-	let retry: () -> Void
+	@State private var response: (term: String, results: CalendarResults?, failure: String?)?
+	@State private var retryID = 0
 
 	var body: some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: DS.Space.lg) {
-				CalendarPageTitle(title: "Suche.")
+		let term = nav.query.trimmingCharacters(in: .whitespacesAndNewlines)
+		let request = Request(term: term, reloadID: nav.reloadID, revision: store.revision, retryID: retryID)
+		VStack(alignment: .leading, spacing: 0) {
+			PageTitle(title: "Suche.").pageTitlePlacement().padding(.horizontal, DS.pageInset)
+			list(term)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.task(id: request) { await load(request) }
+	}
 
+	private func load(_ request: Request) async {
+		guard (2...200).contains(request.term.utf16.count) else { return }
+		do {
+			try await Task.sleep(for: .milliseconds(300))
+			let results = try await store.search(request.term)
+			try Task.checkCancellation()
+			response = (request.term, results, nil)
+		} catch {
+			guard !Task.isCancelled else { return }
+			response = (request.term, nil, error.localizedDescription)
+		}
+	}
+
+	private func retry() { retryID += 1 }
+
+	private func list(_ term: String) -> some View {
+		// Bisherige Treffer bleiben stehen, solange der Suchbegriff gleich ist.
+		let current = response?.term == term ? response : nil
+		return ScrollView {
+			VStack(alignment: .leading, spacing: DS.Space.lg) {
 				switch term.utf16.count {
 				case 0..<2:
 					message("Gib mindestens zwei Zeichen ein.")
 				case 201...:
 					message("Der Suchbegriff darf höchstens 200 Zeichen lang sein.")
 				default:
-					if let failure {
+					if let failure = current?.failure {
 						ErrorBanner(message: failure, retry: retry)
-					} else if let results {
-						hits(results)
+					} else if let results = current?.results {
+						hits(results, term: term)
 					} else {
 						ProgressView("Suche läuft …")
 					}
 				}
 			}
 			.frame(maxWidth: 760, alignment: .leading)
-			.padding(.top, ArchiveView.topMargin)
 			.padding(.horizontal, DS.pageInset)
 			.padding(.bottom, DS.Space.xl)
 			.frame(maxWidth: .infinity, alignment: .leading)
@@ -37,7 +68,7 @@ struct CalendarSearchView: View {
 	}
 
 	@ViewBuilder
-	private func hits(_ results: CalendarResults) -> some View {
+	private func hits(_ results: CalendarResults, term: String) -> some View {
 		let events = results.events.filter { nav.isIncluded($0.calendarId) }
 		let appointments = events.filter { $0.kind != "task" }
 		// Gleiche Grenze wie auf dem Server: Laufende Termine zählen als kommend.

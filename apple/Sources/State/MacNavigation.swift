@@ -53,15 +53,20 @@ final class MacNavigation {
 	}
 
 	var section: Section = .horizon
-	let pager = PeriodPager()
+	let landscape: LandscapeTravel
+	/// Blättert die Startseite, den Kalender und die Workflows.
+	let pager, calendarPager, workflowPager: PeriodPager
 	var period: Period {
 		get { Period.allCases[pager.goal] }
 		set { pager.go(to: Period.allCases.firstIndex(of: newValue) ?? 1) }
 	}
-	var date = Date()
+	/// Gewählter Tag im Kalender. Andere Tage öffnet `show`, damit die Seite mitblättert.
+	private(set) var date = Date()
 	var weekly = false
 	var query = ""
-	var workflowID: String?
+	private(set) var workflowID: String?
+	/// Reihenfolge der Liste, danach blättern die Workflows.
+	private(set) var workflowOrder: [String] = []
 	var hiddenCalendars = Set<String>()
 	var reloadID = 0
 	var searchRequest = 0
@@ -69,6 +74,29 @@ final class MacNavigation {
 	var saved: Saved?
 	var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 	var targetDay: Date { section == .calendar && !isSearching ? date : .now }
+
+	init() {
+		let landscape = LandscapeTravel()
+		self.landscape = landscape
+		pager = PeriodPager(start: 1, travel: landscape)
+		calendarPager = PeriodPager(start: 0, travel: landscape)
+		workflowPager = PeriodPager(start: 0, travel: landscape)
+		pager.limits = { 0...2 }
+		calendarPager.onTurn = { [weak self] pages in
+			guard let self else { return }
+			date = day(date, movedBy: pages)
+		}
+		workflowPager.limits = { [weak self] in
+			guard let self else { return 0...0 }
+			let goal = workflowPager.goal
+			guard let index = workflowIndex else { return goal...goal }
+			return (goal - index)...(goal + workflowOrder.count - 1 - index)
+		}
+		workflowPager.onTurn = { [weak self] pages in
+			guard let self, let index = workflowIndex, workflowOrder.indices.contains(index + pages) else { return }
+			workflowID = workflowOrder[index + pages]
+		}
+	}
 
 	func select(_ next: Section) {
 		query = ""
@@ -84,8 +112,58 @@ final class MacNavigation {
 	func newWorkflow() { sheet = .workflow }
 
 	func selectWorkflow(_ id: String) {
-		workflowID = id
+		openWorkflow(id)
 		select(.workflows)
+	}
+
+	// MARK: – Seiten im Kalender
+
+	private var unit: Calendar.Component { weekly ? .weekOfYear : .month }
+
+	private func day(_ day: Date, movedBy pages: Int) -> Date {
+		pages == 0 ? day : CalendarGrid.calendar.date(byAdding: unit, value: pages, to: day) ?? day
+	}
+
+	/// Gewählter Tag auf einer Kalenderseite.
+	func calendarDay(at page: Int) -> Date { day(date, movedBy: page - calendarPager.goal) }
+
+	func show(_ day: Date) {
+		let calendar = CalendarGrid.calendar
+		var pages = 0
+		if let from = calendar.dateInterval(of: unit, for: date)?.start,
+		   let to = calendar.dateInterval(of: unit, for: day)?.start {
+			pages = calendar.dateComponents([unit], from: from, to: to).value(for: unit) ?? 0
+		}
+		date = day
+		calendarPager.jump(by: pages)
+	}
+
+	/// Liegt der Tag auf der gezeigten Kalenderseite?
+	func calendarShows(_ day: Date) -> Bool {
+		CalendarGrid.calendar.isDate(day, equalTo: date, toGranularity: unit)
+	}
+
+	// MARK: – Seiten der Workflows
+
+	private var workflowIndex: Int? { workflowID.flatMap { workflowOrder.firstIndex(of: $0) } }
+
+	func workflowID(at page: Int) -> String? {
+		guard let index = workflowIndex.map({ $0 + page - workflowPager.goal }),
+		      workflowOrder.indices.contains(index) else { return nil }
+		return workflowOrder[index]
+	}
+
+	func openWorkflow(_ id: String) {
+		let from = workflowIndex
+		workflowID = id
+		if let from, let to = workflowIndex { workflowPager.jump(by: to - from) }
+	}
+
+	/// Übernimmt die Liste. Gewählt ist immer ein vorhandener Workflow, eine
+	/// bestehende Auswahl (z. B. aus der Suche) bleibt.
+	func updateWorkflows(_ ids: [String]) {
+		workflowOrder = ids
+		if workflowIndex == nil { workflowID = ids.first }
 	}
 }
 

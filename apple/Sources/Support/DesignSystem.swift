@@ -5,7 +5,7 @@ import SwiftUI
 /// Grundregeln:
 /// • Alle Farben sind Hell/Dunkel-Paare und folgen der Erscheinung von selbst.
 /// • 4-Pixel-Raster, Radius 12 für Karten.
-/// • Flächen bleiben flach, die Landschaft der Startseite ist der einzige Schmuck.
+/// • Flächen bleiben flach, die Landschaft ist der einzige Schmuck.
 enum DS {
 
 	// MARK: – Raster
@@ -73,7 +73,7 @@ enum DS {
 	// MARK: – Typografie
 
 	enum Typo {
-		/// Überschriften der Startseite, wie auf der Website.
+		/// Überschriften der Seiten, wie auf der Website.
 		static let display = Font.custom("Manrope-Bold", size: 34)
 		static let displayAccent = Font.custom("Georgia-Italic", size: 24)
 		static let cardTitle = Font.headline                       // Panel-/Workflow-Titel
@@ -303,27 +303,6 @@ struct SkeletonBlock: View {
 		RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous)
 			.fill(DS.fillSubtle)
 			.frame(width: width, height: height)
-	}
-}
-
-struct TimelineSkeleton: View {
-	var body: some View {
-		VStack(spacing: DS.Space.md) {
-			ForEach(0..<3, id: \.self) { _ in
-				VStack(alignment: .leading, spacing: DS.Space.sm) {
-					SkeletonBlock(width: 160, height: 16)
-					SkeletonBlock(height: 12)
-					SkeletonBlock(width: 280, height: 12)
-				}
-				.padding(DS.Space.md)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.dsCard()
-			}
-		}
-		.padding(.horizontal, DS.Space.xl)
-		.padding(.vertical, DS.Space.lg)
-		.redacted(reason: .placeholder)
-		.allowsHitTesting(false)
 	}
 }
 

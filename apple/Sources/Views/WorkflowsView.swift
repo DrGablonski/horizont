@@ -1,102 +1,204 @@
 import HorizontKit
 import SwiftUI
 
-/// Workflows als zweigliedrige Ansicht: links die Liste, rechts der gewählte
-/// Workflow mit seinen Schritten.
-/// Auswahl und „Neu“ laufen über die Fenster-Navigation (MacNavigation).
+/// Workflows: jede Seite ist ein Workflow mit seinen Schritten, geblättert wird
+/// wie auf der Startseite. Rechts steht die Liste aller Workflows.
 struct WorkflowsView: View {
 	@Environment(AppStore.self) private var store
 	@Environment(MacNavigation.self) private var nav
 
-	private var workflowIds: [String] { store.workflows.map(\.id) }
+	/// Angehefteter Workflow der Menüleiste (siehe MenuBarRootView).
+	@AppStorage(WorkflowEditorView.focusMenuKey) private var focusWorkflowId: String = ""
+	@State private var editing = false
+	@State private var confirmDelete = false
+	@State private var confirmReset = false
+	@State private var metrics = PeriodListMetrics()
+
+	private static let space = "workflows"
+
+	private var pager: PeriodPager { nav.workflowPager }
+
+	private func workflow(at page: Int) -> Workflow? {
+		nav.workflowID(at: page).flatMap(store.workflow)
+	}
 
 	var body: some View {
 		Group {
-			if store.workflowsBusy && store.workflows.isEmpty {
-				TimelineSkeleton()
-			} else if store.workflows.isEmpty {
-				EmptyStateView(
-					title: "Keine Workflows",
-					systemImage: "checklist",
-					description: store.workflowsError
-						?? "Lege einen Workflow an, um Abläufe Schritt für Schritt abzuhaken.",
-					actionTitle: "Neuer Workflow",
-					action: { nav.newWorkflow() })
+			if let current = nav.workflowID.flatMap(store.workflow) {
+				content(current)
 			} else {
-				HStack(spacing: 36) {
-					listColumn
-					detailColumn
+				VStack(alignment: .leading, spacing: 0) {
+					PageTitle(title: "Workflows.").pageTitlePlacement()
+					if store.workflowsBusy {
+						ProgressView()
+							.controlSize(.small)
+							.frame(maxWidth: .infinity, maxHeight: .infinity)
+							.accessibilityLabel("Workflows werden geladen")
+					} else {
+						EmptyStateView(
+							title: "Keine Workflows",
+							systemImage: "checklist",
+							description: store.workflowsError
+								?? "Lege einen Workflow an, um Abläufe Schritt für Schritt abzuhaken.",
+							actionTitle: "Neuer Workflow",
+							action: { nav.newWorkflow() })
+					}
 				}
-				// Gleicher Rand wie auf der Startseite.
 				.padding(.horizontal, DS.pageInset)
-				.padding(.top, DS.Space.xxl)
 			}
 		}
-		.task {
-			if store.workflows.isEmpty { await store.loadWorkflows() }
-			ensureSelection()
-		}
-		.onChange(of: workflowIds) { _, _ in ensureSelection() }
+		.task { if store.workflows.isEmpty { await store.loadWorkflows() } }
+		.onChange(of: store.workflows.map(\.id), initial: true) { _, ids in nav.updateWorkflows(ids) }
 	}
 
-	// MARK: – Linke Spalte
-
-	/// Schmale Spalte mit Titel und Schrittzähler pro Workflow.
-	private var listColumn: some View {
-		ScrollView {
-			VStack(spacing: DS.Space.xxs) {
-				ForEach(store.workflows) { wf in
-					WorkflowRow(
-						workflow: wf,
-						isSelected: wf.id == nav.workflowID,
-						action: { nav.workflowID = wf.id })
+	private func content(_ current: Workflow) -> some View {
+		VStack(alignment: .leading, spacing: 0) {
+			PagedTitle(pager: pager) { page in
+				workflow(at: page).map { PageTitle(title: $0.title, accent: $0.progressLabel) }
+			} controls: {
+				HStack(spacing: DS.Space.xxs) {
+					pinButton(current)
+					workflowMenu(current)
+					PageArrows(pager: pager, showsNames: false) { workflow(at: $0)?.title ?? "" }
 				}
-				Button {
-					nav.newWorkflow()
-				} label: {
-					Label("Neuer Workflow", systemImage: "plus")
-						.frame(maxWidth: .infinity, alignment: .leading)
-						.padding(DS.Space.sm)
-						.contentShape(Rectangle())
-				}
-				.buttonStyle(.plain)
-				.foregroundStyle(DS.textSecondary)
-				.accessibilityIdentifier("workflow.new")
 			}
-			.padding(.bottom, DS.Space.lg)
+			GeometryReader { geometry in
+				HStack(alignment: .top, spacing: 36) {
+					ZStack(alignment: .topLeading) {
+						ForEach(pager.visible, id: \.self) { page in
+							if let workflow = workflow(at: page) {
+								WorkflowSteps(workflow: workflow, page: page, space: Self.space) {
+									metrics.contents[page] = $0
+								}
+								// Eigene Identität je Workflow: Entwürfe wandern nicht mit.
+								.id(workflow.id)
+							}
+						}
+					}
+					.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+					// Vor dem negativen Rand: links geht es bis zum Fensterrand, rechts
+					// bleibt die Kante vor der Liste.
+					.clipped()
+					.padding(.leading, -DS.pageInset)
+					.onFrame(in: Self.space) { metrics.frame = $0 }
+					list.frame(width: min(320, geometry.size.width * 0.3))
+				}
+			}
+			.fadingBottom(overflow: DS.pageInset)
+			StepComposer(workflowID: current.id).composerPlacement()
 		}
-		.scrollBounceBehavior(.basedOnSize)
-		.frame(width: 236)
-		.frame(maxHeight: .infinity)
-		// Der Text der Zeilen beginnt am Seitenrand, nicht ihre Hover-Fläche.
-		.padding(.leading, -DS.Space.sm)
+		.padding(.horizontal, DS.pageInset)
+		.coordinateSpace(.named(Self.space))
+		.background { PeriodScrollCatcher(pager: pager, metrics: metrics) }
+		.clipped()
+		.sheet(isPresented: $editing) { WorkflowEditorView(workflow: current) }
+		.confirmationDialog("Workflow löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+			Button("Löschen", role: .destructive) { Task { await store.deleteWorkflow(current.id) } }
+			Button("Abbrechen", role: .cancel) {}
+		} message: {
+			Text("„\(current.title)“ und alle seine Schritte werden dauerhaft entfernt.")
+		}
+		.confirmationDialog("Workflow zurücksetzen?", isPresented: $confirmReset, titleVisibility: .visible) {
+			Button("Zurücksetzen", role: .destructive) { Task { await store.resetWorkflow(current.id) } }
+			Button("Abbrechen", role: .cancel) {}
+		} message: {
+			Text(resetMessage(current))
+		}
 	}
 
-	// MARK: – Rechte Spalte
+	// MARK: – Liste
 
-	@ViewBuilder
-	private var detailColumn: some View {
-		if let id = nav.workflowID, store.workflow(id) != nil {
-			// Eigene Identität je Workflow: Entwürfe wandern nicht mit.
-			WorkflowDetailView(workflowId: id)
-				.id(id)
-		} else {
-			EmptyStateView(
-				title: "Workflow auswählen",
-				systemImage: "checklist",
-				description: "Wähle links einen Workflow aus, um seine Schritte zu sehen.")
+	private var list: some View {
+		VStack(alignment: .leading, spacing: DS.Space.xs) {
+			WorkflowColumnTitle("Alle Workflows")
+			ScrollView {
+				VStack(spacing: DS.Space.xxs) {
+					ForEach(store.workflows) { workflow in
+						WorkflowRow(workflow: workflow, isSelected: workflow.id == nav.workflowID) {
+							nav.openWorkflow(workflow.id)
+						}
+					}
+					Button {
+						nav.newWorkflow()
+					} label: {
+						Label("Neuer Workflow", systemImage: "plus")
+							.font(DS.Typo.entry)
+							.frame(maxWidth: .infinity, alignment: .leading)
+							.padding(DS.Space.sm)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(HoverableRowStyle())
+					.foregroundStyle(DS.textSecondary)
+					.accessibilityIdentifier("workflow.new")
+				}
+				.padding(.bottom, DS.Space.lg)
+				.onFrame(in: Self.space) { metrics.sideContent = $0 }
+			}
+			.scrollBounceBehavior(.basedOnSize)
+			// Der Text der Zeilen beginnt unter der Überschrift, nicht ihre Hover-Fläche.
+			.padding(.horizontal, -DS.Space.sm)
+			.onFrame(in: Self.space) { metrics.sideFrame = $0 }
 		}
 	}
 
-	/// Sorgt dafür, dass immer ein vorhandener Workflow ausgewählt ist.
-	/// Eine bereits gewählte Auswahl (z. B. aus der Suche) bleibt erhalten.
-	private func ensureSelection() {
-		guard !store.workflows.isEmpty else {
-			nav.workflowID = nil
-			return
+	// MARK: – Aktionen neben der Überschrift
+
+	private func pinButton(_ workflow: Workflow) -> some View {
+		let pinned = focusWorkflowId == workflow.id
+		let title = pinned ? "Aus der Menüleiste entfernen" : "In der Menüleiste anzeigen"
+		return Button {
+			focusWorkflowId = pinned ? "" : workflow.id
+		} label: {
+			Image(systemName: pinned ? "pin.fill" : "pin")
+				.foregroundStyle(pinned ? DS.accent : DS.textSecondary)
+				.frame(minHeight: 20)
 		}
-		if let id = nav.workflowID, store.workflow(id) != nil { return }
-		nav.workflowID = store.workflows.first?.id
+		.ghostButton()
+		.help(title)
+		.accessibilityLabel(title)
+		.accessibilityIdentifier("workflow.menubar")
+	}
+
+	/// Seltene Aktionen für den ganzen Workflow.
+	private func workflowMenu(_ workflow: Workflow) -> some View {
+		Menu {
+			Button("Bearbeiten …") { editing = true }
+			Button("Fortschritt zurücksetzen …") { confirmReset = true }
+				.disabled(!workflow.steps.contains(where: \.done))
+			Divider()
+			Button("Workflow löschen …", role: .destructive) { confirmDelete = true }
+		} label: {
+			Image(systemName: "ellipsis").frame(minWidth: 14, minHeight: 20)
+		}
+		.menuStyle(.button)
+		.ghostButton()
+		.menuIndicator(.hidden)
+		.fixedSize()
+		.help("Weitere Aktionen")
+		.accessibilityLabel("Weitere Aktionen")
+	}
+
+	private func resetMessage(_ wf: Workflow) -> String {
+		let done = wf.steps.filter(\.done).count
+		if done == 1 { return "1 erledigter Schritt wird wieder geöffnet." }
+		return "\(done) von \(wf.steps.count) erledigten Schritten werden wieder geöffnet."
+	}
+}
+
+private struct WorkflowColumnTitle: View {
+	let text: String
+	let emphasized: Bool
+
+	init(_ text: String, emphasized: Bool = false) {
+		self.text = text
+		self.emphasized = emphasized
+	}
+
+	var body: some View {
+		Text(text)
+			.font(.system(size: 15, weight: .medium))
+			.foregroundStyle(emphasized ? DS.textPrimary : DS.textSecondary)
+			.accessibilityAddTraits(.isHeader)
 	}
 }
 
@@ -156,244 +258,94 @@ private struct WorkflowRow: View {
 	}
 }
 
-// MARK: – Detail (Fokus-Modus)
+// MARK: – Schritte
 
-struct WorkflowDetailView: View {
+/// Schritte eines Workflows, eine Seite der Ansicht.
+private struct WorkflowSteps: View {
 	@Environment(AppStore.self) private var store
 	@Environment(MacNavigation.self) private var nav
-	let workflowId: String
+	let workflow: Workflow
+	let page: Int
+	let space: String
+	let onFrame: (CGRect) -> Void
 
-	/// Angehefteter Workflow der Menüleiste (siehe MenuBarRootView).
-	@AppStorage(WorkflowEditorView.focusMenuKey) private var focusWorkflowId: String = ""
-
-	// Bearbeiten/Löschen des Workflows selbst
-	@State private var editing = false
-	@State private var confirmDelete = false
-	@State private var confirmReset = false
-
-	// Schritt-Bearbeitung (inline umbenennen, löschen mit Rückfrage)
+	// Inline umbenennen, löschen mit Rückfrage
 	@State private var editingStepId: String?
 	@State private var stepDraft = ""
 	@State private var renameBusy = false
 	@FocusState private var renameFocused: Bool
 	@State private var stepDeleteCandidate: WorkflowStep?
-	@State private var newStepTitle = ""
-	@State private var stepBusy = false
-	@State private var actionError: String?
+	@State private var hoveredStepId: String?
 
 	var body: some View {
-		Group {
-			if let wf = store.workflow(workflowId) {
-				VStack(alignment: .leading, spacing: DS.Space.lg) {
-					detailHeader(wf)
-					detailBody(wf)
-				}
-				// Balken und Schritte teilen sich Breite und linke Kante.
-				.frame(maxWidth: 640, alignment: .leading)
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-				.sheet(isPresented: $editing) {
-					WorkflowEditorView(workflow: wf)
-				}
-				.confirmationDialog(
-					"Workflow löschen?",
-					isPresented: $confirmDelete,
-					titleVisibility: .visible
-				) {
-					Button("Löschen", role: .destructive) {
-						actionError = nil
-						Task {
-							await store.deleteWorkflow(wf.id)
-							if store.workflow(wf.id) == nil {
-								nav.workflowID = store.workflows.first?.id
-							}
-						}
+		let nextID = highlightedStepID
+		ScrollViewReader { scroller in
+			ScrollView {
+				VStack(alignment: .leading, spacing: 0) {
+					WorkflowColumnTitle("Schritte", emphasized: true)
+						.padding(.bottom, DS.Space.xs)
+						.periodFlight(nav.workflowPager, index: page)
+					if let error = store.workflowsError {
+						ErrorBanner(message: error) { Task { await store.loadWorkflows() } }
+							.padding(.bottom, DS.Space.md)
 					}
-					Button("Abbrechen", role: .cancel) {}
-				} message: {
-					Text("„\(wf.title)“ und alle seine Schritte werden dauerhaft entfernt.")
-				}
-				.confirmationDialog(
-					"Workflow zurücksetzen?",
-					isPresented: $confirmReset,
-					titleVisibility: .visible
-				) {
-					Button("Zurücksetzen", role: .destructive) {
-						actionError = nil
-						Task { await store.resetWorkflow(wf.id) }
+					if !workflow.notes.isEmpty {
+						Text(workflow.notes)
+							.font(DS.Typo.entry)
+							.foregroundStyle(DS.textSecondary)
+							.textSelection(.enabled)
+							.padding(.vertical, DS.Space.sm)
+							.periodFlight(nav.workflowPager, index: page, row: 1)
 					}
-					Button("Abbrechen", role: .cancel) {}
-				} message: {
-					Text(resetMessage(wf))
-				}
-				.confirmationDialog(
-					"Schritt löschen?",
-					isPresented: Binding(
-						get: { stepDeleteCandidate != nil },
-						set: { if !$0 { stepDeleteCandidate = nil } }
-					),
-					titleVisibility: .visible
-				) {
-					Button("Löschen", role: .destructive) {
-						if let step = stepDeleteCandidate {
-							stepDeleteCandidate = nil
-							deleteStep(wf, step)
-						}
+					if workflow.steps.isEmpty {
+						Text("Füge unten den ersten Schritt hinzu.")
+							.font(DS.Typo.entry)
+							.foregroundStyle(DS.textTertiary)
+							.frame(minHeight: 36)
+							.periodFlight(nav.workflowPager, index: page, row: 1)
 					}
-					Button("Abbrechen", role: .cancel) { stepDeleteCandidate = nil }
-				} message: {
-					if let step = stepDeleteCandidate {
-						Text("„\(step.title)“ wird aus dem Workflow entfernt.")
+					ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { row, step in
+						stepRow(step, isNext: step.id == nextID)
+							.periodFlight(nav.workflowPager, index: page, row: row + 1)
 					}
 				}
-			} else {
-				EmptyStateView(
-					title: "Workflow nicht gefunden",
-					systemImage: "questionmark.circle",
-					description: "Vielleicht wurde er gelöscht.")
+				.frame(maxWidth: 720, alignment: .leading)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.leading, DS.pageInset)
+				.padding(.bottom, DS.Space.lg)
+				.onFrame(in: space, onFrame)
+			}
+			.scrollBounceBehavior(.basedOnSize)
+			// Ein neuer Schritt steht am Ende.
+			.onChange(of: workflow.steps.count) { before, after in
+				if after > before, let last = workflow.steps.last { withAnimation { scroller.scrollTo(last.id) } }
 			}
 		}
-	}
-
-	// MARK: – Kopf
-
-	/// Kopf der Detailansicht: Titel mit Aktionen, darunter der Fortschritt.
-	@ViewBuilder
-	private func detailHeader(_ wf: Workflow) -> some View {
-		let pinned = focusWorkflowId == wf.id
-
-		VStack(alignment: .leading, spacing: DS.Space.sm) {
-			HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
-				Text(wf.title)
-					.font(DS.Typo.display)
-					.tracking(-1.2)
-					.lineLimit(3)
-					.foregroundStyle(DS.textPrimary)
-					.accessibilityAddTraits(.isHeader)
-
-				Spacer(minLength: DS.Space.sm)
-
-				Button {
-					focusWorkflowId = pinned ? "" : wf.id
-				} label: {
-					Label(
-						pinned ? "Angeheftet" : "Anheften",
-						systemImage: pinned ? "pin.fill" : "pin")
-						.foregroundStyle(pinned ? DS.accent : DS.textSecondary)
-				}
-				.ghostButton()
-				.fixedSize()
-				.help(pinned ? "Aus der Menüleiste entfernen" : "In der Menüleiste anzeigen")
-				.accessibilityIdentifier("workflow.menubar")
-
-				workflowMenu(wf)
-			}
-
-			Text(wf.progressLabel)
-				.font(DS.Typo.displayAccent)
-				.foregroundStyle(DS.accent)
-
-			if !wf.steps.isEmpty {
-				ProgressView(value: wf.progress)
-					.progressViewStyle(.linear)
-					.tint(wf.allStepsDone ? DS.success : DS.accent)
-					.accessibilityLabel("Fortschritt")
-			}
+		.confirmationDialog("Schritt löschen?", isPresented: Binding(
+			get: { stepDeleteCandidate != nil },
+			set: { if !$0 { stepDeleteCandidate = nil } }
+		), titleVisibility: .visible, presenting: stepDeleteCandidate) { step in
+			Button("Löschen", role: .destructive) { deleteStep(step) }
+			Button("Abbrechen", role: .cancel) {}
+		} message: { step in
+			Text("„\(step.title)“ wird aus dem Workflow entfernt.")
 		}
-	}
-
-	/// Seltene Aktionen für den ganzen Workflow.
-	private func workflowMenu(_ wf: Workflow) -> some View {
-		Menu {
-			Button("Bearbeiten …") { editing = true }
-			Button("Fortschritt zurücksetzen …") { confirmReset = true }
-				.disabled(!wf.steps.contains(where: \.done))
-			Divider()
-			Button("Workflow löschen …", role: .destructive) { confirmDelete = true }
-		} label: {
-			Image(systemName: "ellipsis.circle")
-				.font(.title3)
-				.foregroundStyle(DS.textSecondary)
-				.padding(DS.Space.xs)
-				.contentShape(Rectangle())
-		}
-		.menuStyle(.button)
-		.buttonStyle(.plain)
-		.menuIndicator(.hidden)
-		.fixedSize()
-		.help("Weitere Aktionen")
-		.accessibilityLabel("Weitere Aktionen")
-	}
-
-	private func resetMessage(_ wf: Workflow) -> String {
-		let done = wf.steps.filter(\.done).count
-		if done == 1 { return "1 erledigter Schritt wird wieder geöffnet." }
-		return "\(done) von \(wf.steps.count) erledigten Schritten werden wieder geöffnet."
-	}
-
-	// MARK: – Inhalt
-
-	@ViewBuilder
-	private func detailBody(_ wf: Workflow) -> some View {
-		let nextID = highlightedStepID(wf)
-		ScrollView {
-			VStack(alignment: .leading, spacing: DS.Space.md) {
-				// „Erneut versuchen“ lädt nur die Liste neu – bei
-				// gescheiterten Schritt-Aktionen hilft das nicht.
-				if let err = actionError {
-					ErrorBanner(message: err)
-				} else if let err = store.workflowsError {
-					ErrorBanner(message: err, retry: {
-						Task { await store.loadWorkflows() }
-					})
-				}
-
-				if !wf.notes.isEmpty {
-					Text(wf.notes)
-						.font(.callout)
-						.foregroundStyle(DS.textSecondary)
-						.textSelection(.enabled)
-				}
-
-				stepList(wf, nextStepId: nextID)
-			}
-			.frame(maxWidth: .infinity, alignment: .topLeading)
-			.padding(.bottom, DS.Space.xl)
-		}
-		.scrollBounceBehavior(.basedOnSize)
-		.refreshable { await store.loadWorkflows() }
 	}
 
 	/// Der nächste offene Schritt: bevorzugt `activeStepId`, sonst der erste
 	/// offene Schritt. Genau dieser eine Schritt wird hervorgehoben.
-	private func highlightedStepID(_ wf: Workflow) -> String? {
-		if let active = wf.activeStepId,
-		   let step = wf.steps.first(where: { $0.id == active }),
-		   !step.done {
-			return active
-		}
-		return wf.steps.first(where: { !$0.done })?.id
-	}
-
-	/// Alle Schritte samt Eingabezeile, wie die Einträge der Startseite.
-	private func stepList(_ wf: Workflow, nextStepId: String?) -> some View {
-		VStack(alignment: .leading, spacing: 0) {
-			ForEach(wf.steps, id: \.id) { step in
-				stepRow(wf, step: step, isNext: step.id == nextStepId)
-			}
-			addStepRow(wf)
-		}
-		// Haken stehen bündig unter der Überschrift.
-		.padding(.leading, -4)
+	private var highlightedStepID: String? {
+		let open = workflow.steps.filter { !$0.done }
+		return (open.first { $0.id == workflow.activeStepId } ?? open.first)?.id
 	}
 
 	/// Eine Schritt-Zeile: Haken-Kreis, Titel (inline umbenennbar) und
 	/// ein Menü für die übrigen Aktionen.
 	@ViewBuilder
-	private func stepRow(_ wf: Workflow, step: WorkflowStep, isNext: Bool) -> some View {
+	private func stepRow(_ step: WorkflowStep, isNext: Bool) -> some View {
 		HStack(spacing: 6) {
 			Button {
-				actionError = nil
-				Task { await store.toggleStep(workflowId: wf.id, stepId: step.id) }
+				Task { await store.toggleStep(workflowId: workflow.id, stepId: step.id) }
 			} label: {
 				ItemTaskStatus(completed: step.done)
 					.frame(width: 24, height: 24)
@@ -404,7 +356,7 @@ struct WorkflowDetailView: View {
 			.accessibilityLabel(step.done ? "Schritt als offen markieren" : "Schritt als erledigt markieren")
 
 			if editingStepId == step.id {
-				renameControls(wf)
+				renameControls
 			} else {
 				Text(step.title)
 					.font(DS.Typo.entry.weight(isNext ? .semibold : .regular))
@@ -423,7 +375,7 @@ struct WorkflowDetailView: View {
 					stepActions(step)
 				} label: {
 					Image(systemName: "ellipsis")
-						.foregroundStyle(DS.textTertiary)
+						.foregroundStyle(DS.textSecondary)
 						.frame(width: 24, height: 20)
 						.contentShape(Rectangle())
 				}
@@ -433,11 +385,18 @@ struct WorkflowDetailView: View {
 				.fixedSize()
 				.help("Schritt-Aktionen")
 				.accessibilityLabel("Aktionen für „\(step.title)“")
+				// Erscheint unter dem Mauszeiger, der Rechtsklick geht immer.
+				.opacity(hoveredStepId == step.id ? 1 : 0)
 			}
 		}
 		.padding(.vertical, DS.Space.xs)
 		.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
 		.contentShape(Rectangle())
+		// Haken stehen bündig unter der Überschrift.
+		.padding(.leading, -4)
+		.onHover { inside in
+			if inside { hoveredStepId = step.id } else if hoveredStepId == step.id { hoveredStepId = nil }
+		}
 		.contextMenu {
 			if editingStepId != step.id {
 				stepActions(step)
@@ -455,19 +414,19 @@ struct WorkflowDetailView: View {
 
 	/// Eingabefeld samt Übernehmen/Abbrechen während des Umbenennens.
 	@ViewBuilder
-	private func renameControls(_ wf: Workflow) -> some View {
+	private var renameControls: some View {
 		TextField("Schritttitel", text: $stepDraft)
 			.font(DS.Typo.entry)
 			.dsField()
 			.focused($renameFocused)
 			.disabled(renameBusy)
-			.onSubmit { commitStepRename(wf) }
+			.onSubmit { commitStepRename() }
 			.onExitCommand { cancelStepRename() }
 		if renameBusy {
 			ProgressView().controlSize(.small)
 		} else {
 			Button {
-				commitStepRename(wf)
+				commitStepRename()
 			} label: {
 				Image(systemName: "checkmark.circle.fill")
 					.foregroundStyle(DS.accent)
@@ -488,44 +447,9 @@ struct WorkflowDetailView: View {
 		}
 	}
 
-	/// Letzte Zeile der Liste: Feld für den nächsten Schritt (Enter speichert).
-	@ViewBuilder
-	private func addStepRow(_ wf: Workflow) -> some View {
-		HStack(spacing: 6) {
-			Image(systemName: "plus")
-				.font(.system(size: 15))
-				.foregroundStyle(DS.textTertiary)
-				.frame(width: 24, height: 24)
-				.accessibilityHidden(true)
-			TextField(
-				wf.steps.isEmpty ? "Ersten Schritt hinzufügen" : "Schritt hinzufügen",
-				text: $newStepTitle)
-				.textFieldStyle(.plain)
-				.font(DS.Typo.entry)
-				.onSubmit { addStep(wf) }
-			if stepBusy {
-				ProgressView().controlSize(.small)
-			} else if !newStepTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-				Button {
-					addStep(wf)
-				} label: {
-					Image(systemName: "checkmark.circle.fill")
-						.font(.title3)
-						.foregroundStyle(DS.accent)
-				}
-				.buttonStyle(.plain)
-				.help("Schritt hinzufügen")
-				.accessibilityLabel("Schritt hinzufügen")
-			}
-		}
-		.padding(.vertical, DS.Space.xs)
-		.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-	}
-
 	// MARK: – Schritt-Aktionen
 
 	private func startStepRename(_ step: WorkflowStep) {
-		actionError = nil
 		editingStepId = step.id
 		stepDraft = step.title
 		focusRenameField()
@@ -534,7 +458,6 @@ struct WorkflowDetailView: View {
 	private func cancelStepRename() {
 		guard !renameBusy else { return }
 		editingStepId = nil
-		actionError = nil
 	}
 
 	/// Fokus erst setzen, wenn das Feld (wieder) bedienbar ist.
@@ -545,22 +468,21 @@ struct WorkflowDetailView: View {
 		}
 	}
 
-	private func commitStepRename(_ wf: Workflow) {
+	private func commitStepRename() {
 		let trimmed = stepDraft.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !renameBusy, !trimmed.isEmpty, let stepId = editingStepId else { return }
-		guard wf.steps.first(where: { $0.id == stepId })?.title != trimmed else {
+		guard workflow.steps.first(where: { $0.id == stepId })?.title != trimmed else {
 			editingStepId = nil
 			return
 		}
 		renameBusy = true
-		actionError = nil
 		Task {
 			let failure = await store.renameStep(
-				workflowId: wf.id, stepId: stepId, title: trimmed)
+				workflowId: workflow.id, stepId: stepId, title: trimmed)
 			renameBusy = false
 			// Bei Fehler bleibt das Feld mit dem Entwurf offen.
 			if let failure {
-				actionError = failure
+				store.actionError = failure
 				focusRenameField()
 			} else {
 				editingStepId = nil
@@ -568,29 +490,63 @@ struct WorkflowDetailView: View {
 		}
 	}
 
-	private func addStep(_ wf: Workflow) {
-		let trimmed = newStepTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !trimmed.isEmpty, !stepBusy else { return }
-		stepBusy = true
-		actionError = nil
+	private func deleteStep(_ step: WorkflowStep) {
 		Task {
-			let failure = await store.addStep(workflowId: wf.id, title: trimmed)
-			// Bei Fehler bleibt die Eingabe stehen, damit sie korrigiert werden kann.
-			if let failure {
-				actionError = failure
-			} else if newStepTitle.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
-				newStepTitle = ""
+			if let failure = await store.deleteStep(workflowId: workflow.id, stepId: step.id) {
+				store.actionError = failure
 			}
-			stepBusy = false
 		}
 	}
+}
 
-	private func deleteStep(_ wf: Workflow, _ step: WorkflowStep) {
-		actionError = nil
-		Task {
-			if let failure = await store.deleteStep(workflowId: wf.id, stepId: step.id) {
-				actionError = failure
+// MARK: – Eingabezeile
+
+/// Eingabezeile für den nächsten Schritt, wie auf der Startseite.
+private struct StepComposer: View {
+	@Environment(AppStore.self) private var store
+	let workflowID: String
+	@FocusState private var focused: Bool
+	@State private var text = ""
+	@State private var saving = false
+
+	private var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+	var body: some View {
+		HStack(spacing: DS.Space.md) {
+			Image(systemName: "plus")
+				.foregroundStyle(DS.accent)
+				.accessibilityHidden(true)
+			TextField("Neuer Schritt", text: $text, prompt: dsPrompt("Neuer Schritt"))
+				.textFieldStyle(.plain)
+				.focused($focused)
+				.onSubmit(add)
+				.onExitCommand { text = "" }
+				.disabled(saving)
+				.accessibilityIdentifier("workflow.composer")
+			if !title.isEmpty {
+				Button("Schritt hinzufügen", action: add)
+					.buttonStyle(.plain)
+					.fontWeight(.semibold)
+					.foregroundStyle(DS.accent)
 			}
+		}
+		.composerField(focused: focused)
+		.onTapGesture { focused = true }
+	}
+
+	private func add() {
+		guard !saving, !title.isEmpty else { return }
+		let title = title, workflowID = workflowID
+		saving = true
+		Task {
+			// Bei Fehler bleibt die Eingabe stehen.
+			if let failure = await store.addStep(workflowId: workflowID, title: title) {
+				store.actionError = failure
+			} else {
+				text = ""
+			}
+			saving = false
+			focused = true
 		}
 	}
 }

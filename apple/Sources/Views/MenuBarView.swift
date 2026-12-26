@@ -228,7 +228,11 @@ struct MenuBarRootView: View {
 						taskGroup("Später", later, store)
 						taskGroup("Ohne Datum", tasks.filter { $0.startMs == 0 && $0.dueKey == nil }, store)
 					}
-				}.frame(maxHeight: 360)
+					.padding(.horizontal, DS.Space.sm)
+				}
+				.frame(maxHeight: 360)
+				// Luft für Fokusrahmen und Laufbalken, die Flucht bleibt gleich.
+				.padding(.horizontal, -DS.Space.sm)
 			}
 		}
 	}
