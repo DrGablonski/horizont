@@ -94,8 +94,6 @@ struct ItemField<Value: View>: View {
 struct ItemFieldStyle: LabeledContentStyle {
 	private static let labelWidth: CGFloat = 92
 	private static let spacing = DS.Space.md
-	/// Einzug bis zur Inhaltsspalte, für Hinweise außerhalb eines Feldes.
-	static let contentInset = labelWidth + spacing
 
 	func makeBody(configuration: Configuration) -> some View {
 		HStack(alignment: .firstTextBaseline, spacing: Self.spacing) {
@@ -164,8 +162,6 @@ struct ItemCategoryField: View {
 struct ItemDueField: View {
 	@Binding var hasDueDate: Bool
 	@Binding var date: Date
-	/// Bestehende Frist mit Uhrzeit. Sie lässt sich hier nur entfernen.
-	var fixedTime: Date? = nil
 
 	var body: some View {
 		ItemField(title: "Fälligkeit") {
@@ -175,9 +171,6 @@ struct ItemDueField: View {
 					.controlSize(.small)
 				if !hasDueDate {
 					Text("Ohne Fälligkeit").foregroundStyle(DS.textSecondary)
-				} else if let fixedTime {
-					Text(fixedTime.formatted(date: .abbreviated, time: .shortened))
-						.accessibilityLabel("Fällig am \(fixedTime.formatted(date: .long, time: .shortened))")
 				} else {
 					HStack(spacing: DS.Space.sm) {
 						DatePicker("Fällig am", selection: $date, displayedComponents: .date)
@@ -202,6 +195,15 @@ struct ItemEventFields: View {
 				.dsField()
 		}
 
+		ItemTimeFields(draft: $draft)
+	}
+}
+
+/// Ganztägig, Beginn und Ende eines Termins.
+struct ItemTimeFields: View {
+	@Binding var draft: EventDraft
+
+	var body: some View {
 		ItemField(title: "Ganztägig") {
 			Toggle("Ganztägig", isOn: $draft.allDay)
 				.toggleStyle(.switch)

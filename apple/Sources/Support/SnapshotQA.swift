@@ -122,15 +122,30 @@ enum SnapshotQA {
 		}
 
 
-		// Bearbeiten-Dialog an einem synthetischen Task demonstrieren.
-		if let sample = try? JSONDecoder().decode(EventItem.self, from: Data("""
-		{"id":"s1","uid":"s1","calendarId":"c1","calendarName":"Privat","calendarColor":"#E15759",
-		 "summary":"Router-Firmware prüfen","startMs":1762560000000,"endMs":1762563600000,
-		 "allDay":false,"kind":"task","completed":false,"dueKey":"2026-11-09","category":"Technik",
-		 "categoryColor":"#59A14F","overdue":false}
-		""".utf8)) {
-			await render("edit", EditItemView(event: sample), width: 460, height: 620, pause: 0.8)
-			await render("edit-dark", EditItemView(event: sample), width: 460, height: 620, dark: true, pause: 0.8)
+		// Aufgeklappte Kachel auf der Startseite, je eine Aufgabe und ein Termin.
+		func entry(task: Bool) -> (period: MacNavigation.Period, day: String, item: EventItem)? {
+			for period in [MacNavigation.Period.now, .past, .future] {
+				for day in store.home?.panels.first(where: { $0.id == period.panelID })?.days ?? [] {
+					if let item = day.events.first(where: { ($0.kind == "task") == task && $0.completed != true }) {
+						return (period, day.dayKey, item)
+					}
+				}
+			}
+			return nil
+		}
+		for (design, suffix) in [(AppDesign.dark, ""), (AppDesign.light, "-hell")] {
+			ThemeStore.shared.design = design
+			for (name, task) in [("aufgabe", true), ("termin", false)] {
+				guard let found = entry(task: task) else {
+					fputs("[shot] FAILED kachel-\(name): kein Eintrag\n", stderr)
+					continue
+				}
+				let navigation = MacNavigation()
+				navigation.period = found.period
+				await navigation.open(found.item, slot: MacNavigation.slot(found.day, found.item), store: store)
+				await render("kachel-\(name)\(suffix)", MacMainView(navigation: navigation), width: 900, height: 600,
+				             dark: design == .dark, hasOwnBackground: true)
+			}
 		}
 	}
 
@@ -165,6 +180,32 @@ enum SnapshotQA {
 			shoot(name)
 		}
 		let middle = frame.bounds.midX
+		// Zweite Zeile aufklappen, Titel ändern und über die erste Zeile verlassen.
+		func editorState(_ step: String) {
+			let text = win.firstResponder as? NSTextView
+			fputs("[shot] Klickziel \(step): „\(text?.string ?? "-")“ Cursor \(text.map { NSStringFromRange($0.selectedRange()) } ?? "-")\n", stderr)
+		}
+		func write(_ text: String) {
+			(win.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+		}
+		await click(x: 120, fromTop: 305, "kachel-offen")
+		editorState("kachel-offen")
+		write(" heute")
+		await click(x: 120, fromTop: 268, "kachel-naechste")
+		editorState("kachel-naechste")
+		// Enter speichert, Esc verwirft. Danach ist jeweils keine Kachel mehr offen.
+		write(" sofort")
+		(win.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+		try? await Task.sleep(for: .seconds(1))
+		shoot("kachel-enter")
+		await click(x: 120, fromTop: 268, "kachel-esc-vorher")
+		write(" verworfen")
+		if let esc = NSEvent.keyEvent(
+			with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+			windowNumber: win.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+			isARepeat: false, keyCode: 53) { NSApp.postEvent(esc, atStart: false) }
+		try? await Task.sleep(for: .seconds(1))
+		shoot("kachel-esc")
 		await click(x: 100, fromTop: frame.bounds.height - 30, "klick-zukunft")
 		await click(x: 100, fromTop: 82, "klick-zurueck")
 		await click(x: 100, fromTop: 82, "klick-vergangenheit")

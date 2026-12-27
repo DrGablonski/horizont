@@ -111,14 +111,18 @@ struct HomeView: View {
 	}
 
 	private func page(_ index: Int, @ViewBuilder content: () -> some View) -> some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: DS.Space.lg, content: content)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, DS.pageInset)
-				.padding(.bottom, DS.Space.lg)
-				.onFrame(in: Self.space) { metrics.contents[index] = $0 }
+		let rows = VStack(alignment: .leading, spacing: DS.Space.lg, content: content)
+		return ScrollViewReader { proxy in
+			ScrollView {
+				rows
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.horizontal, DS.pageInset)
+					.padding(.bottom, DS.Space.lg)
+					.onFrame(in: Self.space) { metrics.contents[index] = $0 }
+			}
+			.scrollBounceBehavior(.basedOnSize)
+			.revealsEditor(proxy)
 		}
-		.scrollBounceBehavior(.basedOnSize)
 	}
 
 	private func title(_ index: Int, home: MainEventsResponse, today: Date) -> PageTitle {
@@ -178,8 +182,7 @@ struct HomeView: View {
 			ForEach(Array(day.events.enumerated()), id: \.element.id) { row, event in
 				EventRowView(
 					event: event,
-					onToggle: { await store.toggleTask(event) },
-					onSelect: { nav.showDetail(event) },
+					slot: MacNavigation.slot(day.key, event),
 					isPast: event.kind != "task" && !event.allDay && endedBefore.map { event.endMs < $0 } == true)
 					.periodFlight(nav.pager, index: index, column: column, row: row + 1)
 			}

@@ -18,6 +18,8 @@ Speicher, keine Zugangsdaten, kein Forgejo. CI: `.github/workflows/apple-e2e.yml
 - **Alle Apps:** Start mit Server-URL → Zeitleiste (Vergangenheit/Jetzt/Zukunft
   mit Fixture-Terminen), Login über die Anmeldemaske, Aufgabe anlegen
   (Server-Aufruf wird im Mock geprüft), Wechsel zwischen den Bereichen.
+- **macOS zusätzlich:** Titel in der aufgeklappten Kachel ändern (Enter speichert,
+  Esc verwirft, Klick auf einen anderen Eintrag speichert und öffnet ihn).
 - **iPhone zusätzlich:** Login mit falschem Passwort, Termin über Details →
   Bearbeiten umbenennen, „Fehler melden“-Blatt öffnen und absenden
   (Regression: Absturz beim Öffnen, behoben in 90fe594), alle Tabs.

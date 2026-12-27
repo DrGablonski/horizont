@@ -43,27 +43,30 @@ struct CalendarSearchView: View {
 	private func list(_ term: String) -> some View {
 		// Bisherige Treffer bleiben stehen, solange der Suchbegriff gleich ist.
 		let current = response?.term == term ? response : nil
-		return ScrollView {
-			VStack(alignment: .leading, spacing: DS.Space.lg) {
-				switch term.utf16.count {
-				case 0..<2:
-					message("Gib mindestens zwei Zeichen ein.")
-				case 201...:
-					message("Der Suchbegriff darf höchstens 200 Zeichen lang sein.")
-				default:
-					if let failure = current?.failure {
-						ErrorBanner(message: failure, retry: retry)
-					} else if let results = current?.results {
-						hits(results, term: term)
-					} else {
-						ProgressView("Suche läuft …")
+		return ScrollViewReader { proxy in
+			ScrollView {
+				VStack(alignment: .leading, spacing: DS.Space.lg) {
+					switch term.utf16.count {
+					case 0..<2:
+						message("Gib mindestens zwei Zeichen ein.")
+					case 201...:
+						message("Der Suchbegriff darf höchstens 200 Zeichen lang sein.")
+					default:
+						if let failure = current?.failure {
+							ErrorBanner(message: failure, retry: retry)
+						} else if let results = current?.results {
+							hits(results, term: term)
+						} else {
+							ProgressView("Suche läuft …")
+						}
 					}
 				}
+				.frame(maxWidth: 760, alignment: .leading)
+				.padding(.horizontal, DS.pageInset)
+				.padding(.bottom, DS.Space.xl)
+				.frame(maxWidth: .infinity, alignment: .leading)
 			}
-			.frame(maxWidth: 760, alignment: .leading)
-			.padding(.horizontal, DS.pageInset)
-			.padding(.bottom, DS.Space.xl)
-			.frame(maxWidth: .infinity, alignment: .leading)
+			.revealsEditor(proxy)
 		}
 	}
 
@@ -102,7 +105,9 @@ struct CalendarSearchView: View {
 	private func eventGroup(_ title: String, _ events: [EventItem]) -> some View {
 		if !events.isEmpty {
 			group(title) {
-				ForEach(events) { CalendarEventRow(event: $0, dateText: eventDay($0)) }
+				ForEach(events) {
+					CalendarEventRow(event: $0, slot: "suche.\($0.id)", dateText: eventDay($0))
+				}
 			}
 		}
 	}

@@ -1,7 +1,32 @@
 import SwiftUI
 
+/// Speichert offene Einträge, bevor sich die App beendet.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+	private var discards = false
+
+	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+		guard !discards, MacNavigation.hasUnsavedEntries else { return .terminateNow }
+		// Nicht `.terminateLater`: Kommt das Beenden selbst aus einem Task (Updater),
+		// liefe das Speichern erst nach dessen Ende und die App hinge.
+		Task {
+			if await !MacNavigation.saveOpenEntries() {
+				let alert = NSAlert()
+				alert.messageText = "Die Änderung konnte nicht gespeichert werden."
+				alert.informativeText = "Beim Beenden geht die Änderung am geöffneten Eintrag verloren."
+				alert.addButton(withTitle: "Abbrechen")
+				alert.addButton(withTitle: "Trotzdem beenden")
+				guard alert.runModal() == .alertSecondButtonReturn else { return }
+				discards = true
+			}
+			sender.terminate(nil)
+		}
+		return .terminateCancel
+	}
+}
+
 @main
 struct HorizontApp: App {
+	@NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 	@State private var auth = AuthStore()
 	@State private var theme = ThemeStore.shared
 	@State private var updater = MacUpdater.shared

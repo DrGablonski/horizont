@@ -5,14 +5,15 @@ import SwiftUI
 /// Kalender und Kategorie stehen in der Farbe und im Hinweistext.
 struct EventRowView: View {
 	let event: EventItem
-	var onToggle: () async -> Void
-	var onSelect: (() -> Void)? = nil
+	/// Stelle in der Liste. Ist sie aufgeklappt, steht hier die Kachel.
+	let slot: String
 	/// Heute bereits beendeter Termin, der Titel tritt zurück.
 	var isPast: Bool = false
 	/// Datum unter dem Titel, für Listen über mehrere Tage.
 	var dateText: String? = nil
 
 	@Environment(AppStore.self) private var store
+	@Environment(MacNavigation.self) private var nav
 	@FocusState private var detailsFocused: Bool
 	@State private var hovering = false
 
@@ -22,26 +23,34 @@ struct EventRowView: View {
 	private var writeRestriction: String? { event.itemWriteRestriction(in: store.calendars) }
 
 	var body: some View {
+		if let editor = nav.editor, editor.slot == slot {
+			EntryTile(editor: editor)
+		} else {
+			row
+		}
+	}
+
+	private var row: some View {
 		HStack(alignment: .top, spacing: 6) {
 			Group {
 				if !isTask {
 					ItemColorDot(color: event.calendarColor)
 				} else if writeRestriction == nil {
-					ItemTaskToggle(event: event, action: onToggle)
+					ItemTaskToggle(event: event) { await store.toggleTask(event) }
 				} else {
 					ItemTaskStatus(completed: isDone)
 				}
 			}
 			// Höhe einer einzeiligen Zeile: Der Punkt bleibt bei Umbruch an der ersten Zeile.
 			.frame(width: 24, height: 36)
-			if let onSelect {
-				Button(action: onSelect) { rowContent }
-					.buttonStyle(.plain)
-					.focused($detailsFocused)
-					.accessibilityHint("Öffnet die Details")
-			} else {
-				rowContent.accessibilityElement(children: .combine)
+			Button {
+				Task { await nav.open(event, slot: slot, store: store) }
+			} label: {
+				rowContent
 			}
+			.buttonStyle(.plain)
+			.focused($detailsFocused)
+			.accessibilityHint("Öffnet den Eintrag zum Bearbeiten")
 		}
 		.padding(.trailing, 6)
 		.background(DS.rowHover.opacity(hovering || detailsFocused ? 1 : 0), in: rowShape)
@@ -52,7 +61,7 @@ struct EventRowView: View {
 		}
 		// Punkt und Haken stehen bündig unter den Überschriften.
 		.padding(.leading, -4)
-		.onHover { hovering = onSelect != nil && $0 }
+		.onHover { hovering = $0 }
 		.help(hint)
 	}
 

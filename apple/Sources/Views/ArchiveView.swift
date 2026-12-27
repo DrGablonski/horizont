@@ -67,6 +67,7 @@ struct ArchiveView: View {
 
 	private func dayPane(_ index: Int, date: Date, events: [EventItem], keys: [String]) -> some View {
 		let today = Calendar.current.isDateInToday(date)
+		let dayKey = Fmt.dayKeyFormatter.string(from: date)
 		return VStack(alignment: .leading, spacing: DS.Space.xs) {
 			Text(dayHeading(date, today: today))
 				.font(.system(size: 15, weight: .medium))
@@ -74,27 +75,31 @@ struct ArchiveView: View {
 				.accessibilityAddTraits(.isHeader)
 				.periodFlight(pager, index: index, column: 2)
 			if !events.isEmpty {
-				ScrollView {
-					TimelineView(.periodic(from: .now, by: 60)) { context in
-						VStack(spacing: 0) {
-							ForEach(Array(events.enumerated()), id: \.element.id) { row, event in
-								CalendarEventRow(event: event, endedBefore: today ? context.date : nil)
-									.periodFlight(pager, index: index, column: 2, row: row + 1)
+				ScrollViewReader { proxy in
+					ScrollView {
+						TimelineView(.periodic(from: .now, by: 60)) { context in
+							VStack(spacing: 0) {
+								ForEach(Array(events.enumerated()), id: \.element.id) { row, event in
+									CalendarEventRow(event: event, slot: MacNavigation.slot(dayKey, event),
+									                 endedBefore: today ? context.date : nil)
+										.periodFlight(pager, index: index, column: 2, row: row + 1)
+								}
 							}
+							.padding(.bottom, DS.Space.lg)
 						}
-						.padding(.bottom, DS.Space.lg)
+						// Platz für die Haken, die links leicht überstehen.
+						.padding(.leading, DS.Space.xs)
+						.onFrame(in: Self.space) { metrics.contents[index] = $0 }
 					}
-					// Platz für die Haken, die links leicht überstehen.
-					.padding(.leading, DS.Space.xs)
-					.onFrame(in: Self.space) { metrics.contents[index] = $0 }
+					.scrollBounceBehavior(.basedOnSize)
+					// Einträge fliegen über die Spalte hinaus, oben und unten schneidet die Maske.
+					.scrollClipDisabled()
+					.padding(.leading, -DS.Space.xs)
+					.onFrame(in: Self.space) { metrics.frame = $0 }
+					.fadingBottom(overflow: 2000)
+					.revealsEditor(proxy)
 				}
-				.scrollBounceBehavior(.basedOnSize)
-				// Einträge fliegen über die Spalte hinaus, oben und unten schneidet die Maske.
-				.scrollClipDisabled()
-				.padding(.leading, -DS.Space.xs)
-				.onFrame(in: Self.space) { metrics.frame = $0 }
-				.fadingBottom(overflow: 2000)
-				.id(Fmt.dayKeyFormatter.string(from: date))
+				.id(dayKey)
 			} else {
 				Text(emptyMessage(keys))
 					.font(DS.Typo.entry)
@@ -170,9 +175,8 @@ struct ArchiveView: View {
 }
 
 struct CalendarEventRow: View {
-	@Environment(AppStore.self) private var store
-	@Environment(MacNavigation.self) private var nav
 	let event: EventItem
+	let slot: String
 	var dateText: String? = nil
 	/// Termine, die vor diesem Zeitpunkt endeten, treten zurück.
 	var endedBefore: Date? = nil
@@ -183,10 +187,6 @@ struct CalendarEventRow: View {
 	}
 
 	var body: some View {
-		EventRowView(event: event, onToggle: {
-			await store.toggleTask(event)
-		}, onSelect: {
-			nav.showDetail(event)
-		}, isPast: isPast, dateText: dateText)
+		EventRowView(event: event, slot: slot, isPast: isPast, dateText: dateText)
 	}
 }

@@ -77,8 +77,6 @@ struct MacMainView: View {
 	@Environment(\.controlActiveState) private var active
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var nav = MacNavigation()
-	@State private var deleteCandidate: EventItem?
-	@State private var pendingEdit: EventItem?
 	@State private var showsSearch = false
 	@FocusState private var searching: Bool
 
@@ -90,14 +88,17 @@ struct MacMainView: View {
 	var body: some View {
 		@Bindable var nav = nav
 		observedWindow
-			.sheet(item: $nav.sheet, onDismiss: sheetDismissed) { sheet in
+			.sheet(item: $nav.sheet, onDismiss: openPendingEntry) { sheet in
 				sheetView(sheet).environment(nav)
 			}
 			.confirmationDialog("Eintrag dauerhaft löschen?", isPresented: Binding(
-				get: { deleteCandidate != nil && nav.sheet == nil },
-				set: { if !$0 { deleteCandidate = nil } }
-			), titleVisibility: .visible, presenting: deleteCandidate) { item in
-				Button("Löschen", role: .destructive) { Task { await store.deleteItem(item) } }
+				get: { nav.deleteCandidate != nil && nav.sheet == nil },
+				set: { if !$0 { nav.deleteCandidate = nil } }
+			), titleVisibility: .visible, presenting: nav.deleteCandidate) { item in
+				Button("Löschen", role: .destructive) {
+					nav.cancelEditing()
+					Task { await store.deleteItem(item) }
+				}
 				Button("Abbrechen", role: .cancel) {}
 			} message: { item in
 				Text("„\(item.summary)“ wird aus „\(item.calendarName)“ entfernt.")
@@ -126,6 +127,11 @@ struct MacMainView: View {
 			.onChange(of: nav.reloadID) {
 				if nav.section != .calendar && !nav.isSearching { Task { await store.refresh() } }
 			}
+			// Bereich, Zeitraum, Kalendertag oder Suche verlassen: Entwurf speichern.
+			.onChange(of: nav.place) {
+				if let editor = nav.editor, editor.place != nav.place { leaveEditor() }
+			}
+			.onDisappear { leaveEditor() }
 			.onChange(of: nav.searchRequest) { openSearch() }
 			.onChange(of: searching) { if !searching && !nav.isSearching { showsSearch = false } }
 			.onChange(of: store.calendars) {
@@ -259,18 +265,6 @@ struct MacMainView: View {
 			QuickAddTaskView(initialEvent: event, date: date, title: title, exactTime: exactTime) { day in
 				nav.saved = .init(day: day)
 			}
-		case .detail(let event):
-			EventDetailView(event: event, onToggle: {
-				await store.toggleTask(event)
-				if store.actionError == nil { nav.sheet = nil }
-			}, onEdit: { item in
-				pendingEdit = item
-				nav.sheet = nil
-			}, onRequestDelete: { item in
-				deleteCandidate = item
-				nav.sheet = nil
-			})
-		case .edit(let item): EditItemView(event: item)
 		case .workflow:
 			WorkflowEditorView()
 				.onChange(of: store.createdWorkflowID) {
@@ -279,11 +273,8 @@ struct MacMainView: View {
 		}
 	}
 
-	private func sheetDismissed() {
-		if let item = pendingEdit {
-			pendingEdit = nil
-			nav.sheet = .edit(item)
-		} else { openPendingEntry() }
+	private func leaveEditor() {
+		Task { await nav.leaveEditor(store) }
 	}
 
 	private func openPendingEntry() {
@@ -293,11 +284,20 @@ struct MacMainView: View {
 		guard !id.isEmpty else { return }
 		Task {
 			if store.home == nil { await store.loadHome() }
-			if let item = store.home?.panels.flatMap(\.days).flatMap(\.events).first(where: { $0.id == id }) {
-				nav.showDetail(item)
-			} else {
-				store.actionError = "Dieser Eintrag ist im aktuellen Zeitraum nicht mehr verfügbar."
+			for panel in store.home?.panels ?? [] {
+				for day in panel.days {
+					// Erledigte Aufgaben zeigt die Startseite nicht.
+					guard let item = day.events.first(where: { $0.id == id }),
+					      item.kind != "task" || item.completed != true else { continue }
+					nav.hiddenCalendars.remove(item.calendarId)
+					if let period = MacNavigation.Period.allCases.first(where: { $0.panelID == panel.id }) {
+						nav.period = period
+					}
+					await nav.open(item, slot: MacNavigation.slot(day.dayKey, item), store: store)
+					return
+				}
 			}
+			store.actionError = "Dieser Eintrag ist im aktuellen Zeitraum nicht mehr verfügbar."
 		}
 	}
 

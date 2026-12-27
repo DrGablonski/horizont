@@ -36,6 +36,61 @@ final class HorizontUITests: HorizontUITestCase {
 		waitFor(entry("Mac-Aufgabe"), "Neue Aufgabe erscheint nicht in der Zeitleiste")
 	}
 
+	/// Titelfeld der aufgeklappten Kachel mit diesem Inhalt.
+	private func titleField(_ title: String) -> XCUIElement {
+		app.descendants(matching: .any)
+			.matching(NSPredicate(format: "identifier == 'entry.title' AND value == %@", title))
+			.firstMatch
+	}
+
+	/// Klappt den Eintrag auf und wartet, bis der Cursor am Titelende steht.
+	private func openEntry(_ title: String) {
+		waitFor(entry(title), "Eintrag „\(title)“ fehlt").click()
+		waitFor(titleField(title), "Kachel zu „\(title)“ fehlt")
+		RunLoop.current.run(until: Date().addingTimeInterval(1))
+	}
+
+	private func taskUpdates() throws -> [[String: Any]] {
+		try mockRequests().filter { $0.method == "PATCH" && $0.path.hasPrefix("/api/tasks/") }.map { $0.body }
+	}
+
+	func testTitelInDerListeAendern() throws {
+		launch()
+		openEntry("Milch kaufen")
+		app.typeText(" heute\r")
+
+		_ = try waitForMockRequest("PATCH", pathPrefix: "/api/tasks/") {
+			$0["summary"] as? String == "Milch kaufen heute"
+		}
+		waitFor(entry("Milch kaufen heute"), "Neuer Titel fehlt in der Liste")
+		waitForDisappearance(element("entry.title"), "Die Kachel bleibt offen")
+	}
+
+	func testEscVerwirftAenderung() throws {
+		launch()
+		openEntry("Milch kaufen")
+		app.typeText(" heute")
+		app.typeKey(.escape, modifierFlags: [])
+
+		waitForDisappearance(element("entry.title"), "Die Kachel bleibt offen")
+		waitFor(entry("Milch kaufen"), "Alter Titel fehlt")
+		XCTAssertTrue(try taskUpdates().isEmpty, "Esc darf nichts speichern")
+	}
+
+	func testKlickAufAnderenEintragSpeichert() throws {
+		launch()
+		openEntry("Milch kaufen")
+		app.typeText(" heute")
+		entry("Steuererklärung abgeben").click()
+
+		_ = try waitForMockRequest("PATCH", pathPrefix: "/api/tasks/") {
+			$0["summary"] as? String == "Milch kaufen heute"
+		}
+		waitFor(titleField("Steuererklärung abgeben"), "Zweite Kachel fehlt")
+		waitFor(entry("Milch kaufen heute"), "Gespeicherter Titel fehlt in der Liste")
+		XCTAssertEqual(try taskUpdates().count, 1, "Die Änderung wurde doppelt gesendet")
+	}
+
 	func testBereicheWechseln() throws {
 		launch()
 		waitFor(entry("Zahnarzt"), "Zeitleiste fehlt")

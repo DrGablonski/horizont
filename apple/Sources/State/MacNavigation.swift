@@ -1,3 +1,4 @@
+import AppKit
 import HorizontKit
 import SwiftUI
 
@@ -32,18 +33,22 @@ final class MacNavigation {
 	enum Sheet: Identifiable {
 		/// Ohne `date` startet eine Aufgabe ohne Fälligkeit.
 		case create(event: Bool, date: Date?, title: String = "", exactTime: Bool = false)
-		case detail(EventItem)
-		case edit(EventItem)
 		case workflow
 
 		var id: String {
 			switch self {
 			case .create(let event, _, _, _): return event ? "event" : "task"
-			case .detail(let item): return "detail." + item.id
-			case .edit(let item): return "edit." + item.id
 			case .workflow: return "workflow"
 			}
 		}
+	}
+
+	/// Was gerade zu sehen ist. Ändert es sich, verlässt man die aufgeklappte Kachel.
+	struct Place: Equatable {
+		let section: Section
+		let period: Period
+		let date: Date
+		let query: String
 	}
 
 	/// Rückmeldung nach dem Anlegen. Aufgaben ohne Fälligkeit haben keinen Tag.
@@ -72,6 +77,11 @@ final class MacNavigation {
 	var searchRequest = 0
 	var sheet: Sheet?
 	var saved: Saved?
+	/// Aufgeklappter Eintrag samt Entwurf.
+	private(set) var editor: EntryEditor?
+	/// Eintrag, dessen Löschung noch bestätigt werden muss.
+	var deleteCandidate: EventItem?
+	var place: Place { Place(section: section, period: period, date: date, query: query) }
 	var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 	var targetDay: Date { section == .calendar && !isSearching ? date : .now }
 
@@ -106,7 +116,6 @@ final class MacNavigation {
 
 	func isIncluded(_ calendarId: String) -> Bool { !hiddenCalendars.contains(calendarId) }
 
-	func showDetail(_ event: EventItem) { sheet = .detail(event) }
 	func newTask(on date: Date? = nil) { sheet = .create(event: false, date: date ?? targetDay) }
 	func newEvent(on date: Date) { sheet = .create(event: true, date: date) }
 	func newWorkflow() { sheet = .workflow }
@@ -114,6 +123,66 @@ final class MacNavigation {
 	func selectWorkflow(_ id: String) {
 		openWorkflow(id)
 		select(.workflows)
+	}
+
+	// MARK: – Aufgeklappter Eintrag
+
+	static func slot(_ dayKey: String, _ event: EventItem) -> String { "\(dayKey).\(event.id)" }
+
+	/// Klappt den Eintrag auf, sobald der bisherige gespeichert ist.
+	func open(_ event: EventItem, slot: String, store: AppStore) async {
+		guard editor?.slot != slot else { return }
+		if await !finishEditing(store), let editor {
+			guard !editor.shown else { return }
+			// Die alte Kachel ist nicht zu sehen und darf andere Einträge nicht blockieren.
+			report(editor, to: store)
+		}
+		let next = EntryEditor(event: event, slot: slot, place: place)
+		Self.open[ObjectIdentifier(self)] = (next, store)
+		animate { editor = next }
+	}
+
+	/// Speichert und klappt zu. Bei einem Fehler bleibt die Kachel offen.
+	@discardableResult
+	func finishEditing(_ store: AppStore) async -> Bool {
+		guard let current = editor else { return true }
+		guard await current.save(store) else { return false }
+		if editor === current { cancelEditing() }
+		return true
+	}
+
+	/// Wie `finishEditing`, meldet Fehler aber auch außerhalb der Kachel.
+	func leaveEditor(_ store: AppStore) async {
+		guard let current = editor else { return }
+		if await !finishEditing(store) { report(current, to: store) }
+	}
+
+	/// Offene Entwürfe aller Fenster, gespeichert wird vor dem Beenden der App.
+	private static var open: [ObjectIdentifier: (editor: EntryEditor, store: AppStore)] = [:]
+
+	static var hasUnsavedEntries: Bool { open.values.contains { $0.editor.hasChanges } }
+
+	static func saveOpenEntries() async -> Bool {
+		var saved = true
+		for (id, entry) in open {
+			if await entry.editor.save(entry.store) { open[id] = nil } else { saved = false }
+		}
+		return saved
+	}
+
+	func cancelEditing() {
+		Self.open[ObjectIdentifier(self)] = nil
+		animate { editor = nil }
+	}
+
+	private func report(_ editor: EntryEditor, to store: AppStore) {
+		guard let error = editor.error else { return }
+		store.actionError = "„\(editor.event.summary)“ wurde nicht gespeichert. \(error)"
+	}
+
+	private func animate(_ change: () -> Void) {
+		let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+		withAnimation(reduced ? nil : .snappy(duration: 0.2), change)
 	}
 
 	// MARK: – Seiten im Kalender
