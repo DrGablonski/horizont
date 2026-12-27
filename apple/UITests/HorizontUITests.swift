@@ -23,6 +23,13 @@ final class HorizontUITests: HorizontUITestCase {
 		_ = try waitForMockRequest("POST", pathPrefix: "/api/auth/login")
 	}
 
+	func testAnmeldungMitFalschemPasswort() throws {
+		launch(loggedIn: false)
+		login(password: "falsch")
+		waitFor(element(containing: "Das Passwort ist falsch"), "Fehlermeldung fehlt")
+		XCTAssertTrue(app.textFields["login.server"].exists)
+	}
+
 	func testAufgabeAnlegen() throws {
 		launch()
 		waitFor(entry("Zahnarzt"), "Zeitleiste fehlt")

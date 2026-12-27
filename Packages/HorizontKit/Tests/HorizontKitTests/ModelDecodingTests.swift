@@ -63,7 +63,8 @@ final class ModelDecodingTests: XCTestCase {
 	}
 
 	func testFehlertexte() {
-		XCTAssertEqual(APIError.unauthorized.errorDescription, "Nicht angemeldet.")
+		XCTAssertEqual(APIError.unauthorized().errorDescription, "Nicht angemeldet.")
+		XCTAssertEqual(APIError.unauthorized("Das Passwort ist falsch.").errorDescription, "Das Passwort ist falsch.")
 		XCTAssertEqual(APIError.server("kaputt").errorDescription, "kaputt")
 		XCTAssertTrue(APIError.network("weg").errorDescription?.contains("weg") == true)
 	}

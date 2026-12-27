@@ -1,3 +1,4 @@
+import HorizontKit
 import SwiftUI
 
 /// Anmelde-Maske: Marke, darunter Server-, Benutzer- und Passwortfeld.
@@ -92,6 +93,9 @@ struct LoginView: View {
 					.padding(.vertical, DS.Space.xl)
 				}
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
+				// Berührt die Scrollfläche die Titelleiste, zeichnet macOS dort einen
+				// hellen Streifen in der Breite des Formulars.
+				.padding(.top, 1)
 
 				footnote
 					.padding(.bottom, DS.Space.lg)
@@ -141,7 +145,7 @@ struct LoginView: View {
 				try await auth.login(server: server, username: username, password: password)
 			} catch {
 				var message = error.localizedDescription
-				if !server.contains("://") {
+				if case APIError.network = error, !server.contains("://") {
 					message += " Tipp: Läuft der Server ohne TLS, http:// vor die Adresse setzen."
 				}
 				errorText = message

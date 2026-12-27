@@ -41,9 +41,31 @@ final class APIClientMockServerTests: XCTestCase {
 		do {
 			_ = try await client.login(username: "demo", password: "falsch")
 			XCTFail("Falsches Passwort muss scheitern")
-		} catch APIError.unauthorized {
-			// erwartet
+		} catch APIError.unauthorized(let reason) {
+			XCTAssertEqual(reason, "Das Passwort ist falsch.")
 		}
+		do {
+			_ = try await client.login(username: "niemand", password: "demo")
+			XCTFail("Unbekannter Benutzer muss scheitern")
+		} catch APIError.unauthorized(let reason) {
+			XCTAssertEqual(reason, "Den Benutzer „niemand“ gibt es nicht.")
+		}
+	}
+
+	func testAnmeldungOhneServer() async throws {
+		let closed = APIClient(serverURL: URL(string: "http://127.0.0.1:9")!)
+		do {
+			_ = try await closed.login(username: "demo", password: "demo")
+			XCTFail("Ohne Server muss die Anmeldung scheitern")
+		} catch APIError.network(let reason) {
+			XCTAssertTrue(reason.contains("127.0.0.1"), reason)
+		}
+	}
+
+	func testVerbindungsfehlerNennenDieUrsache() {
+		XCTAssertEqual(APIClient.reason(URLError(.cannotFindHost), host: "kalendr.example"),
+		               "Den Server „kalendr.example“ gibt es nicht. Prüfe die Adresse.")
+		XCTAssertTrue(APIClient.reason(URLError(.timedOut), host: "x").contains("antwortet nicht"))
 	}
 
 	func testZeitleisteHatAlleDreiBereiche() async throws {

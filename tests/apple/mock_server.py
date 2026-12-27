@@ -633,8 +633,10 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
     if p == ["health"]:
         return 200, {"ok": True}
     if p == ["auth", "login"] and method == "POST":
-        if b.get("username") != DEMO_USER["username"] or b.get("password") != DEMO_PASSWORD:
-            raise ApiError(401, "Benutzername oder Passwort falsch.")
+        if b.get("username") != DEMO_USER["username"]:
+            raise ApiError(401, f"Den Benutzer „{b.get('username')}“ gibt es nicht.")
+        if b.get("password") != DEMO_PASSWORD:
+            raise ApiError(401, "Das Passwort ist falsch.")
         return 200, {"ok": True, "user": DEMO_USER}, {"Set-Cookie": SESSION_COOKIE}
     if p == ["auth", "me"]:
         return 200, {"user": DEMO_USER}

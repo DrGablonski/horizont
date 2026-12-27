@@ -323,7 +323,8 @@ public struct NotifyConfigView: Codable {
 
 public enum APIError: LocalizedError {
 	case notConfigured
-	case unauthorized
+	/// Mit dem Grund des Servers, falls er bei der Anmeldung einen nennt.
+	case unauthorized(String? = nil)
 	case server(String)
 	case network(String)
 	case decoding
@@ -331,9 +332,9 @@ public enum APIError: LocalizedError {
 	public var errorDescription: String? {
 		switch self {
 		case .notConfigured: return "Server-URL nicht konfiguriert."
-		case .unauthorized: return "Nicht angemeldet."
+		case .unauthorized(let reason): return reason ?? "Nicht angemeldet."
 		case .server(let msg): return msg
-		case .network(let msg): return "Server nicht erreichbar: \(msg)"
+		case .network(let msg): return msg
 		case .decoding: return "Unerwartete Antwort vom Server."
 		}
 	}

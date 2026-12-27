@@ -39,10 +39,10 @@ public final class APIClient {
 		let revision = await recovery.revision
 		do {
 			return try await perform(req)
-		} catch APIError.unauthorized {
+		} catch APIError.unauthorized(let reason) {
 			guard path != "/api/auth/login", path != "/api/auth/logout",
 			      url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port
-			else { throw APIError.unauthorized }
+			else { throw APIError.unauthorized(reason) }
 			try await recovery.renew(after: revision)
 			return try await perform(req)
 		}
@@ -58,20 +58,18 @@ public final class APIClient {
 		do {
 			(data, response) = try await session.data(for: req)
 		} catch {
-			throw APIError.network(error.localizedDescription)
+			throw APIError.network(Self.reason(error, host: baseURL.host ?? baseURL.absoluteString))
 		}
 		guard let http = response as? HTTPURLResponse else {
 			throw APIError.network("Ungültige Antwort.")
 		}
 		guard (200...299).contains(http.statusCode) else {
 			var msg = "HTTP \(http.statusCode)"
+			let reason = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
 			if http.statusCode == 401 {
-				throw APIError.unauthorized
+				throw APIError.unauthorized(reason)
 			}
-			if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-			   let err = obj["error"] as? String {
-				msg = err
-			}
+			if let reason { msg = reason }
 			throw APIError.server(msg)
 		}
 		return data
@@ -92,10 +90,44 @@ public final class APIClient {
 	// MARK: – Auth
 
 	public func login(username: String, password: String) async throws -> AppUser {
-		let r: LoginResponse = try await send(
-			"/api/auth/login", method: "POST",
-			body: ["username": username, "password": password])
-		return r.user
+		do {
+			let r: LoginResponse = try await send(
+				"/api/auth/login", method: "POST",
+				body: ["username": username, "password": password])
+			return r.user
+		} catch APIError.unauthorized(nil) {
+			throw APIError.unauthorized("Benutzername oder Passwort ist falsch.")
+		} catch APIError.decoding {
+			throw APIError.server(Self.noHorizont)
+		} catch APIError.server("HTTP 404"), APIError.server("HTTP 405") {
+			throw APIError.server(Self.noHorizont)
+		}
+	}
+
+	private static let noHorizont =
+		"Unter dieser Adresse läuft kein Horizont-Server. Prüfe Adresse und Port."
+
+	/// Verbindungsfehler so, dass man sieht, was zu prüfen ist.
+	static func reason(_ error: Error, host: String) -> String {
+		switch (error as? URLError)?.code {
+		case .cannotFindHost?, .dnsLookupFailed?:
+			return "Den Server „\(host)“ gibt es nicht. Prüfe die Adresse."
+		case .cannotConnectToHost?:
+			return "„\(host)“ nimmt keine Verbindung an. Prüfe Adresse und Port und ob der Server läuft."
+		case .timedOut?:
+			return "„\(host)“ antwortet nicht. Prüfe die Adresse und ob der Server läuft."
+		case .notConnectedToInternet?:
+			return "Keine Netzwerkverbindung. Prüfe WLAN oder VPN."
+		case .networkConnectionLost?:
+			return "Die Verbindung zu „\(host)“ wurde unterbrochen."
+		case .secureConnectionFailed?:
+			return "Mit „\(host)“ ist keine verschlüsselte Verbindung möglich."
+		case .serverCertificateUntrusted?, .serverCertificateHasBadDate?,
+		     .serverCertificateHasUnknownRoot?, .serverCertificateNotYetValid?:
+			return "Das Sicherheitszertifikat von „\(host)“ ist ungültig."
+		default:
+			return "Server nicht erreichbar: \(error.localizedDescription)"
+		}
 	}
 
 	public func me() async throws -> AppUser {
@@ -436,7 +468,7 @@ private actor SessionRecovery {
 
 	func renew(after previous: Int) async throws {
 		guard previous == revision else { return }
-		guard let action else { throw APIError.unauthorized }
+		guard let action else { throw APIError.unauthorized() }
 		if let pending { return try await pending.value }
 		let task = Task { try await action() }
 		pending = task

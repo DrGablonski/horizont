@@ -84,7 +84,7 @@ final class AuthStore {
 			current = cached
 		}
 		await api.onUnauthorized { [weak self, weak api] in
-			guard let self, let api else { throw APIError.unauthorized }
+			guard let self, let api else { throw APIError.unauthorized() }
 			try await self.reauthenticate(api, expectedID: current.id)
 		}
 		serverURL = url.absoluteString
@@ -110,18 +110,18 @@ final class AuthStore {
 	}
 
 	private func reauthenticate(_ api: APIClient, expectedID: String) async throws {
-		guard client === api, let username = api.account else { throw APIError.unauthorized }
+		guard client === api, let username = api.account else { throw APIError.unauthorized() }
 		guard let password = password ?? Keychain.get("password") else {
 			clearSession()
-			throw APIError.unauthorized
+			throw APIError.unauthorized()
 		}
 		do {
 			let refreshed = try await api.login(username: username, password: password)
-			guard client === api, refreshed.id == expectedID else { throw APIError.unauthorized }
+			guard client === api, refreshed.id == expectedID else { throw APIError.unauthorized() }
 			user = refreshed
 		} catch APIError.unauthorized {
 			if client === api { clearSession() }
-			throw APIError.unauthorized
+			throw APIError.unauthorized()
 		}
 	}
 

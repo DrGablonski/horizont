@@ -1,3 +1,4 @@
+import HorizontKit
 import SwiftUI
 
 /// Anmelde-Maske: Ambient-Hintergrund + zentrierte Marke-Karte mit
@@ -165,7 +166,7 @@ struct LoginView: View {
 				try await auth.login(server: server, username: username, password: password)
 			} catch {
 				var message = error.localizedDescription
-				if !server.contains("://") {
+				if case APIError.network = error, !server.contains("://") {
 					message += " Tipp: Läuft der Server ohne TLS, http:// vor die Adresse setzen."
 				}
 				errorText = message

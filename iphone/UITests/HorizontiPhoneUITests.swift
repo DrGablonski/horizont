@@ -44,7 +44,7 @@ final class HorizontiPhoneUITests: HorizontUITestCase {
 	func testAnmeldungMitFalschemPasswort() throws {
 		launch(loggedIn: false)
 		login(password: "falsch")
-		waitFor(element(containing: "Nicht angemeldet"), "Fehlermeldung fehlt")
+		waitFor(element(containing: "Das Passwort ist falsch"), "Fehlermeldung fehlt")
 		XCTAssertTrue(app.textFields["login.server"].exists)
 	}
 
