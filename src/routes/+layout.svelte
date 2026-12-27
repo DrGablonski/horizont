@@ -4,6 +4,9 @@
 	import { onMount, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import '../app.css';
+	import { MediaQuery } from 'svelte/reactivity';
+	import Desktop from '$lib/desktop/Desktop.svelte';
+
 	import { applyTheme, getStoredTheme } from '$lib/theme';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 	import { Toaster } from '$lib/components/ui/sonner';
@@ -16,6 +19,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import Spinner from '$lib/components/ui/spinner/spinner.svelte';
 
+	const desktop = new MediaQuery('(min-width: 900px)');
 	let { children }: { children: Snippet } = $props();
 
 	// Der Server-Hook leitet unangemeldete Requests von App-Seiten bereits
@@ -26,9 +30,10 @@
 	// Client-Side-Auth (Login/Setup, wo onMount nicht erneut läuft) Header
 	// und Nav korrekt gerendert werden.
 	let meRequest = 0;
+	let loggingOut = $state(false);
 	$effect(() => {
 		const p = page.url.pathname;
-		if (p === '/login' || p === '/setup') return;
+		if (p === '/login' || p === '/setup' || loggingOut) return;
 		if (user) return;
 		const id = ++meRequest;
 		api
@@ -85,16 +90,21 @@
 		};
 	});
 
-	let loggingOut = $state(false);
 	async function logout(): Promise<void> {
+		if (loggingOut) return;
 		loggingOut = true;
+		meRequest++;
 		try {
 			await api.logout();
 		} catch {
 			/* Session ist eh in-memory; Redirect trotzdem. */
 		}
 		user = null;
-		await goto('/login', { invalidateAll: true });
+		try {
+			await goto('/login', { invalidateAll: true });
+		} finally {
+			loggingOut = false;
+		}
 	}
 
 	onMount(() => {
@@ -106,6 +116,9 @@
 	});
 </script>
 
+{#if desktop.current}
+	<Desktop {user} {logout}>{@render children()}</Desktop>
+{:else}
 <div class="flex min-h-screen flex-col bg-background text-foreground">
 	<header class="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
 		<div class="mx-auto flex h-14 w-full max-w-5xl items-center gap-4 px-4">
@@ -219,3 +232,4 @@
 </div>
 
 <Toaster richColors position="top-right" />
+{/if}

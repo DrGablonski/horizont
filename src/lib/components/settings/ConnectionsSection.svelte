@@ -2,7 +2,7 @@
 	import { onMount, tick, type Snippet } from 'svelte';
 	import { api } from '$lib/api';
 	import { errMsg } from '$lib/errors';
-	import type { ConnectionsResponse, TestResult } from '$lib/types';
+	import type { ConnectionsResponse, ConnectionView, TestResult } from '$lib/types';
 	import { toast } from 'svelte-sonner';
 	import Button from '$lib/components/ui/button/button.svelte';
 	import Input from '$lib/components/ui/input/input.svelte';
@@ -19,7 +19,9 @@
 	import XIcon from '@lucide/svelte/icons/x';
 
 	/** Die übrigen Einstellungen-Abschnitte (werden wie bisher erst nach dem Laden der Verbindungen eingeblendet). */
-	let { children }: { children?: Snippet } = $props();
+	let { children, calendars, onChanged }: {
+		children?: Snippet; calendars?: Snippet<[ConnectionView, () => Promise<void>]>; onChanged?: () => void
+	} = $props();
 
 	// ── Liste ───────────────────────────────────────────────────────────────
 	let data = $state<ConnectionsResponse | null>(null);
@@ -77,6 +79,7 @@
 			form.pass = '';
 			form.showNew = false;
 			await load();
+			onChanged?.();
 			toast.success('Verbindung gespeichert.');
 		} catch (e) {
 			toast.error(errMsg(e));
@@ -115,6 +118,7 @@
 			});
 			edit.id = null;
 			await load();
+			onChanged?.();
 			toast.success('Verbindung aktualisiert.');
 		} catch (e) {
 			toast.error(errMsg(e));
@@ -137,6 +141,7 @@
 		try {
 			await api.deleteConnection(id);
 			await load();
+			onChanged?.();
 			toast.success('Verbindung entfernt.');
 		} catch (e) {
 			toast.error(errMsg(e));
@@ -267,6 +272,7 @@
 						</div>
 					</div>
 				{/if}
+				{@render calendars?.(conn, load)}
 			{/each}
 		</div>
 	{:else}

@@ -6,6 +6,7 @@ import type {
 	ApiTokenGenerated,
 	ApiTokenView,
 	ArchiveMonth,
+	SearchResponse,
 	CalDavProvider,
 	CalendarCreateInput,
 	CalendarUpdateInput,
@@ -146,6 +147,9 @@ export const api = {
 
 	// Events
 	mainEvents: () => req<MainEventsResponse>('/api/events?scope=main'),
+	calendarMonth: (month: string) =>
+		req<ArchiveMonth>(`/api/events?scope=month&monat=${encodeURIComponent(month)}`),
+	search: (term: string) => req<SearchResponse>(`/api/events?scope=search&q=${encodeURIComponent(term)}`),
 	// Monat = YYYY-MM; null → neuester Archiv-Monat
 	archiveMonth: (monthKey: string | null) =>
 		req<ArchiveMonth>(

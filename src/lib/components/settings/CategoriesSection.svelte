@@ -12,11 +12,16 @@
 	import TagsIcon from '@lucide/svelte/icons/tags';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import Sheet from '$lib/desktop/Sheet.svelte';
 
 	/** Nach oben durchgereicht — der Benachrichtigungs-Abschnitt nutzt die Kategorien mit. */
-	let { cats = $bindable<TaskCategory[]>([]) } = $props();
+	let { cats = $bindable<TaskCategory[]>([]), desktop = false } = $props();
 
 	const form = $state({ saving: false, name: '', color: '#2563eb' });
+	let renaming = $state('');
+	let nextName = $state('');
+	let resetting = $state(false);
+	let error = $state('');
 
 	/** Ausstehender Lösch-Beschluss (Kategoriename) für den Bestätigungsdialog. */
 	let pendingDelete = $state<string | null>(null);
@@ -41,12 +46,14 @@
 
 	async function saveCats(next: TaskCategory[]): Promise<boolean> {
 		form.saving = true;
+		error = '';
 		try {
 			const r = await api.saveCategories(next);
 			cats = r.categories;
 			return true;
 		} catch (e) {
-			toast.error(errMsg(e));
+			if (desktop && (renaming || pendingDelete || resetting)) error = errMsg(e);
+			else toast.error(errMsg(e));
 			return false;
 		} finally {
 			form.saving = false;
@@ -69,16 +76,20 @@
 		}
 	}
 
-	async function renameCategory(oldName: string, newNameRaw: string): Promise<void> {
+	async function renameCategory(oldName: string, newNameRaw: string): Promise<boolean> {
 		const name = normalizeCategoryName(newNameRaw);
-		if (!name || name === oldName) return;
+		if (!name) return false;
+		if (name === oldName) return true;
 		if (cats.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-			toast.error('Diese Kategorie gibt es schon.');
-			return;
+			if (renaming) error = 'Diese Kategorie gibt es schon.';
+			else toast.error('Diese Kategorie gibt es schon.');
+			return false;
 		}
 		if (await saveCats(cats.map((c) => (c.name === oldName ? { ...c, name } : c)))) {
 			toast.success('Kategorie umbenannt.');
+			return true;
 		}
+		return false;
 	}
 
 	async function setCatColor(name: string, color: string): Promise<void> {
@@ -94,12 +105,14 @@
 		const name = pendingDelete;
 		if (await saveCats(cats.filter((c) => c.name !== name))) {
 			toast.success('Kategorie gelöscht.');
+			if (desktop) pendingDelete = null;
 		}
 	}
 
 	async function resetCategories(): Promise<void> {
 		if (await saveCats(DEFAULT_TASK_CATEGORIES.map((c) => ({ ...c })))) {
 			toast.success('Standard-Kategorien wiederhergestellt.');
+			resetting = false;
 		}
 	}
 
@@ -108,6 +121,50 @@
 	});
 </script>
 
+{#if desktop}
+	<section class="space-y-2">
+		<p class="sub pb-2">Kategorien ordnen deine Aufgaben und geben ihnen eine Farbe.</p>
+		{#each cats as c (c.name)}
+			<div class="row">
+				<input type="color" value={c.color} disabled={form.saving} aria-label={`Farbe für ${c.name}`}
+					onchange={e=>void setCatColor(c.name,e.currentTarget.value)} />
+				<span class="flex-1">{c.name}</span>
+				<button class="category-button" disabled={form.saving}
+					onclick={()=>{error='';renaming=c.name;nextName=c.name}}>Umbenennen</button>
+				<button class="tool danger" disabled={form.saving} aria-label={`Kategorie ${c.name} löschen`}
+					onclick={()=>{error='';removeCategory(c.name)}}><TrashIcon size={14} /></button>
+			</div>
+		{/each}
+		<form class="row pt-2" onsubmit={e=>{e.preventDefault(); if(!form.saving && form.name.trim())void addCategory()}}>
+			<input type="color" bind:value={form.color} aria-label="Farbe der neuen Kategorie" />
+			<input class="field flex-1" bind:value={form.name} maxlength={40} placeholder="Neue Kategorie" aria-label="Neue Kategorie" />
+			<button class="category-button" disabled={form.saving || !form.name.trim()}>Hinzufügen</button>
+		</form>
+		<div class="text-right">
+			<button class="category-button" disabled={form.saving} onclick={()=>{error='';resetting=true}}>
+				Standard wiederherstellen …
+			</button>
+		</div>
+	</section>
+	{#if renaming}
+		<Sheet title="Kategorie umbenennen" accept="Kategorie speichern" busy={form.saving} {error}
+			disabled={!normalizeCategoryName(nextName)} cancel={()=>renaming=''} submit={async()=>{
+				if(await renameCategory(renaming,nextName)) renaming='';
+			}}>
+			<label class="form-row">Name<input class="field" bind:value={nextName} maxlength={40} required /></label>
+		</Sheet>
+	{:else if pendingDelete}
+		<Sheet title="Kategorie löschen?" accept="Löschen" danger busy={form.saving} {error}
+			cancel={()=>pendingDelete=null} submit={confirmRemoveCategory}>
+			Bestehende Aufgaben behalten den Kategorienamen „{pendingDelete}“ ohne Farbe.
+		</Sheet>
+	{:else if resetting}
+		<Sheet title="Standardkategorien wiederherstellen?" accept="Wiederherstellen" danger busy={form.saving} {error}
+			cancel={()=>resetting=false} submit={resetCategories}>
+			Die Standardkategorien ersetzen deine aktuelle Kategorienliste.
+		</Sheet>
+	{/if}
+{:else}
 <div class="rounded-xl border border-border bg-card p-5">
 	<div class="flex items-center justify-between gap-3">
 		<div>
@@ -197,3 +254,15 @@
 		onClose={() => (pendingDelete = null)}
 	/>
 {/if}
+{/if}
+
+<style>
+	.category-button {
+		background: var(--muted);
+		border-radius: 5px;
+		padding: 4px 10px;
+	}
+	.category-button:hover:not(:disabled) {
+		background: var(--input);
+	}
+</style>

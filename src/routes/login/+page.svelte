@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 	import { goto } from '$app/navigation';
 	import Button from '$lib/components/ui/button/button.svelte';
 	import Input from '$lib/components/ui/input/input.svelte';
@@ -9,6 +11,7 @@
 	import HorizontMark from '$lib/components/HorizontMark.svelte';
 	import LogInIcon from '@lucide/svelte/icons/log-in';
 
+	const desktop = new MediaQuery('(min-width: 900px)');
 	let username = $state('');
 	let password = $state('');
 	let busy = $state(false);
@@ -34,6 +37,25 @@
 	<title>Anmelden · Horizont</title>
 </svelte:head>
 
+{#if desktop.current}
+	<main class="login">
+		<div class="absolute right-6 top-4"><ThemeToggle /></div>
+		<img src="/horizont-mac.png" alt="" width="60" height="60" />
+		<h1>Horizont</h1>
+		<p class="script">Vergangenheit, Jetzt, Zukunft</p>
+		<form onsubmit={submit}>
+			<label>Server<input class="field" value={location.origin} aria-describedby="server-hinweis" readonly /></label>
+			<p class="dim" id="server-hinweis">Du meldest dich auf dem Server dieser Webseite an.</p>
+			<label>Benutzername<input class="field" autocomplete="username" placeholder="Benutzername" bind:value={username} required /></label>
+			<label>Passwort<input class="field" type="password" autocomplete="current-password" placeholder="Passwort" bind:value={password} required /></label>
+			{#if error}<p class="danger" role="alert">{error}</p>{/if}
+			<button class="primary" disabled={busy || !username.trim() || !password}>
+				{busy ? 'Wird angemeldet …' : 'Anmelden'}
+			</button>
+		</form>
+		<footer class="dim">Dein Kalender auf deinem eigenen Server</footer>
+	</main>
+{:else}
 <div class="mx-auto flex min-h-[70vh] w-full max-w-sm flex-col justify-center">
 	<div class="mb-6 flex flex-col items-center gap-3">
 		<HorizontMark size={72} />
@@ -83,3 +105,44 @@
 		</Button>
 	</form>
 </div>
+
+{/if}
+
+<style>
+	.login {
+		display: flex;
+		align-items: center;
+		flex-direction: column;
+		min-height: 100dvh;
+		padding: 76px 0 16px;
+		position: relative;
+	}
+	.login h1 {
+		margin: 16px 0 6px;
+	}
+	.login form {
+		width: 316px;
+		margin: 24px 0 48px;
+		display: grid;
+		gap: 12px;
+	}
+	.login label {
+		display: grid;
+		gap: 4px;
+		color: var(--sub);
+		font-size: 11px;
+		font-weight: 550;
+	}
+	.login input {
+		font-weight: 400;
+		font-size: 13px;
+		color: var(--foreground);
+	}
+	.login button {
+		margin-top: 12px;
+	}
+	.login footer {
+		margin-top: auto;
+		font-size: 11px;
+	}
+</style>

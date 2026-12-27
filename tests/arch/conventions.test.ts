@@ -33,8 +33,16 @@ describe('UI-Regeln', () => {
 		expect(code).toEqual([]);
 	});
 
-	it('kein kursiver Text', () => {
-		expect(grep(svelteAndCss, /\bitalic\b|font-style:\s*italic|<em[\s>]/)).toEqual([]);
+	it('Kursivschrift nur für den Manrope-Begleittext des Mac-Designs', () => {
+		const desktop = 'src/lib/desktop/desktop.css';
+		const italic = /\b(?:italic|oblique)\b|<em[\s>]/;
+		const otherFiles = svelteAndCss.filter(f => f !== desktop);
+		expect(grep(otherFiles, italic)).toEqual([]);
+		const css = read(desktop);
+		const accent =
+			/(^|\n)(\.hz \.script\s*\{\s*)font:\s*italic 24px\s*\/\s*1\.2 Georgia,\s*"Times New Roman",\s*serif;/;
+		expect(css).toMatch(accent);
+		expect(css.replace(accent, '$1$2')).not.toMatch(italic);
 	});
 
 	it('Icons nur aus @lucide/svelte', () => {
@@ -43,7 +51,14 @@ describe('UI-Regeln', () => {
 		expect(deps).toContain('@lucide/svelte');
 	});
 
-	it('nur eine Schrift (Inter, lokal gebündelt), keine Fonts aus dem Netz', () => {
+	it('Inter und Manrope lokal gebündelt, keine Fonts aus dem Netz', () => {
+		for (const file of ['Manrope-Bold.ttf', 'Manrope-OFL.txt']) {
+			expect(existsSync(join(ROOT, 'static/fonts', file))).toBe(true);
+		}
+		const desktop = read('src/lib/desktop/desktop.css');
+		expect(
+			[...desktop.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(([, body]) => body.match(/src:\s*([^;]+);/)?.[1])
+		).toEqual(['url("/fonts/Manrope-Bold.ttf") format("truetype")']);
 		expect(deps.filter(d => d.startsWith('@fontsource'))).toEqual(['@fontsource-variable/inter']);
 		expect(grep(svelteAndCss, /fonts\.(googleapis|gstatic)\.com|use\.typekit|fonts\.bunny/)).toEqual([]);
 		expect(read('src/app.css')).toMatch(/--font-sans:\s*'Inter Variable'/);
