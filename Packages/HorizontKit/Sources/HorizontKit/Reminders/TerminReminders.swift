@@ -10,6 +10,23 @@ public final class TerminReminders: NSObject, UNUserNotificationCenterDelegate {
 
 	private static let enabledKey = "hz.reminder.enabled"
 	private static let leadKey = "hz.reminder.lead"
+	private nonisolated static let entryKey = "eventID"
+
+	/// Eine Mitteilung wurde angetippt; die App holt den Eintrag per `takePendingEntry()`.
+	public nonisolated static let openEntry = Notification.Name("hz.openEntry")
+	private static var pendingEntry: String?
+
+	/// `EventItem.id` der angetippten Mitteilung, nur einmal.
+	public static func takePendingEntry() -> String? {
+		defer { pendingEntry = nil }
+		return pendingEntry
+	}
+
+	/// Merkt den Eintrag vor, bis die Hauptansicht ihn öffnen kann.
+	public static func open(entry id: String) {
+		pendingEntry = id
+		NotificationCenter.default.post(name: openEntry, object: nil)
+	}
 
 	private var home: MainEventsResponse?
 	/// Macht laufende Planungen ungültig, sobald eine neuere ansteht.
@@ -99,6 +116,7 @@ public final class TerminReminders: NSObject, UNUserNotificationCenterDelegate {
 			content.title = reminder.title
 			content.body = reminder.body
 			content.sound = .default
+			content.userInfo = [Self.entryKey: reminder.eventID]
 			let trigger = UNTimeIntervalNotificationTrigger(
 				timeInterval: max(1, reminder.fireDate.timeIntervalSinceNow), repeats: false)
 			try? await center.add(UNNotificationRequest(
@@ -113,6 +131,18 @@ public final class TerminReminders: NSObject, UNUserNotificationCenterDelegate {
 		withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
 	) {
 		completionHandler([.banner, .list, .sound])
+	}
+
+	/// Antippen öffnet den Eintrag.
+	public nonisolated func userNotificationCenter(
+		_ center: UNUserNotificationCenter,
+		didReceive response: UNNotificationResponse,
+		withCompletionHandler completionHandler: @escaping () -> Void
+	) {
+		if let id = response.notification.request.content.userInfo[Self.entryKey] as? String {
+			Task { @MainActor in Self.open(entry: id) }
+		}
+		completionHandler()
 	}
 }
 #endif

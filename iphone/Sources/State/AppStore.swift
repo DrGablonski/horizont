@@ -1,29 +1,32 @@
 import HorizontKit
+import HorizontUI
 import Foundation
 import Observation
 import CryptoKit
 
-/// Datenhaltung für Start-, Archiv- und Workflow-Screens.
+/// Datenhaltung für Startseite, Kalender, Workflows und Einstellungen.
 @MainActor
 @Observable
 final class AppStore {
 	/// Für Feedback-Dialog u. Ä. direkt nutzbar (Datenzugriff bleibt gekapselt).
 	let client: APIClient
 
+	/// Erfolgreiche Änderungen entwerten Monatsansichten und laufende Suchen.
+	private(set) var revision = 0
+
 	// Start
 	var home: MainEventsResponse?
 	var homeError: String?
 	var homeBusy = false
 
-	// Archiv
-	var archive: ArchiveMonth?
-	var archiveError: String?
-	var archiveBusy = false
-
 	// Workflows
 	var workflows: [Workflow] = []
 	var workflowsError: String?
 	var workflowsBusy = false
+	/// Zuletzt angelegter Workflow, er wird nach dem Anlegen gezeigt.
+	private(set) var createdWorkflowID: String?
+	/// Fehler einer Aktion, die keine eigene Stelle für die Meldung hat.
+	var actionError: String?
 
 	// Kalender (für Einstellungen, Kalender-Chips + Task-/Termin-Dialog)
 	var calendars: [CalendarView] = []
@@ -36,12 +39,11 @@ final class AppStore {
 	// Einstellungen
 	var connections: [ConnectionView] = []
 	var providerPresets: [ProviderPreset] = []
-	var notify: NotifyConfigView?
 
 	private let serverBase: String
 	private var prefetchStarted = false
 	/// Fingerabdruck der Kalender-Sichtbarkeit; Teil des Snapshot-Keys für
-	/// home/archive, damit ein Sichtbarkeitswechsel alte Timelines entwertet.
+	/// home, damit ein Sichtbarkeitswechsel die alte Timeline entwertet.
 	private var snapshotGen = ""
 
 	/// Hört auf abgeschlossene Widget-Aktionen (Widget-Extension bzw.
@@ -74,13 +76,11 @@ final class AppStore {
 	private func loadSnapshots() {
 		lastSync = SnapshotStore.load(Date.self, name: "sync", serverBase: serverBase)
 		// Kalender zuerst: ihr Sichtbarkeits-Fingerabdruck ist der Snapshot-Key
-		// der Timelines (home/archive enthalten nur Termine sichtbarer Kalender).
+		// der Timeline (sie enthält nur Termine sichtbarer Kalender).
 		calendars = SnapshotStore.load([CalendarView].self, name: "calendars", serverBase: serverBase) ?? []
 		snapshotGen = Self.visibilityFingerprint(calendars)
 		home = SnapshotStore.load(MainEventsResponse.self, name: "home",
 		                          serverBase: serverBase, generation: snapshotGen)
-		archive = SnapshotStore.load(ArchiveMonth.self, name: "archive",
-		                             serverBase: serverBase, generation: snapshotGen)
 		workflows = SnapshotStore.load([Workflow].self, name: "workflows", serverBase: serverBase) ?? []
 		// Widget-Aktionen, deren Server-Aufruf noch läuft, gleich mit anzeigen.
 		let pending = pendingWidgetActions
@@ -114,11 +114,18 @@ final class AppStore {
 		prefetchStarted = true
 		await withTaskGroup(of: Void.self) { group in
 			group.addTask { await self.loadHome() }
-			group.addTask { await self.loadArchive() }
 			group.addTask { await self.loadWorkflows() }
 			group.addTask { await self.loadCalendars() }
 			group.addTask { await self.loadCategories() }
 		}
+	}
+
+	func calendarMonth(_ month: String) async throws -> ArchiveMonth {
+		try await client.calendarMonth(month)
+	}
+
+	func search(_ term: String) async throws -> CalendarResults {
+		try await client.calendarSearch(term)
 	}
 
 	// MARK: – Start
@@ -153,15 +160,6 @@ final class AppStore {
 		}
 	}
 
-	// MARK: – Schreibziel
-
-	/// Bevorzugtes Schreibziel für Schnellanlagen: Standardkalender, sonst der
-	/// erste beschreibbare Kalender. nil ⇒ der Server wählt selbst.
-	var preferredWriteCalendarId: String? {
-		let writable = calendars.filter(\.writable)
-		return writable.first(where: \.isDefault)?.id ?? writable.first?.id
-	}
-
 	/// Task anlegen und Timeline neu laden. Fehler als String zurück (Dialog zeigt ihn).
 	/// calendarId = nil ⇒ der Server wählt das Standardziel (Standardkalender).
 	func createTask(summary: String, calendarId: String?, category: String?, dueKey: String?) async -> String? {
@@ -176,10 +174,11 @@ final class AppStore {
 		var body: [String: Any] = ["summary": summary]
 		if let calendarId { body["calendarId"] = calendarId }
 		if let category { body["category"] = category }
-		if let dueKey { body["due"] = ["kind": "date", "key": dueKey] }
+		// Ein fehlendes Feld hieße für den Server „heute“.
+		body["due"] = dueKey.map { ["kind": "date", "key": $0] } ?? ["kind": "none"]
 		do {
 			let _: CreatedTask = try await postItem("/api/tasks", body: body)
-			await loadHome()
+			await reloadEvents()
 			return nil
 		} catch {
 			return error.localizedDescription
@@ -191,13 +190,14 @@ final class AppStore {
 	/// Ein Fehler bleibt ein Fehler: nie still in einen anderen Kalender schreiben.
 	func createEvent(summary: String, calendarId: String?, dayKey: String,
 	                 allDay: Bool, startMs: Int?, endMs: Int? = nil,
-	                 endDateKey: String? = nil, recurrence: EventRecurrence? = nil) async -> String? {
+	                 endDateKey: String? = nil, recurrence: EventRecurrence? = nil,
+	                 location: String? = nil) async -> String? {
 		do {
 			_ = try await client.createEvent(
 				summary: summary, calendarId: calendarId, dayKey: dayKey, allDay: allDay,
-				startMs: allDay ? nil : startMs, endMs: endMs,
+				startMs: allDay ? nil : startMs, location: location, endMs: endMs,
 				endDateKey: endDateKey, recurrence: recurrence)
-			await loadHome()
+			await reloadEvents()
 			return nil
 		} catch {
 			// Kalender inzwischen weg: Liste auffrischen, damit neu gewählt werden kann.
@@ -229,7 +229,7 @@ final class AppStore {
 			_ = try await client.updateTask(
 				calendarId: event.calendarId, uid: event.uid, summary: summary,
 				category: catChange, dueKey: dueChange)
-			await loadHome()
+			await reloadEvents()
 			return nil
 		} catch {
 			return error.localizedDescription
@@ -248,7 +248,7 @@ final class AppStore {
 				// Leerer String löscht den Ort; nil würde ihn auf dem Server behalten.
 				location: location ?? "", endDateKey: allDay ? endDateKey : nil,
 				occurrenceMs: event.recurring == true ? event.startMs : nil)
-			await loadHome()
+			await reloadEvents()
 			return nil
 		} catch {
 			return error.localizedDescription
@@ -257,19 +257,16 @@ final class AppStore {
 
 	private var isCurrent: Bool { SnapshotStore.activeSession == client.sessionID }
 	private var homeRequest = 0
-	private var archiveRequest = 0
 	private(set) var lastSync: Date?
 	private(set) var offline = false
 	private var updating = Set<String>()
-	private(set) var undoTitle: String?
-	private var undoID: UUID?
-	private var undoAction: (() -> Void)?
+	/// Zuletzt abgehakte Aufgabe, solange sie sich wieder öffnen lässt.
+	private(set) var lastCompleted: EventItem?
+	private var undoTimeout: Task<Void, Never>?
 
 	func refresh() async {
 		await withTaskGroup(of: Void.self) { group in
-			let month = archive?.monthKey
 			group.addTask { await self.loadHome() }
-			group.addTask { await self.loadArchive(monthKey: month) }
 			group.addTask { await self.loadWorkflows() }
 			group.addTask { await self.loadCalendars() }
 			group.addTask { await self.loadCategories() }
@@ -277,35 +274,29 @@ final class AppStore {
 	}
 
 	func undo() {
-		let action = undoAction
-		undoID = nil
-		undoTitle = nil
-		undoAction = nil
-		action?()
+		guard let task = lastCompleted else { return }
+		dismissUndo()
+		Task { await setCompleted(task, false) }
 	}
 
-	/// Erst nach Ablauf der Frist löschen. Eine Neuanlage würde UID und Metadaten verlieren.
-	func deleteItem(_ event: EventItem) async {
-		guard undoID == nil else {
-			homeError = "Bitte die laufende Aktion abwarten."
-			return
-		}
-		let id = UUID()
-		undoID = id
-		undoTitle = "„\(event.summary)“ wird gelöscht"
-		try? await Task.sleep(for: .seconds(5))
-		guard undoID == id else { return }
-		undo()
-		guard !Task.isCancelled, isCurrent else { return }
+	func dismissUndo() {
+		undoTimeout?.cancel()
+		lastCompleted = nil
+	}
+
+	/// Die Rückfrage hat die Oberfläche schon gestellt.
+	func deleteEntry(_ event: EventItem) async -> String? {
 		do {
 			if event.kind == "task" {
 				try await client.deleteTask(calendarId: event.calendarId, uid: event.uid)
 			} else {
 				try await client.deleteEvent(calendarId: event.calendarId, uid: event.uid)
 			}
+			if lastCompleted?.id == event.id { dismissUndo() }
 			await reloadEvents()
+			return nil
 		} catch {
-			homeError = error.localizedDescription
+			return error.localizedDescription
 		}
 	}
 
@@ -316,59 +307,30 @@ final class AppStore {
 	private func setCompleted(_ event: EventItem, _ completed: Bool) async {
 		guard updating.insert(event.id).inserted else { return }
 		defer { updating.remove(event.id) }
+		actionError = nil
 		do {
 			try await client.updateTaskCompleted(
 				calendarId: event.calendarId, uid: event.uid, completed: completed)
-			if completed && undoID == nil {
-				let id = UUID()
-				undoID = id
-				undoTitle = "„\(event.summary)“ erledigt"
-				undoAction = { [weak self] in
-					Task { await self?.setCompleted(event, false) }
+			if completed {
+				dismissUndo()
+				lastCompleted = event
+				undoTimeout = Task { [weak self] in
+					do { try await Task.sleep(for: .seconds(10)) } catch { return }
+					self?.lastCompleted = nil
 				}
-				Task {
-					try? await Task.sleep(for: .seconds(5))
-					if undoID == id {
-						undoAction = nil
-						undo()
-					}
-				}
+			} else if lastCompleted?.id == event.id {
+				dismissUndo()
 			}
 			updating.remove(event.id)
 			await reloadEvents()
 		} catch {
-			homeError = error.localizedDescription
-			archiveError = error.localizedDescription
+			actionError = "„\(event.summary)“ konnte nicht geändert werden. \(error.localizedDescription)"
 		}
 	}
 
 	private func reloadEvents() async {
-		async let timeline: Void = loadHome()
-		await loadArchive(monthKey: archive?.monthKey)
-		await timeline
-	}
-
-	// MARK: – Archiv
-
-	func loadArchive(monthKey: String? = nil) async {
-		archiveRequest += 1
-		let request = archiveRequest
-		archiveBusy = true
-		defer { if request == archiveRequest { archiveBusy = false } }
-		do {
-			let fetched = try await client.archiveMonth(monthKey)
-			guard request == archiveRequest else { return }
-			archiveError = fetched.error
-			if fetched.error != nil {
-				if archive == nil || archive?.error != nil { archive = fetched }
-				return
-			}
-			archive = fetched
-			saveSnapshot(fetched, name: "archive", generation: snapshotGen)
-		} catch {
-			guard request == archiveRequest, !Task.isCancelled else { return }
-			archiveError = error.localizedDescription
-		}
+		revision += 1
+		await loadHome()
 	}
 
 	// MARK: – Workflows
@@ -402,7 +364,7 @@ final class AppStore {
 			}
 			publishWidgetsWorkflows()
 		} catch {
-			workflowsError = error.localizedDescription
+			actionError = error.localizedDescription
 		}
 	}
 
@@ -411,15 +373,16 @@ final class AppStore {
 			let updated = try await client.resetWorkflow(workflowId: id)
 			replaceWorkflow(updated)
 		} catch {
-			workflowsError = error.localizedDescription
+			actionError = error.localizedDescription
 		}
 	}
 
 	/// Workflow anlegen; Erfolg = nil, sonst Fehlertext (Dialog zeigt ihn).
 	func createWorkflow(title: String, steps: [String]) async -> String? {
 		do {
-			_ = try await client.createWorkflow(title: title, steps: steps)
-			await loadWorkflows()
+			let created = try await client.createWorkflow(title: title, steps: steps)
+			replaceWorkflow(created)
+			createdWorkflowID = created.id
 			return nil
 		} catch {
 			return error.localizedDescription
@@ -444,7 +407,7 @@ final class AppStore {
 			try await client.deleteWorkflow(workflowId: id)
 			publishWidgetsWorkflows()
 		} catch {
-			workflowsError = error.localizedDescription
+			actionError = error.localizedDescription
 			await loadWorkflows()
 		}
 	}
@@ -493,10 +456,9 @@ final class AppStore {
 
 	// MARK: – Widgets
 
-	/// Akzentfarbe des Theme-Stores (App-Group-Defaults; Widgets lesen mit).
+	/// Akzentfarbe des Designs für die Widget-Snapshots.
 	private var widgetAccent: WidgetSnapshot.Accent {
-		WidgetSnapshot.Accent(light: ThemeStore.shared.accentPreset.light,
-		                      dark: ThemeStore.shared.accentPreset.dark)
+		WidgetSnapshot.Accent(light: DS.accentLight, dark: DS.accentDark)
 	}
 
 	/// Timeline-Snapshot in die App Group spiegeln (nach loadHome/toggleTask).
@@ -532,10 +494,9 @@ final class AppStore {
 		let gen = Self.visibilityFingerprint(calendars)
 		if gen != snapshotGen {
 			snapshotGen = gen
-			// Bereits geladene Timelines unter neuem Key weitersichern, sonst
-			// fehlen sie beim nächsten Start, obwohl sie noch aktuell sind.
+			// Die geladene Timeline unter neuem Key weitersichern, sonst fehlt
+			// sie beim nächsten Start, obwohl sie noch aktuell ist.
 			if let home, home.error == nil, homeError == nil { saveSnapshot(home, name: "home", generation: gen) }
-			if let archive, archive.error == nil, archiveError == nil { saveSnapshot(archive, name: "archive", generation: gen) }
 		}
 	}
 
@@ -642,41 +603,7 @@ final class AppStore {
 	func testConnection(id: String) async -> TestResult? {
 		try? await client.testConnection(id: id)
 	}
-
-	func loadNotify() async {
-		do {
-			notify = try await client.notifyConfig()
-		} catch {}
-	}
-
-	/// Notify-Konfiguration speichern; Erfolg = nil, sonst Fehlertext.
-	func saveNotify(frequency: NotifyFrequency, time: String, weekday: Int,
-	                intervalHours: Int, url: String, prompt: String,
-	                categories: [String]) async -> String? {
-		let body: [String: Any] = [
-			"frequency": frequency.rawValue,
-			"time": time,
-			"weekday": weekday,
-			"intervalHours": intervalHours,
-			"url": url,
-			"prompt": prompt,
-			"categories": categories
-		]
-		do {
-			notify = try await client.saveNotifyConfig(body)
-			return nil
-		} catch {
-			return error.localizedDescription
-		}
-	}
-
-	/// Testversand mit den aktuellen Formularwerten (leer = gespeicherte Config); Erfolg = nil.
-	func sendNotifyTest(url: String = "", prompt: String = "") async -> String? {
-		do {
-			_ = try await client.sendNotifyTest(url: url, prompt: prompt)
-			return nil
-		} catch {
-			return error.localizedDescription
-		}
-	}
 }
+
+// Die Hauptansichten aus HorizontUI arbeiten auf diesem Stand.
+extension AppStore: HorizonStore {}

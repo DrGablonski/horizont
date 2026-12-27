@@ -3,6 +3,8 @@ import Foundation
 /// Eine geplante lokale Terminerinnerung.
 public struct PlannedReminder: Equatable, Sendable {
 	public let id: String
+	/// `EventItem.id`, damit die Mitteilung ihren Eintrag öffnen kann.
+	public let eventID: String
 	public let title: String
 	public let body: String
 	public let fireDate: Date
@@ -43,7 +45,8 @@ public enum ReminderPlan {
 			guard seen.insert(id).inserted else { continue }
 			var body = "Beginnt um \(formatter.string(from: start)) Uhr"
 			if let location = event.location, !location.isEmpty { body += " · \(location)" }
-			result.append(PlannedReminder(id: id, title: event.summary, body: body, fireDate: fireDate))
+			result.append(PlannedReminder(
+				id: id, eventID: event.id, title: event.summary, body: body, fireDate: fireDate))
 		}
 		return Array(result.sorted { ($0.fireDate, $0.id) < ($1.fireDate, $1.id) }.prefix(limit))
 	}

@@ -15,14 +15,19 @@ Speicher, keine Zugangsdaten, kein Forgejo. CI: `.github/workflows/apple-e2e.yml
 
 ## Abgedeckte Abläufe
 
-- **Alle Apps:** Start mit Server-URL → Zeitleiste (Vergangenheit/Jetzt/Zukunft
-  mit Fixture-Terminen), Login über die Anmeldemaske, Aufgabe anlegen
-  (Server-Aufruf wird im Mock geprüft), Wechsel zwischen den Bereichen.
+- **Alle Apps:** Start mit Server-URL, Login über die Anmeldemaske, Aufgabe
+  anlegen (Server-Aufruf wird im Mock geprüft), Wechsel zwischen den Bereichen.
 - **macOS zusätzlich:** Titel in der aufgeklappten Kachel ändern (Enter speichert,
   Esc verwirft, Klick auf einen anderen Eintrag speichert und öffnet ihn).
-- **iPhone zusätzlich:** Login mit falschem Passwort, Termin über Details →
-  Bearbeiten umbenennen, „Fehler melden“-Blatt öffnen und absenden
-  (Regression: Absturz beim Öffnen, behoben in 90fe594), alle Tabs.
+- **iPhone und iPad** (`UITestsShared/HorizonFlowTests.swift`): Wischen und Pfeile,
+  Kachel speichern/verwerfen/löschen, Abhaken mit Rückgängig, Eingabezeile und
+  voller Editor, Kalender Woche/Monat, Filter, Suche, Workflows samt Schritten,
+  Einstellungen (Kalenderquellen, Kalender, Kategorien), neuer Termin mit Ort,
+  Serie und anderem Kalender, Server nicht erreichbar, Öffnen aus einer
+  Mitteilung, falsches Passwort.
+- **iPhone zusätzlich:** „Fehler melden“-Blatt öffnen und absenden
+  (Regression: Absturz beim Öffnen, behoben in 90fe594).
+- **iPad zusätzlich:** quer drei Spalten, hochkant untereinander.
 
 ## Lokal ausführen (Mac)
 
@@ -51,8 +56,11 @@ cd Packages/HorizontKit && HORIZONT_MOCK_URL=http://127.0.0.1:8765 swift test
   der UserDefaults). `GET /api/auth/me` des Mocks bestätigt jede Session, die App
   startet also direkt in der Hauptansicht. Ohne das Argument erscheint die
   Anmeldemaske (Benutzer `demo`, Passwort `demo`).
+- `-HZUITestOpenEntry <Eintrags-ID>` (iPhone/iPad, Debug) verhält sich wie eine
+  angetippte Terminerinnerung.
 - Test-Steuerung des Mocks: `POST /__reset` (Fixtures zurücksetzen),
-  `GET /__requests` (Protokoll der schreibenden API-Aufrufe).
+  `POST /__fail` (bis zum nächsten Reset antworten alle API-Aufrufe außer der
+  Anmeldung mit 503), `GET /__requests` (Protokoll der schreibenden API-Aufrufe).
 
 ## xtool (iPhone-Build unter Linux)
 

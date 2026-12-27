@@ -12,7 +12,8 @@ settings:
     MARKETING_VERSION: "0.1.2"
     CURRENT_PROJECT_VERSION: "3"
     DEVELOPMENT_TEAM: "2BKRSMQG7C"
-# Geteilte Basis (API-Modelle, APIClient, Keychain) als lokales Swift-Paket.
+# Geteilte Basis (API-Modelle, APIClient, Keychain; HorizontUI = Design) als
+# lokales Swift-Paket.
 packages:
   HorizontKit:
     path: ../Packages/HorizontKit
@@ -28,6 +29,8 @@ targets:
       - target: HorizontWidgets
         embed: true
       - package: HorizontKit
+      - package: HorizontKit
+        product: HorizontUI
     info:
       path: Support/Info.plist
       properties:
@@ -72,6 +75,8 @@ targets:
       - path: Sources/Support/AppGroup.swift
     dependencies:
       - package: HorizontKit
+      - package: HorizontKit
+        product: HorizontUI
     info:
       path: Support/Widgets-Info.plist
       properties:

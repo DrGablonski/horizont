@@ -52,8 +52,7 @@ enum BackgroundRefresh {
 		if let home = try? await api.mainEvents(), home.error == nil,
 		   UserDefaults.standard.string(forKey: "serverURL") == raw,
 		   Keychain.get("username") != nil, !Task.isCancelled {
-			let preset = ThemeStore.shared.accentPreset
-			WidgetBridge.publish(groupID: AppGroup.id, accent: .init(light: preset.light, dark: preset.dark), home: home)
+			WidgetBridge.publish(groupID: AppGroup.id, accent: .init(light: DS.accentLight, dark: DS.accentDark), home: home)
 			await TerminReminders.shared.sync(home)
 		}
 	}

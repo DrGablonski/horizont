@@ -56,8 +56,6 @@ struct WorkflowEntry: WidgetKit.TimelineEntry {
 	let snapshot: WidgetSnapshot?
 	let workflowId: String?
 
-	var todayKey: String { WidgetSnapshot.dayKey(for: date) }
-
 	/// Der angezeigte Workflow: gewählte ID, sonst der erste offene.
 	var workflow: WidgetSnapshot.Flow? {
 		guard let snapshot else { return nil }
@@ -67,8 +65,6 @@ struct WorkflowEntry: WidgetKit.TimelineEntry {
 		}
 		return snapshot.workflows.first
 	}
-
-	var accent: WidgetSnapshot.Accent { snapshot?.accent ?? WidgetSnapshot.empty.accent }
 }
 
 // MARK: – Provider
@@ -98,106 +94,171 @@ struct WorkflowProvider: AppIntentTimelineProvider {
 	}
 }
 
-// MARK: – Ansicht
+// MARK: – Workflow und Live-Aktivität
 
-/// Fortschritt „3 von 7" – der nächste zu erledigende Schritt zählt mit.
-private func workflowPosition(_ flow: WidgetSnapshot.Flow) -> Int {
-	min(flow.doneSteps + 1, max(flow.totalSteps, 1))
+/// Ring und Zähler beziehen sich immer auf die erledigten Schritte. Die
+/// Position des aktiven Schritts kann bei freier Reihenfolge davon abweichen.
+struct WorkflowRing: View {
+	let erledigt: Int
+	let gesamt: Int
+	let akzent: Color
+	private let linie: CGFloat = 3
+
+	var body: some View {
+		let anteil = gesamt > 0 ? min(Double(erledigt) / Double(gesamt), 1) : 0
+		ZStack {
+			Circle().strokeBorder(akzent.opacity(0.25), lineWidth: linie)
+			if anteil > 0 {
+				Circle()
+					.inset(by: linie / 2)
+					.trim(from: 0, to: anteil)
+					.stroke(akzent, style: StrokeStyle(lineWidth: linie, lineCap: .round))
+					.rotationEffect(.degrees(-90))
+					.widgetAccentable()
+			}
+		}
+		.accessibilityLabel("\(erledigt) von \(gesamt) erledigt")
+	}
 }
 
-private func workflowFortschritt(_ flow: WidgetSnapshot.Flow) -> Double {
-	guard flow.totalSteps > 0 else { return 0 }
-	return min(Double(flow.doneSteps) / Double(flow.totalSteps), 1)
+struct WorkflowBalken: View {
+	let erledigt: Int
+	let gesamt: Int
+	let farben: WidgetFarben
+	/// Nur die Live-Aktivität kennt die Reihenfolge der einzelnen Schritte.
+	var zustand: WorkflowActivityState? = nil
+
+	var body: some View {
+		let schiene = farben.sekundär.opacity(0.25)
+		if gesamt > 0 {
+			GeometryReader { geo in
+				if CGFloat(gesamt) * 7 <= geo.size.width {
+					HStack(spacing: 3) {
+						ForEach(0..<gesamt, id: \.self) { i in
+							let fertig = zustand?.segments[i] ?? (i < erledigt)
+							let aktiv = zustand?.currentIndex == i
+							Capsule()
+								.fill(fertig ? farben.akzent : (aktiv ? farben.akzent.opacity(0.55) : schiene))
+								.widgetAccentable(fertig || aktiv)
+						}
+					}
+				} else {
+					// Bei vielen Schritten würden die Lücken den Platz aufbrauchen.
+					Capsule().fill(schiene)
+					Capsule().fill(farben.akzent)
+						.frame(width: geo.size.width * min(1, CGFloat(erledigt) / CGFloat(gesamt)))
+						.widgetAccentable()
+				}
+			}
+			.frame(height: 5)
+			.accessibilityHidden(true)
+		}
+	}
+}
+
+struct WorkflowSchritt: View {
+	let workflowId: String
+	let stepId: String?
+	let titel: String
+	let farben: WidgetFarben
+	var größe: CGFloat = 15
+	var zeilen = 2
+	var fertig = false
+
+	var body: some View {
+		HStack(spacing: 4) {
+			if let stepId, !fertig {
+				Button(intent: CompleteStepIntent(workflowId: workflowId, stepId: stepId)) {
+					Image(systemName: "circle")
+						.font(.system(size: größe + 4))
+						.foregroundStyle(farben.akzent)
+						.frame(width: größe + 16, height: größe + 16)
+						.contentShape(Rectangle())
+						.widgetAccentable()
+				}
+				.buttonStyle(.plain)
+				.accessibilityLabel("Schritt abhaken: \(titel)")
+				.padding(.leading, -6)
+			} else if fertig {
+				Image(systemName: "checkmark.circle.fill")
+					.foregroundStyle(farben.akzent)
+					.widgetAccentable()
+			}
+			Text(titel)
+				.font(WidgetSchrift.überschrift(größe))
+				.foregroundStyle(farben.text)
+				.lineLimit(zeilen)
+				.minimumScaleFactor(0.8)
+				.frame(maxWidth: .infinity, alignment: .leading)
+		}
+	}
 }
 
 struct WorkflowWidgetView: View {
 	@Environment(\.widgetFamily) private var family
-	@Environment(\.colorScheme) private var scheme
-
 	let entry: WorkflowEntry
 
-	private var farben: WidgetFarben {
-		WidgetFarben(accent: entry.accent, scheme: scheme)
-	}
-
 	var body: some View {
-		VStack(alignment: .leading, spacing: WSRaster.sm) {
-			if let flow = entry.workflow {
-				WidgetKopf(title: flow.title,
-						   unterzeile: "Workflow",
-						   farben: farben)
-				inhalt(flow)
-				Spacer(minLength: 0)
-				if let notice = entry.snapshot?.notice {
-					WidgetHinweis(text: notice, farben: farben)
+		let groß = family == .systemLarge
+		let klein = family == .systemSmall
+		let flow = entry.workflow
+		let fortschritt = klein ? nil : flow.map { "\($0.doneSteps) von \($0.totalSteps) erledigt" }
+		WidgetSeite(snapshot: entry.snapshot, titel: flow?.title ?? "Workflow.", zusatz: fortschritt) { farben in
+			if let flow {
+				HStack(spacing: 8) {
+					if klein {
+						Text("\(flow.doneSteps)/\(flow.totalSteps)")
+							.font(.custom("Georgia-Italic", fixedSize: 14))
+							.foregroundStyle(farben.akzent)
+							.lineLimit(1)
+							.widgetAccentable()
+							.layoutPriority(1)
+					}
+					WorkflowBalken(erledigt: flow.doneSteps, gesamt: flow.totalSteps, farben: farben)
 				}
-			} else if entry.snapshot == nil {
-				KeinSnapshotView(farben: farben)
+				if groß && flow.activeStepId != nil {
+					Text("Als Nächstes")
+						.font(.system(size: 13, weight: .medium))
+						.foregroundStyle(farben.akzent)
+				}
+				WorkflowSchritt(workflowId: flow.id, stepId: flow.activeStepId,
+				                titel: flow.activeStepTitle ?? (flow.totalSteps == 0 ? "Noch keine Schritte" : "Wird aktualisiert …"),
+				                farben: farben, größe: groß ? 18 : (klein ? 13 : 16),
+				                zeilen: groß ? 3 : 2)
+				if groß, let andere = entry.snapshot?.workflows.filter({ $0.id != flow.id }), !andere.isEmpty {
+					weitere(andere, farben: farben)
+				}
 			} else {
-				KeinWorkflowView(farben: farben)
-			}
-		}
-		.containerBackground(for: .widget) { WidgetHintergrund(accent: entry.accent) }
-	}
-
-	@ViewBuilder
-	private func inhalt(_ flow: WidgetSnapshot.Flow) -> some View {
-		VStack(alignment: .leading, spacing: WSRaster.xs + 2) {
-			HStack(spacing: WSRaster.sm) {
-				Text("\(workflowPosition(flow)) von \(flow.totalSteps)")
-					.font(.system(size: 13, weight: .semibold).monospacedDigit())
-					.foregroundStyle(farben.textPrimary)
-				Spacer(minLength: 0)
-			}
-			fortschrittsbalken(flow)
-			if let step = flow.activeStepTitle {
-				Text(step)
-					.font(.system(size: 12))
-					.foregroundStyle(farben.textSecondary)
-					.lineLimit(family == .systemLarge ? 2 : 1)
-			}
-			if let stepId = flow.activeStepId {
-				Button(intent: CompleteStepIntent(workflowId: flow.id, stepId: stepId)) {
-					Text("Erledigt")
-						.font(.system(size: 11, weight: .semibold))
-						.foregroundStyle(farben.surface)
-						.padding(.horizontal, WSRaster.sm)
-						.padding(.vertical, WSRaster.xxs + 1)
-						.background(farben.accent, in: Capsule())
-				}
-				.buttonStyle(.plain)
+				WidgetLeer(text: "Kein offener Workflow", symbol: "checkmark.circle", farben: farben)
 			}
 		}
 	}
 
-	private func fortschrittsbalken(_ flow: WidgetSnapshot.Flow) -> some View {
+	private func weitere(_ flows: [WidgetSnapshot.Flow], farben: WidgetFarben) -> some View {
 		GeometryReader { geo in
-			ZStack(alignment: .leading) {
-				Capsule()
-					.fill(farben.fillSubtle)
-					.frame(height: 5)
-				Capsule()
-					.fill(farben.accent)
-					.frame(width: geo.size.width * workflowFortschritt(flow), height: 5)
+			let anzahl = Int(geo.size.height / 26) - 1
+			if anzahl > 0 {
+				VStack(alignment: .leading, spacing: 0) {
+					Text("Weitere Workflows")
+						.font(WidgetSchrift.überschrift(14))
+						.foregroundStyle(farben.sekundär)
+						.frame(height: 26)
+					ForEach(flows.prefix(anzahl)) { flow in
+						HStack {
+							Text(flow.title)
+								.foregroundStyle(farben.text)
+								.frame(maxWidth: .infinity, alignment: .leading)
+							Text("\(flow.doneSteps)/\(flow.totalSteps)")
+								.foregroundStyle(farben.sekundär)
+								.monospacedDigit()
+								.layoutPriority(1)
+						}
+						.font(.system(size: 14))
+						.lineLimit(1)
+						.frame(height: 26)
+					}
+				}
 			}
-		}
-		.frame(height: 5)
-	}
-}
-
-/// Kein offener Workflow (alle erledigt oder noch keiner vorhanden).
-struct KeinWorkflowView: View {
-	let farben: WidgetFarben
-
-	var body: some View {
-		VStack(alignment: .leading, spacing: WSRaster.xs) {
-			Image(systemName: "checkmark.seal")
-				.font(.system(size: 20, weight: .light))
-				.foregroundStyle(farben.success)
-			Text("Kein offener Workflow")
-				.font(.system(size: 12, weight: .medium))
-				.foregroundStyle(farben.textPrimary)
-			Spacer(minLength: 0)
 		}
 	}
 }
@@ -206,50 +267,67 @@ struct WorkflowWidget: Widget {
 	static let kind = "de.hott.horizont.workflow"
 
 	var body: some WidgetConfiguration {
-		AppIntentConfiguration(kind: Self.kind,
-							   intent: WorkflowConfigurationIntent.self,
-							   provider: WorkflowProvider()) { entry in
+		AppIntentConfiguration(kind: Self.kind, intent: WorkflowConfigurationIntent.self,
+		                       provider: WorkflowProvider()) { entry in
 			WorkflowWidgetView(entry: entry)
 		}
 		.configurationDisplayName("Workflow")
-		.description("Fortschritt eines offenen Workflows in Horizont.")
+		.description("Fortschritt und nächster Schritt eines offenen Workflows.")
 		.supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+		.contentMarginsDisabled()
 	}
 }
 
-// MARK: – Workflow (Sperrbildschirm, Accessory circular – nur iOS)
-
 #if os(iOS)
 struct WorkflowAccessoryView: View {
-	@Environment(\.colorScheme) private var scheme
-
+	@Environment(\.widgetFamily) private var family
 	let entry: WorkflowEntry
 
 	var body: some View {
-		let flow = entry.workflow
-		let accent = WidgetFarben(accent: entry.accent, scheme: scheme).accent
-		let fortschritt = flow.map(workflowFortschritt) ?? 0
-		ZStack {
-			// Die Linie bleibt im Rahmen, sonst schneidet das System sie an.
-			Circle()
-				.strokeBorder(Color.primary.opacity(0.25), lineWidth: 3)
-			Circle()
-				.inset(by: 1.5)
-				.trim(from: 0, to: fortschritt)
-				.stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-				.rotationEffect(.degrees(-90))
-			if let flow {
-				Text("\(flow.doneSteps)/\(flow.totalSteps)")
-					.font(.system(size: 13, weight: .semibold).monospacedDigit())
-					.foregroundStyle(.primary)
+		let leer = entry.snapshot == nil ? "In Horizont anmelden" : "Kein offener Workflow"
+		Group {
+			if let flow = entry.workflow {
+				let stand = "\(flow.doneSteps)/\(flow.totalSteps)"
+				switch family {
+				case .accessoryInline:
+					Label("\(stand) · \(flow.activeStepTitle ?? flow.title)", systemImage: "checklist")
+				case .accessoryCircular:
+					WorkflowRing(erledigt: flow.doneSteps, gesamt: flow.totalSteps, akzent: .primary)
+						.overlay {
+							Text(stand)
+								.font(.system(size: 14, weight: .bold).monospacedDigit())
+								.lineLimit(1)
+								.minimumScaleFactor(0.55)
+								.padding(.horizontal, 6)
+						}
+						.accessibilityElement(children: .ignore)
+						.accessibilityLabel("\(flow.title), \(flow.doneSteps) von \(flow.totalSteps) erledigt")
+				default:
+					VStack(alignment: .leading, spacing: 3) {
+						HStack {
+							Text(flow.title).fontWeight(.bold)
+							Spacer(minLength: 0)
+							Text(stand).layoutPriority(1).widgetAccentable()
+						}
+						.font(.system(size: 13))
+						.lineLimit(1)
+						if let notice = entry.snapshot?.notice {
+							WidgetHinweis(text: notice, farben: .sperrbildschirm)
+						} else if let schritt = flow.activeStepTitle {
+							WorkflowSchritt(workflowId: flow.id, stepId: flow.activeStepId, titel: schritt,
+							                farben: .sperrbildschirm, größe: 13)
+						} else {
+							WorkflowBalken(erledigt: flow.doneSteps, gesamt: flow.totalSteps, farben: .sperrbildschirm)
+						}
+					}
+				}
+			} else if family == .accessoryCircular {
+				Image(systemName: entry.snapshot == nil ? "person.crop.circle" : "checkmark")
+					.accessibilityLabel(leer)
 			} else {
-				Image(systemName: "checkmark")
-					.font(.system(size: 14, weight: .semibold))
-					.foregroundStyle(.secondary)
+				Text(leer)
 			}
 		}
-		.accessibilityLabel(flow.map { "\($0.title): \($0.doneSteps) von \($0.totalSteps)" }
-			?? "Kein offener Workflow")
 		.containerBackground(for: .widget) { Color.clear }
 	}
 }
@@ -258,14 +336,13 @@ struct WorkflowAccessoryWidget: Widget {
 	static let kind = "de.hott.horizont.workflow.accessory"
 
 	var body: some WidgetConfiguration {
-		AppIntentConfiguration(kind: Self.kind,
-							   intent: WorkflowConfigurationIntent.self,
-							   provider: WorkflowProvider()) { entry in
+		AppIntentConfiguration(kind: Self.kind, intent: WorkflowConfigurationIntent.self,
+		                       provider: WorkflowProvider()) { entry in
 			WorkflowAccessoryView(entry: entry)
 		}
-		.configurationDisplayName("Workflow (Fortschritt)")
-		.description("Fortschrittsring eines offenen Workflows.")
-		.supportedFamilies([.accessoryCircular])
+		.configurationDisplayName("Workflow (kompakt)")
+		.description("Fortschritt und nächster Schritt auf dem Sperrbildschirm.")
+		.supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
 	}
 }
 #endif

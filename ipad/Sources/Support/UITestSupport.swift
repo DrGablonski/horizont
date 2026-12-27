@@ -15,9 +15,16 @@ import UIKit
 /// Nur in Debug-Builds aktiv; Release-Builds ignorieren das Argument.
 enum UITestSupport {
 	static let resetArgument = "-HZUITestReset"
+	/// Gefolgt von einer Eintrags-ID: wie eine angetippte Terminerinnerung.
+	static let openEntryArgument = "-HZUITestOpenEntry"
 
+	@MainActor
 	static func prepareLaunch() {
 		#if DEBUG
+		let arguments = CommandLine.arguments
+		if let index = arguments.firstIndex(of: openEntryArgument), arguments.indices.contains(index + 1) {
+			TerminReminders.open(entry: arguments[index + 1])
+		}
 		guard CommandLine.arguments.contains(resetArgument) else { return }
 		Keychain.delete("username")
 		Keychain.delete("password")

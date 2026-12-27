@@ -70,6 +70,8 @@ targets:
       - path: ../widgets/Sources
       - path: ../widgets/Shared
       - path: Sources/Support/AppGroup.swift
+      - path: Sources/Resources/Fonts/Manrope-Bold.ttf
+        buildPhase: resources
     dependencies:
       - package: HorizontKit
     info:

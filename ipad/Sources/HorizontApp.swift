@@ -1,3 +1,4 @@
+import HorizontKit
 import SwiftUI
 
 @main
@@ -8,6 +9,8 @@ struct HorizontApp: App {
 	init() {
 		// UI-Tests: frischer Zustand vor dem ersten Login-Versuch (nur Debug).
 		UITestSupport.prepareLaunch()
+		// Vor dem Start-Ende anmelden, sonst geht das Antippen einer Mitteilung verloren.
+		_ = TerminReminders.shared
 	}
 
 	var body: some Scene {

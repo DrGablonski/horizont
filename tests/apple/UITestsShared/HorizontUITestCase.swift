@@ -150,7 +150,12 @@ class HorizontUITestCase: XCTestCase {
 
 	/// Screenshot als Anhang im .xcresult (hilft bei roten CI-Läufen).
 	func attachScreenshot(_ name: String) {
+		#if os(iOS)
+		// `app.screenshot()` schneidet im Querformat falsch zu.
+		let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+		#else
 		let shot = XCTAttachment(screenshot: app.screenshot())
+		#endif
 		shot.name = name
 		shot.lifetime = .keepAlways
 		add(shot)

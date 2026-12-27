@@ -2,107 +2,63 @@ import SwiftUI
 import WidgetKit
 import HorizontKit
 
-// MARK: – Demnächst
-
-/// Gruppen (Wochentag + Datum) für die kommenden Einträge.
-private struct DemnaechstGruppe: Identifiable {
-	let id: String          // dayKey
-	let datum: Date
-	var einträge: [WidgetSnapshot.Item]
-}
-
-/// Zeilenbudget je Family; Tagesüberschriften zählen mit.
-private func demnaechstBudget(_ family: WidgetFamily) -> Int {
-	family == .systemLarge ? 13 : 4
-}
-
-/// Füllt Tag für Tag auf, bis das Budget aufgebraucht ist.
-private func demnaechstZuschneiden(_ gruppen: [DemnaechstGruppe], budget: Int) -> [DemnaechstGruppe] {
-	var frei = budget
-	var sichtbar: [DemnaechstGruppe] = []
-	for var gruppe in gruppen {
-		guard frei >= 2 else { break }
-		gruppe.einträge = Array(gruppe.einträge.prefix(frei - 1))
-		frei -= gruppe.einträge.count + 1
-		sichtbar.append(gruppe)
-	}
-	return sichtbar
-}
-
 struct DemnaechstWidgetView: View {
 	@Environment(\.widgetFamily) private var family
-	@Environment(\.colorScheme) private var scheme
-
 	let entry: HorizontEntry
 
-	private var farben: WidgetFarben {
-		WidgetFarben(accent: entry.accent, scheme: scheme)
-	}
-
 	var body: some View {
-		VStack(alignment: .leading, spacing: WSRaster.sm) {
-			WidgetKopf(title: "Demnächst",
-					   unterzeile: nil,
-					   farben: farben)
-			if let snapshot = entry.snapshot {
-				inhalt(snapshot)
-				Spacer(minLength: 0)
+		let liste = entry.snapshot?.upcoming(after: entry.todayKey) ?? []
+		let ersterTag = liste.first.flatMap { HorizontZeit.datum(dayKey: $0.dayKey) }
+		let datum = ersterTag.map { family == .systemSmall ? HorizontZeit.kurzdatum($0) : HorizontZeit.tagText($0) }
+		WidgetSeite(snapshot: entry.snapshot, titel: "Demnächst.", zusatz: datum) { farben in
+			if liste.isEmpty {
+				WidgetLeer(text: "Nichts geplant", symbol: "calendar", farben: farben)
 			} else {
-				KeinSnapshotView(farben: farben)
-			}
-		}
-		.containerBackground(for: .widget) { WidgetHintergrund(accent: entry.accent) }
-	}
-
-	@ViewBuilder
-	private func inhalt(_ snapshot: WidgetSnapshot) -> some View {
-		let gruppen = gruppen(snapshot)
-		if gruppen.isEmpty {
-			HStack(spacing: WSRaster.xs) {
-				Image(systemName: "calendar")
-					.font(.system(size: 11))
-					.foregroundStyle(farben.textTertiary)
-				Text("Nichts Geplantes")
-					.font(.system(size: 11))
-					.foregroundStyle(farben.textSecondary)
-			}
-			.padding(.vertical, WSRaster.xs)
-		} else {
-			VStack(alignment: .leading, spacing: WSRaster.xs + 2) {
-				ForEach(demnaechstZuschneiden(gruppen, budget: demnaechstBudget(family))) { gruppe in
-					gruppenspalte(gruppe)
+				GeometryReader { geo in
+					let höhe: CGFloat = family == .systemLarge ? 30 : 28
+					let gruppen = gruppen(liste, platz: Int(geo.size.height / höhe))
+					VStack(alignment: .leading, spacing: 0) {
+						ForEach(gruppen) { gruppe in
+							if gruppe.id != liste.first?.dayKey, let tag = HorizontZeit.datum(dayKey: gruppe.id) {
+								Text(HorizontZeit.tagText(tag))
+									.font(.custom("Georgia-Italic", fixedSize: 14))
+									.foregroundStyle(farben.akzent)
+									.lineLimit(1)
+									.minimumScaleFactor(0.75)
+									.frame(height: höhe)
+									.widgetAccentable()
+							}
+							ForEach(gruppe.einträge) { item in
+								WidgetZeile(item: item, farben: farben).frame(height: höhe)
+							}
+						}
+					}
 				}
 			}
 		}
 	}
 
-	private func gruppenspalte(_ gruppe: DemnaechstGruppe) -> some View {
-		VStack(alignment: .leading, spacing: WSRaster.xs) {
-			Text(HorizontZeit.tagText(gruppe.datum))
-				.font(.system(size: 10, weight: .semibold))
-				.foregroundStyle(farben.accent)
-				.lineLimit(1)
-			ForEach(gruppe.einträge) { item in
-				WidgetZeile(item: item, farben: farben)
-			}
-		}
+	private struct Gruppe: Identifiable {
+		let id: String
+		var einträge: [WidgetSnapshot.Item]
 	}
 
-	/// Kommende Einträge nach Tag gruppiert (Reihenfolge wie `upcoming`).
-	private func gruppen(_ snapshot: WidgetSnapshot) -> [DemnaechstGruppe] {
-		let kommend = snapshot.upcoming(after: entry.todayKey)
-		var ergebnis: [DemnaechstGruppe] = []
-		for item in kommend {
-			if let i = ergebnis.firstIndex(where: { $0.id == item.dayKey }) {
-				ergebnis[i].einträge.append(item)
-			} else {
-				ergebnis.append(DemnaechstGruppe(
-					id: item.dayKey,
-					datum: HorizontZeit.datum(dayKey: item.dayKey) ?? entry.date,
-					einträge: [item]))
+	/// Der erste Tag steht im Kopf. Weitere Tage nur dann beginnen, wenn
+	/// neben dem Datum noch mindestens eine vollständige Zeile Platz hat.
+	private func gruppen(_ liste: [WidgetSnapshot.Item], platz: Int) -> [Gruppe] {
+		var frei = platz
+		var result: [Gruppe] = []
+		for item in liste {
+			if result.last?.id != item.dayKey {
+				if !result.isEmpty { frei -= 1 }
+				guard frei > 0 else { break }
+				result.append(Gruppe(id: item.dayKey, einträge: []))
 			}
+			result[result.count - 1].einträge.append(item)
+			frei -= 1
+			if frei == 0 { break }
 		}
-		return ergebnis
+		return result
 	}
 }
 
@@ -115,6 +71,22 @@ struct DemnaechstWidget: Widget {
 		}
 		.configurationDisplayName("Demnächst")
 		.description("Kommende Termine und Aufgaben, nach Tag sortiert.")
-		.supportedFamilies([.systemMedium, .systemLarge])
+		.supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+		.contentMarginsDisabled()
 	}
 }
+
+#if os(iOS)
+struct DemnaechstAccessoryWidget: Widget {
+	static let kind = "de.hott.horizont.demnaechst.accessory"
+
+	var body: some WidgetConfiguration {
+		StaticConfiguration(kind: Self.kind, provider: HorizontProvider()) { entry in
+			KalenderAccessory(entry: entry, art: .demnächst)
+		}
+		.configurationDisplayName("Demnächst (kompakt)")
+		.description("Der nächste Tag mit Terminen oder Aufgaben.")
+		.supportedFamilies([.accessoryRectangular, .accessoryInline, .accessoryCircular])
+	}
+}
+#endif

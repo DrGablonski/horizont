@@ -12,15 +12,15 @@ ipad/
 └── Sources/
     ├── State/ Views/ Support/   ← App-Code (API/Modelle: Packages/HorizontKit)
     ├── HorizontApp.swift    ← iPad-Scene (ohne MenuBarExtra)
-    └── RootView.swift       ← Auth-Gate + PadMainView (NavigationSplitView-Shell)
+    └── RootView.swift       ← Auth-Gate + PadMainView
 ```
 
 Die Widget-Quellen liegen im gemeinsamen Ordner `../widgets`.
 
 Eigenständiger Ordner — `apple/` (macOS) und `ipad/` (iPadOS) sind getrennte
-Projekte mit jeweils vollem Code. Ausgangspunkt war der Mac-Code; Differences
-(DesignSystem-Farben, ThemeStore etc.) sind hier bereits für iPadOS umgesetzt,
-ohne `#if os(...)`-Guards.
+Projekte. Ausgangspunkt war der Mac-Code. Das gemeinsame Design von iPhone und
+iPad (Farben, Schrift, Bausteine, aufgeklappte Kachel) liegt im Paket
+`HorizontUI` in `Packages/HorizontKit`.
 
 ## Auf dem Mac bauen
 
@@ -39,27 +39,28 @@ open HorizontiPad.xcodeproj
 Ohne Developer-Account läuft alles auf dem Simulator; auf echtem iPad gilt das
 7-Tage-Self-Signing.
 
-## Gesten (iPad)
+## Bedienung
 
-- **Nach rechts wischen** auf einer Aufgabenzeile → erledigen (grüner Slider)
-- **Lange drücken** auf einer Zeile → Kontextmenü (Erledigen/Details/Löschen)
-- Pull-to-Refresh in allen Listen
+Aufbau wie am Mac: oben „Horizont · Kalender · Workflows“ samt Filter, Suche und
+Einstellungen, keine Seitenleiste. Die Startseite zeigt quer drei Spalten,
+hochkant untereinander.
+
+- Waagerecht wischen blättert Zeiträume, Wochen/Monate oder Workflows.
+- Antippen klappt einen Eintrag zum Bearbeiten auf; Antippen daneben speichert.
+- Lange drücken auf eine Zeile: Abhaken, Bearbeiten, Löschen.
+- Ziehen aktualisiert. Mit Tastatur: ⌘1–3 Bereiche, ⌘F Suche, ⌘N Aufgabe,
+  ⇧⌘N Termin, ⌃⌘N Workflow, ⌘R Aktualisieren.
 
 ## Mehrere Kalender & Zusatz-Server
 
-Wie die Mac-App (→ [`apple/README.md`](../apple/README.md)):
+- **Einstellungen → Kalenderquellen**: je Verbindung ein Abschnitt mit Menü
+  (Testen, Bearbeiten, Hauptverbindung, Neuer Kalender, Löschen); je Kalender
+  Farbe, Stern für den Standardkalender, „Sichtbar“/„Beschreibbar“, Umbenennen
+  und Löschen (Bestätigung = exakter Name).
+- **Filter** (oben rechts): blendet Kalender nur auf diesem Gerät aus der Ansicht.
+  „Sichtbar“ in den Einstellungen gilt serverseitig für alle Clients.
 
-- **Einstellungen → CalDAV**: Anbieter-Vorlagen (iCloud, Google, Fastmail,
-  Nextcloud, Radicale, Baïkal) als Vorausfüllung, Rolle wählbar
-  (Hauptverbindung/Zusatzverbindung).
-- **Einstellungen → Kalender**: pro Verbindung gruppierte Liste mit
-  Rollen-Badge; Farbe, „Sichtbar"/„Beschreibbar", „Als Standard", Umbenennen
-  und Löschen (Bestätigung = exakter Name), „Neuer Kalender" (`MKCALENDAR`).
-- **Timeline**: Kalender-Chips (ab zwei Kalendern) — Antippen blendet den
-  Kalender aus/ein; die Präferenz liegt serverseitig und gilt für alle Clients.
-
-Termine aller sichtbaren Kalender erscheinen in Timeline und Archiv; Workflows
-bleiben auf Kalender der Hauptverbindung beschränkt.
+Workflows bleiben auf Kalender der Hauptverbindung beschränkt.
 
 ## Widgets
 
@@ -75,7 +76,7 @@ App-Group-Container (`group.de.hott.horizont.ipad`) und triggert
 Login** und funktionieren auch offline (mit letztem Stand + Zeitstempel).
 Nach Server-Neustart einmal die App öffnen, dann sind die Widgets wieder frisch.
 
-Auch Theme (Akzentfarbe/Hell/Dunkel) wird über die App-Group-Defaults geteilt.
+Auch die Darstellung (System/Hell/Dunkel) wird über die App-Group-Defaults geteilt.
 
 ## Hinweise
 

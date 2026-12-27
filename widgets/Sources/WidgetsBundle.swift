@@ -16,6 +16,7 @@ struct HorizontWidgets: WidgetBundle {
 		HeuteAccessoryWidget()
 		AufgabenAccessoryWidget()
 		WorkflowAccessoryWidget()
+		DemnaechstAccessoryWidget()
 		WorkflowLiveActivity()
 		#endif
 	}

@@ -18,8 +18,11 @@ struct HorizontEntry: WidgetKit.TimelineEntry {
 	/// Tag-Key dieses Eintrags („YYYY-MM-DD").
 	var todayKey: String { WidgetSnapshot.dayKey(for: date) }
 
-	/// Akzent aus dem Snapshot (Fallback: Standard-Akzent „Amber").
-	var accent: WidgetSnapshot.Accent { snapshot?.accent ?? WidgetSnapshot.empty.accent }
+	/// Termine bis zu ihrem Ende, ganztägige Einträge und Aufgaben.
+	var heute: [WidgetSnapshot.Item] {
+		let jetzt = Int(date.timeIntervalSince1970 * 1000)
+		return snapshot?.todayItems(todayKey).filter { $0.isTask || $0.allDay || $0.endMs > jetzt } ?? []
+	}
 }
 
 // MARK: – Zeit-Helfer
@@ -30,7 +33,11 @@ enum HorizontZeit {
 		uhrzeitFormat.string(from: date)
 	}
 
-	/// Wochentag + Datum, z. B. „Mo, 09.12." (de_DE).
+	static func kurzdatum(_ date: Date) -> String {
+		kurzFormat.string(from: date)
+	}
+
+	/// Wochentag und Datum wie im Kopf der App.
 	static func tagText(_ date: Date) -> String {
 		tagFormat.string(from: date)
 	}
@@ -82,7 +89,8 @@ enum HorizontZeit {
 	}
 
 	private static let uhrzeitFormat = formatter("HH:mm", locale: "de_DE")
-	private static let tagFormat = formatter("ccc, dd.MM.", locale: "de_DE")
+	private static let kurzFormat = formatter("dd.MM.", locale: "de_DE")
+	private static let tagFormat = formatter("EEEE, d. MMMM", locale: "de_DE")
 	private static let dayKeyFormat = formatter("yyyy-MM-dd", locale: "en_US_POSIX")
 }
 

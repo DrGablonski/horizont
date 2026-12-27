@@ -105,6 +105,11 @@ def calendar(cid: str, name: str, color: str, default: bool, order: int) -> dict
     }
 
 
+def connection(cid: str, name: str, url: str, username: str, role: str, provider: str) -> dict:
+    return {"id": cid, "name": name, "url": url, "username": username,
+            "hasPassword": True, "role": role, "provider": provider}
+
+
 def initial_state() -> dict:
     t = today()
     cals = [
@@ -165,6 +170,8 @@ def initial_state() -> dict:
             "frequency": "manual", "time": "07:00", "weekday": 0, "intervalHours": 24,
             "url": None, "hasToken": False, "prompt": "", "categories": [], "lastRun": None,
         },
+        "connections": [connection("conn-mock", "Mock-CalDAV", "https://caldav.invalid/",
+                                   "demo", "primary", "generic")],
         "feedback": [],
         "requests": [],
     }
@@ -521,13 +528,41 @@ def calendars_response() -> dict:
 
 
 def connections_response() -> dict:
-    return {
-        "configured": True, "primaryId": "conn-mock",
-        "connections": [{
-            "id": "conn-mock", "name": "Mock-CalDAV", "url": "https://caldav.invalid/",
-            "username": "demo", "hasPassword": True, "role": "primary", "provider": "generic",
-        }],
-    }
+    primary = next((c["id"] for c in STATE["connections"] if c["role"] == "primary"), None)
+    return {"configured": bool(STATE["connections"]), "primaryId": primary,
+            "connections": STATE["connections"]}
+
+
+def set_primary(cid: str) -> None:
+    for c in STATE["connections"]:
+        c["role"] = "primary" if c["id"] == cid else "secondary"
+
+
+def edit_connections(method: str, b: dict) -> None:
+    """POST/PATCH/DELETE /api/settings wie die echte Route."""
+    conns = STATE["connections"]
+    if method == "POST":
+        if not str(b.get("url", "")).strip():
+            raise ApiError(400, "CalDAV-URL fehlt.")
+        conn = connection(f"conn-{uuid.uuid4().hex[:6]}", b.get("name", ""), b["url"],
+                          b.get("username", ""), "primary" if not conns else "secondary",
+                          b.get("provider") or "generic")
+        conns.append(conn)
+    else:
+        conn = next((c for c in conns if c["id"] == b.get("id")), None)
+        if not conn:
+            raise ApiError(400, "Verbindung nicht gefunden.")
+        if method == "DELETE":
+            conns.remove(conn)
+            STATE["calendars"] = [c for c in STATE["calendars"] if c["connectionId"] != conn["id"]]
+            if conn["role"] == "primary" and conns:
+                set_primary(conns[0]["id"])
+            return
+        for key in ("name", "url", "username", "provider"):
+            if key in b:
+                conn[key] = b[key]
+    if b.get("role") == "primary":
+        set_primary(conn["id"])
 
 
 def recompute_workflow(wf: dict) -> dict:
@@ -623,11 +658,16 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
     if segs == ["__reset"] and method == "POST":
         reset_state()
         return 200, {"ok": True}
+    if segs == ["__fail"] and method == "POST":
+        STATE["fail"] = True
+        return 200, {"ok": True}
     if segs == ["__requests"] and method == "GET":
         return 200, STATE["requests"]
     if segs[:1] != ["api"]:
         raise ApiError(404, "Nicht gefunden.")
     p = segs[1:]
+    if STATE.get("fail") and p[:1] != ["auth"] and p != ["health"]:
+        raise ApiError(503, "Der Server antwortet gerade nicht.")
 
     # Auth
     if p == ["health"]:
@@ -848,6 +888,9 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
     if p == ["calendars"] and method == "POST":
         cal = calendar(f"cal-{uuid.uuid4().hex[:6]}", b.get("name", "Neu"), b.get("color") or "#7c3aed",
                        False, len(STATE["calendars"]))
+        conn = next((c for c in STATE["connections"] if c["id"] == b.get("connectionId")), None)
+        if conn:
+            cal["connectionId"], cal["connectionName"] = conn["id"], conn["name"]
         STATE["calendars"].append(cal)
         return 201, cal
     if len(p) == 2 and p[0] == "calendars":
@@ -867,6 +910,8 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
             for key in ("hidden", "isDefault", "order", "colorOverride", "name", "writeDisabled"):
                 if key in b:
                     cal[key] = b[key]
+            if b.get("color"):
+                cal["color"] = cal["colorOverride"] = b["color"]
             cal["writable"] = not cal["writeDisabled"]
             return 200, cal
 
@@ -878,6 +923,8 @@ def route(method: str, segs: list[str], query: dict, body):  # noqa: C901 – fl
 
     # Einstellungen (CalDAV-Verbindungen)
     if p == ["settings"]:
+        if method != "GET":
+            edit_connections(method, b)
         return 200, connections_response()
     if p == ["settings", "presets"]:
         return 200, {"presets": [{

@@ -25,7 +25,8 @@ let package = Package(
         .target(
             name: "HorizontiPhone",
             dependencies: [
-                .product(name: "HorizontKit", package: "HorizontKit")
+                .product(name: "HorizontKit", package: "HorizontKit"),
+                .product(name: "HorizontUI", package: "HorizontKit")
             ],
             path: "Sources"
         )

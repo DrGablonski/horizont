@@ -26,9 +26,19 @@ Entwicklungsteam vertrauen.
 - **Personal Team (kostenlos):** App läuft 7 Tage, danach neu bauen & installieren.
 - **Bundle-ID:** `de.hott.horizont.iphone`, App Group `group.de.hott.horizont.iphone`
   (bewusst getrennt von `ipad/` – beide Apps können parallel installiert sein).
-- **Code-Sync:** `iphone/Sources` ist eine iPhone-optimierte Kopie von
-  `ipad/Sources`. API-Modelle/Client liegen gemeinsam in `Packages/HorizontKit`.
+- **Geteilter Code:** Oberfläche (Startseite, Kalender, Workflows, Dialoge,
+  Design) liegt in `HorizontUI`, API-Modelle und Client in `HorizontKit`, beides
+  in `Packages/HorizontKit` und gemeinsam mit `ipad/`. In `iphone/Sources`
+  bleiben Anmeldung, Datenhaltung (`AppStore`), Einstellungen und Plattform-Teile.
 - Server erreichbar? App braucht LAN oder NetBird-Tunnel zur Server-URL.
+
+## Bedienung
+
+- Keine Tab-Leiste: „Horizont · Kalender · Workflows“ stehen oben, daneben
+  Filter, Suche und Einstellungen; unten liegt die Eingabezeile.
+- Waagerecht wischen blättert Zeiträume, Wochen/Monate oder Workflows.
+- Antippen klappt einen Eintrag zum Bearbeiten auf; Antippen daneben speichert.
+- Lange drücken auf eine Zeile: Abhaken, Bearbeiten, Löschen.
 
 ## Widgets
 
