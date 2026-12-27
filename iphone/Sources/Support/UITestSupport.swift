@@ -1,5 +1,6 @@
 import Foundation
 import HorizontKit
+import UserNotifications
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -23,7 +24,7 @@ enum UITestSupport {
 		#if DEBUG
 		let arguments = CommandLine.arguments
 		if let index = arguments.firstIndex(of: openEntryArgument), arguments.indices.contains(index + 1) {
-			TerminReminders.open(entry: arguments[index + 1])
+			LocalReminders.open(.entry(arguments[index + 1]))
 		}
 		guard CommandLine.arguments.contains(resetArgument) else { return }
 		Keychain.delete("username")
@@ -31,6 +32,9 @@ enum UITestSupport {
 		if let bundleID = Bundle.main.bundleIdentifier {
 			UserDefaults.standard.removePersistentDomain(forName: bundleID)
 		}
+		// Mitteilungen früherer Tests würden sonst die Oberfläche verdecken.
+		UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+		UNUserNotificationCenter.current().removeAllDeliveredNotifications()
 		let cookies = HTTPCookieStorage.shared
 		cookies.cookies?.forEach(cookies.deleteCookie)
 		#if canImport(UIKit)

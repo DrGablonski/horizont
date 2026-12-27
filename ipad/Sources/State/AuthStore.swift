@@ -121,7 +121,7 @@ final class AuthStore {
 		Keychain.delete("loginServer")
 		Keychain.delete("username")
 		Keychain.delete("password")
-		Task { await TerminReminders.shared.clear() }
+		Task { await LocalReminders.shared.clear() }
 		client = nil
 		user = nil
 		status = .guest

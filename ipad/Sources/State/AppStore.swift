@@ -54,6 +54,7 @@ final class AppStore {
 		self.client = client
 		self.serverBase = SnapshotStore.key(client.baseURL, client.account ?? "")
 		if isCurrent { loadSnapshots() }
+		LocalReminders.shared.activate()
 		widgetObserver = WidgetBridge.observeActions { [weak self] in
 			guard let self else { return }
 			Task {
@@ -149,9 +150,11 @@ final class AppStore {
 			lastSync = Date()
 			saveSnapshot(lastSync, name: "sync")
 			saveSnapshot(fetched, name: "home", generation: snapshotGen)
-			// Lokale Terminerinnerungen nur aus vollständigen Antworten planen.
-			Task { await TerminReminders.shared.sync(fetched) }
-			if let home { publishWidgetsHome(home) }
+			if let home {
+				// Lokale Mitteilungen nur aus vollständigen Antworten planen.
+				Task { await LocalReminders.shared.sync(home) }
+				publishWidgetsHome(home)
+			}
 		} catch {
 			guard request == homeRequest, !Task.isCancelled else { return }
 			if case APIError.network = error { offline = true }
@@ -292,6 +295,7 @@ final class AppStore {
 				try await client.deleteEvent(calendarId: event.calendarId, uid: event.uid)
 			}
 			if lastCompleted?.id == event.id { dismissUndo() }
+			await LocalReminders.shared.forget(key: event.reminderKey)
 			await reloadEvents()
 			return nil
 		} catch {
@@ -321,6 +325,7 @@ final class AppStore {
 				dismissUndo()
 			}
 			updating.remove(event.id)
+			if completed { await LocalReminders.shared.forget(key: event.reminderKey) }
 			await reloadEvents()
 		} catch {
 			actionError = "„\(event.summary)“ konnte nicht geändert werden. \(error.localizedDescription)"

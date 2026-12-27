@@ -185,6 +185,9 @@ public enum WidgetBridge {
 				try await api.updateTaskCompleted(calendarId: calendarId, uid: uid, completed: true)
 			}
 			pending?.remove(action)
+			// Ohne laufende App plant sonst niemand die Mitteilungen neu.
+			await LocalReminders.removeFromPending(
+				key: EventItem.reminderKey(calendarId: calendarId, uid: uid))
 			// Zwischenzeitliches Nachladen der App kann den Snapshot
 			// überschrieben haben – Markierung sicherheitshalber erneut setzen.
 			store?.update { $0.markTaskCompleted(calendarId: calendarId, uid: uid) }

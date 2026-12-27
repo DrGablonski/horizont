@@ -9,6 +9,7 @@ public protocol DialogSettingsStore: EntryStore {
 	var calendarsError: String? { get set }
 	var connections: [ConnectionView] { get }
 	var providerPresets: [ProviderPreset] { get }
+	func loadHome() async
 	func loadConnections() async
 	func loadProviderPresets() async
 	func setPrimaryConnection(_ id: String) async -> String?
@@ -206,10 +207,7 @@ public struct HorizontSettings<General: View>: View {
 			CategoriesPage()
 		case .notifications:
 			scrollingPage {
-				DialogSettingsSection("Mitteilungen auf diesem Gerät") {
-					TerminReminderControls(home: context.store.home)
-					NotificationTests(home: context.store.home)
-				}
+				NotificationSettings()
 			}
 		case .integrations:
 			scrollingPage {

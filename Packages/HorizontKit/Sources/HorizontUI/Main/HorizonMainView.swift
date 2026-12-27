@@ -49,10 +49,10 @@ public struct HorizonMainView: View {
 			.environment(nav)
 			.preference(key: HorizonOccupiedKey.self, value: keyboard || editing.editor != nil)
 			.background { shortcuts }
-			.sheet(item: $nav.sheet, onDismiss: openPendingEntry) { sheetView($0) }
+			.sheet(item: $nav.sheet, onDismiss: openPendingTarget) { sheetView($0) }
 			.task { await store.prefetchIfNeeded() }
-			.task { openPendingEntry() }
-			.onReceive(NotificationCenter.default.publisher(for: TerminReminders.openEntry)) { _ in openPendingEntry() }
+			.task { openPendingTarget() }
+			.onReceive(NotificationCenter.default.publisher(for: LocalReminders.openTarget)) { _ in openPendingTarget() }
 			.onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
 				Task { await store.refresh() }
 			}
@@ -188,11 +188,12 @@ public struct HorizonMainView: View {
 		.accessibilityHidden(true)
 	}
 
-	/// Aus einer Mitteilung: den Eintrag auf der Startseite aufklappen.
-	private func openPendingEntry() {
-		guard nav.sheet == nil, let id = TerminReminders.takePendingEntry() else { return }
+	/// Aus einer Mitteilung: zum heutigen Tag oder zum Eintrag.
+	private func openPendingTarget() {
+		guard nav.sheet == nil, let target = LocalReminders.takePendingTarget() else { return }
 		Task {
 			await editing.leave()
+			guard case .entry(let id) = target else { return nav.showToday() }
 			nav.select(.horizon)
 			if store.home == nil { await store.loadHome() }
 			// Der erste Abruf beim Start kann diesen überholt haben.

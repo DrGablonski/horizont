@@ -23,8 +23,9 @@ Speicher, keine Zugangsdaten, kein Forgejo. CI: `.github/workflows/apple-e2e.yml
   Kachel speichern/verwerfen/löschen, Abhaken mit Rückgängig, Eingabezeile und
   voller Editor, Kalender Woche/Monat, Filter, Suche, Workflows samt Schritten,
   Einstellungen (Kalenderquellen, Kalender, Kategorien), neuer Termin mit Ort,
-  Serie und anderem Kalender, Server nicht erreichbar, Öffnen aus einer
-  Mitteilung, falsches Passwort.
+  Serie und anderem Kalender, Server nicht erreichbar, falsches Passwort,
+  Mitteilungen (einrichten, antippen, geplante Zustellung bei beendeter App;
+  die Erlaubnisfrage bestätigt der Test selbst).
 - **iPhone zusätzlich:** „Fehler melden“-Blatt öffnen und absenden
   (Regression: Absturz beim Öffnen, behoben in 90fe594).
 - **iPad zusätzlich:** quer drei Spalten, hochkant untereinander.

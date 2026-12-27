@@ -135,7 +135,9 @@ struct HomePage: View {
 					.frame(maxWidth: .infinity, alignment: .leading)
 					.padding(.horizontal, DS.pageInset(horizontal))
 					.padding(.bottom, DS.Space.lg)
+					.id("home.top")
 			}
+			.onChange(of: nav.topRequest) { proxy.scrollTo("home.top", anchor: .top) }
 			.scrollDismissesKeyboard(.interactively)
 			.refreshable { await store.refresh() }
 			.accessibilityIdentifier("home.page.\(index)")

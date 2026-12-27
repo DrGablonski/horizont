@@ -86,6 +86,8 @@ final class HorizonNavigation {
 	var hiddenCalendars = Set<String>()
 	/// Steigt bei „Aktualisieren“.
 	var reloadID = 0
+	/// Steigt, wenn die Startseite an den Anfang springen soll.
+	private(set) var topRequest = 0
 	var sheet: Sheet?
 	var saved: Saved?
 
@@ -122,6 +124,14 @@ final class HorizonNavigation {
 		closeSearch()
 		section = next
 		period = .now
+	}
+
+	/// Startseite „Jetzt“ von oben, ohne Kalenderfilter: Tagesplan und
+	/// Überfälliges stehen dort.
+	func showToday() {
+		select(.horizon)
+		hiddenCalendars.removeAll()
+		topRequest += 1
 	}
 
 	func closeSearch() {

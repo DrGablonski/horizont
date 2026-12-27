@@ -648,6 +648,131 @@ class HorizonFlowTests: HorizontUITestCase {
 		waitFor(row("Zahnarzt"), "Erneuter Versuch lädt nicht")
 	}
 
+	// MARK: – Mitteilungen
+
+	private var springboard: XCUIApplication {
+		XCUIApplication(bundleIdentifier: "com.apple.springboard")
+	}
+
+	/// Tippt auf den Schalter selbst; die Mitte trifft nur die Beschriftung.
+	private func flip(_ identifier: String) {
+		let toggle = waitFor(app.switches[identifier], "Schalter „\(identifier)“ fehlt")
+		scrollTo(toggle, "Schalter „\(identifier)“ verdeckt")
+		toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+			.withOffset(CGVector(dx: -28, dy: 0)).tap()
+	}
+
+	private func isOn(_ identifier: String) -> Bool {
+		app.switches[identifier].value as? String == "1"
+	}
+
+	/// Schaltet Mitteilungen ein und bestätigt die Frage des Systems.
+	private func enableNotifications() {
+		flip("notify.master")
+		let allow = springboard.buttons.matching(NSPredicate(format: "label IN {'Erlauben', 'Allow'}")).firstMatch
+		// Das System fragt nur beim ersten Mal je Installation.
+		if allow.waitForExistence(timeout: 4) { allow.tap() }
+		waitFor(app.switches["notify.events"], "Mitteilungen bleiben aus")
+	}
+
+	/// Schmal liegt der Schließen-Knopf nur auf der Übersicht.
+	private func closeSettings() {
+		let close = app.buttons["settings.close"]
+		if !(close.exists && close.isHittable) {
+			app.navigationBars["Mitteilungen"].buttons.element(boundBy: 0).tap()
+		}
+		waitFor(close, "Schließen-Knopf fehlt").tap()
+	}
+
+	private func openNotificationSettings() {
+		app.buttons["nav.settings"].tap()
+		waitFor(row("Mitteilungen"), "Bereich „Mitteilungen“ fehlt").tap()
+		waitFor(app.switches["notify.master"], "Seite „Mitteilungen“ fehlt")
+	}
+
+	private func banner(containing value: String) -> XCUIElement {
+		springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+	}
+
+	private func sendPreview(_ name: String) {
+		let menu = waitFor(byID("notify.test"), "„Testen“ fehlt")
+		scrollTo(menu, "„Testen“ verdeckt")
+		menu.tap()
+		waitFor(app.buttons[name], "Vorlage „\(name)“ fehlt").tap()
+	}
+
+	func testMitteilungenEinrichten() throws {
+		showSettings("Mitteilungen")
+		XCTAssertFalse(app.switches["notify.events"].exists, "Ohne Schalter keine Einzelheiten")
+		enableNotifications()
+		flip("notify.dayPlan")
+		waitFor(app.datePickers.firstMatch, "Uhrzeit für den Tagesplan fehlt")
+		flip("notify.overdue")
+		let overview = waitFor(byID("notify.overview"), "Übersicht fehlt")
+		let planned = expectation(for: NSPredicate(format: "label BEGINSWITH 'Geplant:'"), evaluatedWith: overview)
+		XCTAssertEqual(XCTWaiter.wait(for: [planned], timeout: timeout), .completed, "Nichts geplant: \(overview.label)")
+		attachScreenshot("mitteilungen")
+
+		let privat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Privat'")).firstMatch
+		scrollTo(privat, "Kalenderfilter fehlt")
+		privat.tap()
+		XCTAssertTrue(privat.isSelected, "Filter nicht gewählt")
+		scrollTo(app.buttons["Hoch"], "Kategoriefilter fehlt")
+		scrollTo(byID("notify.reset"), "„Zurücksetzen“ fehlt")
+		attachScreenshot("mitteilungen-filter")
+
+		// Die Auswahl bleibt nach dem Schließen.
+		closeSettings()
+		waitFor(row("Zahnarzt"), "Zurück zur Startseite klappt nicht")
+		openNotificationSettings()
+		XCTAssertTrue(isOn("notify.master") && isOn("notify.dayPlan") && isOn("notify.overdue"))
+	}
+
+	/// Tagesplan führt nach „Jetzt“, eine Terminerinnerung zum Eintrag.
+	func testAngetippteMitteilungOeffnetDieStelle() throws {
+		showStart()
+		app.swipeLeft()
+		waitFor(text("Zukunft."), "Wischen zeigt die Zukunft nicht")
+		openNotificationSettings()
+		enableNotifications()
+
+		sendPreview("Tagesplan")
+		let plan = waitFor(banner(containing: "Heute · "), "Tagesplan kommt nicht an")
+		attachScreenshot("banner-tagesplan")
+		plan.tap()
+		closeSettings()
+		waitFor(text("Jetzt."), "Der Tagesplan führt nicht nach „Jetzt“")
+
+		openNotificationSettings()
+		sendPreview("Nächster Termin")
+		waitFor(banner(containing: "Nächster Termin:"), "Terminmitteilung kommt nicht an").tap()
+		closeSettings()
+		waitFor(byID("entry.title"), "Der Termin wird nicht aufgeklappt")
+	}
+
+	/// Im Voraus geplant: Der Tagesplan kommt auch bei beendeter App.
+	func testGeplanterTagesplanKommtBeiBeendeterApp() throws {
+		let formatter = DateFormatter()
+		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.dateFormat = "HH:mm"
+		let time = formatter.string(from: Date().addingTimeInterval(120))
+		app.launchArguments = ["-HZUITestReset", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE",
+		                       "-serverURL", Self.mockURL,
+		                       "-hz.notify.dayPlanOn", "YES", "-hz.notify.dayPlanTime", time]
+		app.launch()
+		waitFor(row("Zahnarzt"), "Startseite ohne heutigen Termin")
+		openNotificationSettings()
+		enableNotifications()
+		let overview = waitFor(byID("notify.overview"), "Übersicht fehlt")
+		scrollTo(overview, "Übersicht verdeckt")
+		let planned = expectation(for: NSPredicate(format: "label BEGINSWITH 'Geplant:'"), evaluatedWith: overview)
+		XCTAssertEqual(XCTWaiter.wait(for: [planned], timeout: timeout), .completed, "Nichts geplant")
+		app.terminate()
+		XCTAssertTrue(banner(containing: "Heute · ").waitForExistence(timeout: 150),
+		              "Geplanter Tagesplan kommt nicht an")
+		attachScreenshot("banner-geplant")
+	}
+
 	/// Wie eine angetippte Terminerinnerung.
 	func testMitteilungOeffnetEintrag() throws {
 		app.launchArguments = ["-HZUITestReset", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE",

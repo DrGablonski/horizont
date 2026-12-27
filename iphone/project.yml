@@ -51,7 +51,7 @@ targets:
         # Live-Aktivitäten für Workflows („Fokus starten").
         NSSupportsLiveActivities: true
         # Hintergrund-Updates: iOS darf die App per Background App Refresh
-        # wecken (siehe Sources/Support/BackgroundRefresh.swift).
+        # wecken (siehe HorizontKit BackgroundRefresh).
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:

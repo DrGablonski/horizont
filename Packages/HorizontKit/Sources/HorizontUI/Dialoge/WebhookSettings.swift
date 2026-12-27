@@ -286,7 +286,7 @@ struct WebhookSettings: View {
 			.pickerStyle(.menu)
 
 			if showsTime {
-				DatePicker("Sendezeit", selection: $time.dateForWebhookTime,
+				DatePicker("Sendezeit", selection: $time.timeOfDay,
 				           displayedComponents: .hourAndMinute)
 					.environment(\.locale, Fmt.german)
 			}
@@ -454,8 +454,9 @@ private func settingsField(_ label: String, text: Binding<String>, secure: Bool 
 	}
 }
 
-private extension String {
-	var dateForWebhookTime: Date {
+extension String {
+	/// „HH:MM“ als Uhrzeit von heute, für `DatePicker`.
+	var timeOfDay: Date {
 		get {
 			let parts = split(separator: ":").compactMap { Int($0) }
 			guard parts.count == 2 else { return .now }
