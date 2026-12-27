@@ -118,18 +118,8 @@ public struct HorizontLogin<Brand: View>: View {
 				}
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 				.scrollDismissesKeyboard(.interactively)
-				// Tastatur-Leiste: „Anmelden“ ist auch erreichbar, wenn die
-				// Tastatur den großen Button auf kleinen Displays verdeckt.
-				.toolbar {
-					ToolbarItemGroup(placement: .keyboard) {
-						Spacer()
-						Button("Fertig") { focusedField = nil }
-						Spacer()
-						Button("Anmelden") { submit() }
-							.font(.callout.weight(.semibold))
-							.disabled(!canSubmit)
-					}
-				}
+				// Keine Tastatur-Leiste: Sie schwebt ab iOS 26 über dem Formular und
+				// verdeckt das nächste Feld. Weiter und Los liegen auf der Tastatur.
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)

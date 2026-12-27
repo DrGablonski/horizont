@@ -175,12 +175,18 @@ class HorizontUITestCase: XCTestCase {
 	           password: String = "demo") {
 		let serverField = waitFor(app.textFields["login.server"], "Login-Bildschirm fehlt")
 		press(serverField)
-		serverField.typeText(server)
 		let userField = app.textFields["login.username"]
+		let passwordField = app.secureTextFields["login.password"]
+		#if os(macOS)
+		serverField.typeText(server)
 		press(userField)
 		userField.typeText(username)
-		let passwordField = app.secureTextFields["login.password"]
 		press(passwordField)
+		#else
+		// „Weiter“ auf der Tastatur: Das nächste Feld kann hinter ihr liegen.
+		serverField.typeText(server + "\n")
+		userField.typeText(username + "\n")
+		#endif
 		// Return im Passwortfeld meldet an (onSubmit).
 		passwordField.typeText(password + "\n")
 	}

@@ -184,7 +184,7 @@ class HorizonFlowTests: HorizontUITestCase {
 			$0["completed"] as? Bool == true
 		}
 		let undo = waitFor(app.buttons["task.undo"], "„Rückgängig“ fehlt")
-		attachScreenshot("rueckgaengig")
+		// Kein Bildschirmfoto davor: Es dauert in CI so lange, dass die Meldung verschwindet.
 		undo.tap()
 		_ = try waitForMockRequest("PATCH", pathPrefix: "/api/tasks/cal-privat/task-milch") {
 			$0["completed"] as? Bool == false
@@ -390,6 +390,11 @@ class HorizonFlowTests: HorizontUITestCase {
 	func type(_ value: String, into label: String) {
 		let target = waitFor(field(label), "Feld „\(label)“ fehlt")
 		scrollTo(target, "Feld „\(label)“ verdeckt")
+		// Unter der festen Fußleiste eines Dialogs gälte das Feld trotzdem als antippbar.
+		let footer = app.buttons["Abbrechen"].firstMatch
+		for _ in 0..<4 where footer.exists && target.frame.maxY > footer.frame.minY {
+			app.swipeUp(velocity: .slow)
+		}
 		target.tap()
 		target.typeText(value)
 	}
@@ -477,8 +482,9 @@ class HorizonFlowTests: HorizontUITestCase {
 		showSettings("Kalenderquellen")
 		let well = waitFor(app.buttons["Farbe von Privat"], "Farbwähler fehlt")
 		well.tap()
-		// Die Kopfzeile des Systemwählers; das Raster liegt darunter.
-		let header = app.navigationBars["Farbe von Privat"]
+		// Die Überschrift des Systemwählers; das Raster liegt darunter.
+		// Nicht als Navigationsleiste suchen: Unter iOS 26 ist es keine.
+		let header = app.staticTexts["Farbe von Privat"].firstMatch
 		// Direkt nach dem Seitenwechsel verschluckt das Farbfeld gelegentlich den ersten Tipp.
 		if !header.waitForExistence(timeout: 8) { well.tap() }
 		waitFor(header, "Farbraster fehlt")
