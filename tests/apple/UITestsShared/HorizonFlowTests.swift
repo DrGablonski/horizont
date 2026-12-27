@@ -404,7 +404,8 @@ class HorizonFlowTests: HorizontUITestCase {
 		let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 		for _ in 0..<5 {
 			for host in [app!, springboard] {
-				let later = host.buttons.matching(NSPredicate(format: "label IN {'Später', 'Jetzt nicht'}")).firstMatch
+				// Der Systemdialog folgt der Sprache des Simulators, nicht der der App.
+				let later = host.buttons.matching(NSPredicate(format: "label IN {'Später', 'Jetzt nicht', 'Not Now'}")).firstMatch
 				if later.waitForExistence(timeout: 1) {
 					later.tap()
 					return
@@ -494,11 +495,13 @@ class HorizonFlowTests: HorizontUITestCase {
 		let body = try waitForMockRequest("PATCH", pathPrefix: "/api/calendars/cal-privat") { $0["color"] != nil }
 		// iPhone: Blatt mit Schließen-Knopf; iPad: Popover, das ein Tipp daneben schließt.
 		let close = app.buttons.matching(NSPredicate(format: "label IN {'Schließen', 'close', 'Close'}")).firstMatch
-		if close.exists {
+		// Im iPad-Popover steht der Knopf unsichtbar im Elementbaum, deshalb zählt die Treffbarkeit.
+		if close.exists, close.isHittable {
 			close.tap()
 		} else {
 			app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
 		}
+		waitForDisappearance(header, "Farbwähler bleibt offen")
 		XCTAssertNotNil((body["color"] as? String)?.range(of: "^#[0-9A-F]{6}$", options: .regularExpression))
 		attachScreenshot("farbe-gewaehlt")
 
