@@ -235,6 +235,45 @@ class HorizonFlowTests: HorizontUITestCase {
 		}
 	}
 
+	/// Wischen auf der Eingabezeile wechselt den Bereich, ohne Umlauf und ohne Textverlust.
+	func testEingabezeileWischenWechseltBereich() throws {
+		showStart()
+		let entry = app.textFields["home.composer"]
+		let step = app.textFields["workflow.composer"]
+		func expect(_ section: String, file: StaticString = #filePath, line: UInt = #line) {
+			let selected = expectation(for: NSPredicate(format: "isSelected == true"),
+			                           evaluatedWith: app.buttons["nav.\(section)"])
+			XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: timeout), .completed,
+			               "Bereich \(section) nicht gewählt", file: file, line: line)
+		}
+
+		entry.swipeRight()
+		RunLoop.current.run(until: Date().addingTimeInterval(1))
+		expect("Horizont")
+		// Antippen fokussiert weiterhin; danach schließt ein Tipp daneben die Tastatur.
+		entry.tap()
+		entry.typeText("Entwurf")
+		text("Jetzt.").tap()
+		waitForDisappearance(app.keyboards.firstMatch, "Tastatur bleibt offen")
+
+		entry.swipeLeft()
+		expect("Kalender")
+		waitFor(byID("calendar.day.\(dayKey())"), "Kalender fehlt")
+		XCTAssertEqual(entry.value as? String, "Entwurf", "Text geht beim Wechsel verloren")
+		entry.swipeLeft()
+		expect("Workflows")
+		waitFor(step, "Eingabezeile der Workflows fehlt")
+		step.swipeLeft()
+		RunLoop.current.run(until: Date().addingTimeInterval(1))
+		expect("Workflows")
+		step.swipeRight()
+		expect("Kalender")
+		entry.swipeRight()
+		expect("Horizont")
+		XCTAssertEqual(entry.value as? String, "Entwurf")
+		try assertNoWrite("POST", pathPrefix: "/api/tasks")
+	}
+
 	// MARK: – Kalender
 
 	func testKalenderMonatUndWoche() throws {

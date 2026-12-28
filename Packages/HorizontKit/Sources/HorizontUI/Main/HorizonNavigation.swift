@@ -14,6 +14,13 @@ final class HorizonNavigation {
 		case workflows = "Workflows"
 
 		var id: String { rawValue }
+		var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+		/// Nachbarbereich. An den Enden gibt es keinen, es geht nicht im Kreis.
+		func neighbor(_ offset: Int) -> Section? {
+			let next = index + offset
+			return Self.allCases.indices.contains(next) ? Self.allCases[next] : nil
+		}
 	}
 
 	/// Zeitraum der Startseite.
@@ -64,9 +71,22 @@ final class HorizonNavigation {
 	private static let sectionKey = "hz.section"
 
 	private(set) var section: Section {
-		didSet { UserDefaults.standard.set(section.rawValue, forKey: Self.sectionKey) }
+		didSet {
+			UserDefaults.standard.set(section.rawValue, forKey: Self.sectionKey)
+			sectionPager.go(to: section.index)
+		}
 	}
 	let landscape: LandscapeTravel
+	/// Stelle zwischen den Bereichen: Reiterstrich und Berge folgen ihr.
+	let sectionPager: PeriodPager
+	/// Versatz der Eingabezeile unter dem Finger.
+	var barShift = 0.0
+	/// Richtung des letzten Wischs zwischen den Bereichen: 1 weiter, -1 zurück.
+	var slide = 1
+	/// Entwurf der Eingabezeile von Startseite und Kalender.
+	let entryDraft = EntryComposer.Draft()
+	/// Angefangene Schritte je Workflow.
+	var stepDrafts: [String: String] = [:]
 	/// Blättern Startseite, Kalender und Workflows.
 	let pager, calendarPager, workflowPager: PeriodPager
 	var period: Period {
@@ -102,7 +122,10 @@ final class HorizonNavigation {
 		pager = PeriodPager(start: 1, travel: landscape)
 		calendarPager = PeriodPager(start: 0, travel: landscape)
 		workflowPager = PeriodPager(start: 0, travel: landscape)
-		section = UserDefaults.standard.string(forKey: Self.sectionKey).flatMap(Section.init) ?? .horizon
+		let stored = UserDefaults.standard.string(forKey: Self.sectionKey).flatMap(Section.init) ?? .horizon
+		sectionPager = PeriodPager(start: stored.index, travel: landscape)
+		sectionPager.limits = { 0...(Section.allCases.count - 1) }
+		section = stored
 		pager.limits = { 0...2 }
 		calendarPager.onTurn = { [weak self] pages in
 			guard let self else { return }

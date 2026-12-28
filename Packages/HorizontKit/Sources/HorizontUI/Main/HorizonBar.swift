@@ -9,6 +9,7 @@ struct HorizonBar: View {
 	@Bindable var nav: HorizonNavigation
 
 	@Environment(\.horizontalSizeClass) private var horizontal
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@FocusState private var searching: Bool
 
 	var body: some View {
@@ -80,9 +81,7 @@ struct HorizonBar: View {
 						.foregroundStyle(selected ? DS.textPrimary : DS.textSecondary)
 						.fixedSize()
 						.padding(.vertical, DS.Space.xs)
-						.overlay(alignment: .bottom) {
-							if selected { Capsule().fill(DS.accent).frame(height: 2) }
-						}
+						.anchorPreference(key: TabBounds.self, value: .bounds) { [section.index: $0] }
 						.frame(minHeight: DS.touchTarget)
 						.contentShape(Rectangle())
 				}
@@ -91,6 +90,25 @@ struct HorizonBar: View {
 				.accessibilityIdentifier("nav.\(section.rawValue)")
 			}
 		}
+		.overlayPreferenceValue(TabBounds.self) { underline($0) }
+	}
+
+	/// Ein Strich für alle Reiter: Er gleitet mit dem Wischen und nach dem Antippen.
+	private func underline(_ bounds: [Int: Anchor<CGRect>]) -> some View {
+		GeometryReader { proxy in
+			let last = HorizonNavigation.Section.allCases.count - 1
+			let position = reduceMotion ? Double(nav.section.index) : min(max(nav.sectionPager.position, 0), Double(last))
+			let from = Int(position), to = min(from + 1, last)
+			if let a = bounds[from], let b = bounds[to] {
+				let first = proxy[a], second = proxy[b], part = position - Double(from)
+				Capsule()
+					.fill(DS.accent)
+					.frame(width: first.width + (second.width - first.width) * part, height: 2)
+					.offset(x: first.minX + (second.minX - first.minX) * part, y: first.maxY - 2)
+			}
+		}
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
 	}
 
 	// MARK: – Aktionen
@@ -192,6 +210,14 @@ struct HorizonBar: View {
 		}
 		// Das Feld muss erst stehen, bevor es den Fokus annimmt.
 		.task { if nav.query.isEmpty { searching = true } }
+	}
+}
+
+private struct TabBounds: PreferenceKey {
+	static let defaultValue: [Int: Anchor<CGRect>] = [:]
+
+	static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+		value.merge(nextValue()) { $1 }
 	}
 }
 #endif

@@ -43,7 +43,7 @@ private final class KeyboardDismissView: WindowGestureView {
 
 extension UIView {
 	/// Das Feld, das gerade die Tastatur hat.
-	fileprivate var firstResponderView: UIView? {
+	var firstResponderView: UIView? {
 		if isFirstResponder { return self }
 		return subviews.lazy.compactMap(\.firstResponderView).first
 	}

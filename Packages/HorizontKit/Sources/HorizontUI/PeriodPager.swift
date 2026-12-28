@@ -279,6 +279,8 @@ private final class PeriodSwipeView: WindowGestureView {
 		guard sharesSurface(with: touch.view), visibleArea.contains(touch.location(in: self)) else { return false }
 		// Der linke Rand gehört dem System (Zurückwischen, Seitenleiste).
 		if touch.location(in: nil).x < 20 { return false }
+		// Auf der Eingabezeile wechselt das Wischen den Bereich.
+		if SectionSwipeView.claims(touch, in: window) { return false }
 		var ancestor = touch.view
 		while let view = ancestor {
 			// Regler, Textauswahl und waagerechte Listen behalten ihre Geste.

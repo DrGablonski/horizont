@@ -138,12 +138,27 @@ public struct HorizonMainView: View {
 		}
 	}
 
-	@ViewBuilder private var page: some View {
-		switch nav.section {
-		case .horizon: HomePage(store: store)
-		case .calendar: CalendarPage(store: store)
-		case .workflows: WorkflowsPage(store: store)
+	/// Animiert wechselt die Seite nur beim Wischen, ein Reiter springt wie bisher.
+	private var page: some View {
+		ZStack {
+			Group {
+				switch nav.section {
+				case .horizon: HomePage(store: store)
+				case .calendar: CalendarPage(store: store)
+				case .workflows: WorkflowsPage(store: store)
+				}
+			}
+			.transition(slide)
 		}
+	}
+
+	private var slide: AnyTransition {
+		if reduceMotion { return .opacity }
+		let forward = nav.slide > 0
+		return .asymmetric(
+			insertion: .move(edge: forward ? .trailing : .leading),
+			removal: .move(edge: forward ? .leading : .trailing)
+		).combined(with: .opacity)
 	}
 
 	// MARK: – Blätter
@@ -379,12 +394,13 @@ struct HorizonComposer: View {
 
 	var body: some View {
 		EntryComposer(
-			store: store, targetDay: nav.targetDay,
+			store: store, targetDay: nav.targetDay, draft: nav.entryDraft,
 			onCreated: { day in if !isVisible(day) { nav.saved = .init(day: day) } },
 			onMore: { nav.sheet = .newEntry($0) })
 			.dismissesKeyboardOnOutsideTap()
 			.composerPlacement()
 			.padding(.horizontal, DS.pageInset(horizontal))
+			.swipesSections(enabled: !hidden)
 			// Nur ausgeblendet, damit der angefangene Text bleibt.
 			.frame(maxHeight: hidden ? 0 : nil)
 			.opacity(hidden ? 0 : 1)

@@ -112,6 +112,7 @@ struct WorkflowsPage: View {
 					.dismissesKeyboardOnOutsideTap()
 					.composerPlacement()
 					.padding(.horizontal, inset)
+					.swipesSections(enabled: !hidesComposer)
 					.frame(maxHeight: hidesComposer ? 0 : nil)
 					.opacity(hidesComposer ? 0 : 1)
 			}
@@ -517,10 +518,15 @@ private struct WorkflowSteps: View {
 private struct StepComposer: View {
 	let store: any HorizonStore
 	let workflowID: String
+	@Environment(HorizonNavigation.self) private var nav
 	@FocusState private var focused: Bool
-	@State private var text = ""
 	@State private var saving = false
 
+	/// Liegt in der Navigation und bleibt so beim Bereichswechsel.
+	private var text: String {
+		get { nav.stepDrafts[workflowID] ?? "" }
+		nonmutating set { nav.stepDrafts[workflowID] = newValue }
+	}
 	private var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
 	var body: some View {
@@ -528,7 +534,7 @@ private struct StepComposer: View {
 			Image(systemName: "plus")
 				.foregroundStyle(DS.accent)
 				.accessibilityHidden(true)
-			TextField("Neuer Schritt", text: $text, prompt: dsPrompt("Neuer Schritt"))
+			TextField("Neuer Schritt", text: Binding(get: { text }, set: { text = $0 }), prompt: dsPrompt("Neuer Schritt"))
 				.accessibilityLabel("Neuer Schritt")
 				.textFieldStyle(.plain)
 				.foregroundStyle(DS.textPrimary)

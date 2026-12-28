@@ -1,5 +1,6 @@
 #if canImport(UIKit) && os(iOS)
 import HorizontKit
+import Observation
 import SwiftUI
 
 /// Eingabezeile „Aufgabe oder Termin“. Ohne Uhrzeit entsteht eine Aufgabe, mit
@@ -15,6 +16,19 @@ public struct EntryComposer: View {
 		var hasTime = true
 	}
 
+	/// Angefangene Eingabe. Liegt sie außerhalb der Ansicht, übersteht sie deren Abbau.
+	@MainActor
+	@Observable
+	public final class Draft {
+		var text = ""
+		/// Ohne eigene Auswahl gilt `targetDay`, auch wenn die App über Mitternacht offen bleibt.
+		var pickedDay: Date?
+		var undated = false
+		var time: Date?
+
+		public init() {}
+	}
+
 	private let store: any EntryStore
 	private let targetDay: Date
 	private let onCreated: ((Date?) -> Void)?
@@ -22,11 +36,7 @@ public struct EntryComposer: View {
 
 	@Environment(\.horizontalSizeClass) private var horizontal
 	@FocusState private var focused: Bool
-	@State private var text = ""
-	/// Ohne eigene Auswahl gilt `targetDay`, auch wenn die App über Mitternacht offen bleibt.
-	@State private var pickedDay: Date?
-	@State private var undated = false
-	@State private var time: Date?
+	@State private var draft: Draft
 	@State private var picksDay = false
 	@State private var picksTime = false
 	@State private var choosesCalendar = false
@@ -37,14 +47,31 @@ public struct EntryComposer: View {
 	///   - targetDay: Vorgabe, z. B. der gewählte Kalendertag.
 	///   - onCreated: Tag des neuen Eintrags, um dorthin zu blättern.
 	///   - onMore: Öffnet den vollen Editor. Ohne ihn gibt es „Mehr“ nicht.
-	public init(store: any EntryStore, targetDay: Date = .now,
+	public init(store: any EntryStore, targetDay: Date = .now, draft: Draft? = nil,
 	            onCreated: ((Date?) -> Void)? = nil, onMore: ((Request) -> Void)? = nil) {
 		self.store = store
 		self.targetDay = targetDay
 		self.onCreated = onCreated
 		self.onMore = onMore
+		_draft = State(initialValue: draft ?? Draft())
 	}
 
+	private var text: String {
+		get { draft.text }
+		nonmutating set { draft.text = newValue }
+	}
+	private var pickedDay: Date? {
+		get { draft.pickedDay }
+		nonmutating set { draft.pickedDay = newValue }
+	}
+	private var undated: Bool {
+		get { draft.undated }
+		nonmutating set { draft.undated = newValue }
+	}
+	private var time: Date? {
+		get { draft.time }
+		nonmutating set { draft.time = newValue }
+	}
 	private var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 	private var isTask: Bool { time == nil }
 	private var standardDay: Date { Calendar.current.startOfDay(for: targetDay) }
@@ -73,7 +100,7 @@ public struct EntryComposer: View {
 				Image(systemName: "plus")
 					.foregroundStyle(DS.accent)
 					.accessibilityHidden(true)
-				TextField("Aufgabe oder Termin", text: $text, prompt: dsPrompt("Aufgabe oder Termin"))
+				TextField("Aufgabe oder Termin", text: Bindable(draft).text, prompt: dsPrompt("Aufgabe oder Termin"))
 					.accessibilityLabel("Aufgabe oder Termin")
 					.textFieldStyle(.plain)
 					.foregroundStyle(DS.textPrimary)
