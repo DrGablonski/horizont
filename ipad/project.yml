@@ -38,6 +38,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleIconName: AppIcon
+        # Ohne die Angabe zeigt iOS Systemteile und Datumsangaben auf Englisch.
+        CFBundleLocalizations:
+          - de
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
